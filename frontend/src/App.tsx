@@ -467,6 +467,7 @@ export default function App() {
             <DashboardView
               health={health}
               reels={reels}
+              lessons={lessons}
               settingsMap={settingsMap}
               theme={theme}
               langUI={langUI}

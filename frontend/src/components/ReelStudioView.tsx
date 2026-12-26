@@ -540,7 +540,7 @@ export const ReelStudioView: React.FC<Props> = ({
                     className={`flex items-center gap-2 rounded-xl border px-2.5 py-1.5 text-[11px] font-bold transition cursor-pointer ${
                       active
                         ? 'border-[#C8FF00]/60 bg-[#C8FF00]/12 text-white'
-                        : 'border-slate-800 bg-slate-900/70 text-slate-400'
+                        : 'border-slate-800 bg-[#0A0D14] text-slate-400'
                     }`}
                   >
                     <SocialBadgeIcon platform={p.id} size="sm" />
@@ -658,7 +658,7 @@ export const ReelStudioView: React.FC<Props> = ({
                         className={`flex items-center gap-2 rounded-xl border px-2.5 py-1.5 text-[11px] font-bold transition cursor-pointer ${
                           active
                             ? 'border-[#C8FF00]/60 bg-[#C8FF00]/12 text-white'
-                            : 'border-slate-800 bg-slate-900/70 text-slate-400'
+                            : 'border-slate-800 bg-[#0A0D14] text-slate-400'
                         }`}
                       >
                         <SocialBadgeIcon platform={p.id} size="sm" />
@@ -845,15 +845,15 @@ export const ReelStudioView: React.FC<Props> = ({
                         Cover
                       </button>
                     </div>
-                    <div className="animate-float-slow relative aspect-[9/16] w-full max-w-[250px] overflow-hidden rounded-[26px] border-4 border-slate-800 bg-black shadow-2xl">
+                    <div className="relative aspect-[9/16] w-full max-w-[250px] overflow-hidden rounded-[26px] border-4 border-slate-800 bg-black shadow-2xl">
                       {activeReel.video_path && previewMode === 'video' ? (
                         <video
                           key={activeReel.video_path}
-                          src={`${activeReel.video_path}?t=${activeReel.updated_at}`}
-                          poster={activeReel.cover_path || undefined}
+                          src={`${activeReel.video_path}?t=${activeReel.updated_at}#t=0.1`}
+                          preload="metadata"
                           controls
                           playsInline
-                          className="h-full w-full object-cover"
+                          className="h-full w-full bg-black object-contain"
                         />
                       ) : activeReel.cover_path ? (
                         <img

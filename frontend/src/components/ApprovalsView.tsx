@@ -286,7 +286,7 @@ export const ApprovalsView: React.FC<Props> = ({ reels, settingsMap, theme, lang
                 >
                   <div className="aspect-[9/16] w-full shrink-0 overflow-hidden rounded-2xl border border-slate-800 bg-black sm:w-40">
                     {reel.video_path ? (
-                      <video src={reel.video_path} poster={reel.cover_path || undefined} controls playsInline className="h-full w-full object-cover" />
+                      <video src={`${reel.video_path}#t=0.1`} preload="metadata" controls playsInline className="h-full w-full bg-black object-contain" />
                     ) : reel.cover_path ? (
                       <img src={reel.cover_path} alt={reel.title} className="h-full w-full object-cover" />
                     ) : null}

@@ -15,9 +15,10 @@ import {
 } from 'lucide-react';
 import { Area, AreaChart, ResponsiveContainer } from 'recharts';
 import { api } from '../api';
-import type { HealthData, ReelItem, TabKey } from '../types';
+import type { HealthData, LessonItem, ReelItem, TabKey } from '../types';
 import { BrandLogo } from './ui/BrandLogo';
 import { DetailModal } from './ui/DetailModal';
+import { HomeAnalyticsPulse } from './ui/HomeAnalyticsPulse';
 import { PaginationBar } from './ui/PaginationBar';
 import { SectionBlock } from './ui/SectionBlock';
 import { Select2 } from './ui/Select2';
@@ -27,6 +28,7 @@ import { useSwal } from './ui/SweetAlert';
 interface Props {
   health: HealthData | null;
   reels: ReelItem[];
+  lessons: LessonItem[];
   settingsMap: Record<string, string>;
   theme: 'dark' | 'light';
   langUI: 'en' | 'bn';
@@ -42,6 +44,7 @@ const SPARK_HOOKS = [{ v: 3 }, { v: 5 }, { v: 7 }, { v: 8 }, { v: 10 }, { v: 12 
 export const DashboardView: React.FC<Props> = ({
   health,
   reels,
+  lessons,
   settingsMap,
   theme,
   langUI,
@@ -268,6 +271,16 @@ export const DashboardView: React.FC<Props> = ({
         onNavigate={onNavigate}
       />
 
+      {/* Live Performance Analytics Pulse (Charts, Hit Rate Donut & Auto-Learned Insights) */}
+      <HomeAnalyticsPulse
+        reels={reels}
+        lessons={lessons}
+        theme={theme}
+        langUI={langUI}
+        onNavigate={onNavigate}
+        onInspectReel={(reel) => setModalReel(reel)}
+      />
+
       {/* BLOCK: Self-Contained Reel Gallery with Inline Filter Drawer */}
       <SectionBlock
         title={langUI === 'bn' ? 'আপনার তৈরি ভিডিও গ্যালারি' : 'Your Video Gallery'}
@@ -474,11 +487,11 @@ export const DashboardView: React.FC<Props> = ({
               <div className="aspect-[9/16] w-full max-w-[235px] overflow-hidden rounded-2xl border-2 border-slate-800 bg-black shadow-xl">
                 {modalReel.video_path ? (
                   <video
-                    src={modalReel.video_path}
-                    poster={modalReel.cover_path || undefined}
+                    src={`${modalReel.video_path}#t=0.1`}
+                    preload="metadata"
                     controls
                     playsInline
-                    className="h-full w-full object-cover"
+                    className="h-full w-full bg-black object-contain"
                   />
                 ) : modalReel.cover_path ? (
                   <img src={modalReel.cover_path} alt={modalReel.title} className="h-full w-full object-cover" />
