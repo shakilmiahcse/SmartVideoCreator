@@ -6,6 +6,7 @@ import {
   Edit3,
   FileText,
   Image as ImageIcon,
+  Info,
   Loader2,
   Music,
   Play,
@@ -18,14 +19,16 @@ import {
   Wand2,
 } from 'lucide-react';
 import { api } from '../api';
-import type { HookItem, ReelItem, TopicItem } from '../types';
+import type { HealthData, HookItem, ReelItem, TabKey, TopicItem } from '../types';
 import { StatusPill } from './DashboardView';
+import { ActiveEnginesBar } from './ui/ActiveEnginesBar';
 import { BGM_OPTIONS, QuickEditReelModal } from './ui/QuickEditReelModal';
 import { Select2 } from './ui/Select2';
 import { PLATFORM_META, SocialBadgeIcon } from './ui/SocialIcons';
 import { useSwal } from './ui/SweetAlert';
 
 interface Props {
+  health: HealthData | null;
   reels: ReelItem[];
   hooks: HookItem[];
   topics: TopicItem[];
@@ -36,6 +39,7 @@ interface Props {
   prefillSchedule?: { date: string; time: string; mode: 'autopilot' | 'direct_upload'; nonce: number } | null;
   langUI: 'en' | 'bn';
   onSelectReel: (id: number | null) => void;
+  onNavigate: (tab: TabKey) => void;
   onRefreshAll: () => void;
 }
 
@@ -126,6 +130,7 @@ const PIPELINE_STEPS = [
 ];
 
 export const ReelStudioView: React.FC<Props> = ({
+  health,
   reels,
   hooks,
   topics,
@@ -136,11 +141,14 @@ export const ReelStudioView: React.FC<Props> = ({
   prefillSchedule,
   langUI,
   onSelectReel,
+  onNavigate,
   onRefreshAll,
 }) => {
   const swal = useSwal();
   const isLight = theme === 'light';
   const styleCards = renderStyleCards(isLight);
+  const configuredApis = new Set(health?.configured_apis || []);
+  const [channelTipOpen, setChannelTipOpen] = useState(false);
 
   const [topic, setTopic] = useState(prefillTopic || '');
   const [customHook, setCustomHook] = useState('');
@@ -152,12 +160,12 @@ export const ReelStudioView: React.FC<Props> = ({
   const [scheduledTime, setScheduledTime] = useState(settingsMap.daily_publish_time || '19:00');
   const [bgmMood, setBgmMood] = useState(settingsMap.bgm_default_mood || 'tech_pulse');
   const [quickEditOpen, setQuickEditOpen] = useState(false);
-  const [platforms, setPlatforms] = useState<string[]>(
-    (settingsMap.default_platforms || 'instagram,tiktok,youtube_shorts')
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean)
-  );
+  const [platforms, setPlatforms] = useState<string[]>([
+    'instagram',
+    'facebook_reels',
+    'tiktok',
+    'youtube_shorts',
+  ]);
   const [autoTelegram, setAutoTelegram] = useState((settingsMap.auto_send_telegram || 'true') === 'true');
   const [settingsSynced, setSettingsSynced] = useState(false);
 
@@ -201,7 +209,11 @@ export const ReelStudioView: React.FC<Props> = ({
     if (settingsMap.daily_publish_time) setScheduledTime(settingsMap.daily_publish_time);
     if (settingsMap.default_platforms) {
       const pList = settingsMap.default_platforms.split(',').map((s) => s.trim()).filter(Boolean);
-      if (pList.length) setPlatforms(pList);
+      if (pList.length >= 4) {
+        setPlatforms(pList);
+      } else {
+        setPlatforms(['instagram', 'facebook_reels', 'tiktok', 'youtube_shorts']);
+      }
     }
     if (settingsMap.auto_send_telegram) setAutoTelegram(settingsMap.auto_send_telegram === 'true');
     setSettingsSynced(true);
@@ -375,8 +387,111 @@ export const ReelStudioView: React.FC<Props> = ({
     sublabel: `${h.category} · ${h.language === 'bn' ? 'বাংলা' : 'EN'}`,
   }));
 
+  const isChannelConnected = (chId: string) =>
+    configuredApis.has('postiz_api_key') ||
+    (chId === 'facebook_reels' && configuredApis.has('facebook_page_access_token')) ||
+    (chId === 'instagram' && configuredApis.has('meta_access_token')) ||
+    (chId === 'youtube_shorts' && configuredApis.has('youtube_api_key')) ||
+    (chId === 'tiktok' && configuredApis.has('tiktok_access_token'));
+
+  const renderChannelSelector = () => (
+    <div className="space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <div className="relative flex items-center gap-1.5">
+          <span className="text-[11px] font-bold text-slate-300">
+            {langUI === 'bn' ? 'পাবলিশিং চ্যানেল (সব সিলেক্টেড)' : 'Publish Channels (All Selected)'}
+          </span>
+          <button
+            type="button"
+            onClick={() => setChannelTipOpen((v) => !v)}
+            onMouseEnter={() => setChannelTipOpen(true)}
+            onMouseLeave={() => setChannelTipOpen(false)}
+            className="inline-flex h-4 w-4 items-center justify-center rounded-full border border-slate-700 bg-[#0A0D14] text-slate-400 hover:border-[#C8FF00] hover:text-[#C8FF00] cursor-pointer"
+            aria-label="Channel selection help"
+          >
+            <Info className="h-2.5 w-2.5" />
+          </button>
+
+          {channelTipOpen && (
+            <div className="animate-fade-up absolute bottom-full left-0 z-30 mb-2 w-72 rounded-xl border border-slate-700 bg-[#10141F] p-3 text-[11px] leading-relaxed text-slate-200 shadow-2xl">
+              <div className="font-extrabold text-[#C8FF00]">
+                {langUI === 'bn' ? 'এগুলো কেন সিলেক্ট করবেন?' : 'Why select these channels?'}
+              </div>
+              <p className="mt-1 text-slate-300">
+                {langUI === 'bn'
+                  ? 'ভিডিওটি অ্যাপ্রুভ হওয়ার পর নির্ধারিত সময়ে সিলেক্ট করা সব প্ল্যাটফর্মে একসাথে অটো-পাবলিশ হবে। কোনো চ্যানেল বাদ দিতে চাইলে সেটিতে ক্লিক করুন।'
+                  : 'Once approved, this video will automatically publish at your scheduled time to every selected channel. Click any channel to toggle it on or off.'}
+              </p>
+            </div>
+          )}
+        </div>
+
+        <button
+          type="button"
+          onClick={() =>
+            setPlatforms(
+              platforms.length === PLATFORM_META.length
+                ? ['instagram']
+                : PLATFORM_META.map((p) => p.id)
+            )
+          }
+          className="text-[10px] font-bold text-[#C8FF00] hover:underline cursor-pointer"
+        >
+          {platforms.length === PLATFORM_META.length
+            ? langUI === 'bn'
+              ? 'সব ৪টি চালু ✓'
+              : 'All 4 Active ✓'
+            : langUI === 'bn'
+            ? 'সবগুলো সিলেক্ট করুন'
+            : 'Select All'}
+        </button>
+      </div>
+
+      <div className="grid grid-cols-2 gap-1.5">
+        {PLATFORM_META.map((p) => {
+          const active = platforms.includes(p.id);
+          const connected = isChannelConnected(p.id);
+          return (
+            <button
+              key={p.id}
+              type="button"
+              onClick={() => togglePlatform(p.id)}
+              title={
+                connected
+                  ? `${p.name}: Live API Connected — will auto-publish when approved`
+                  : `${p.name}: Selected for multi-channel schedule (Connect API in Settings for live auto-post)`
+              }
+              className={`flex items-center justify-between gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-bold transition cursor-pointer ${
+                active
+                  ? 'border-[#C8FF00]/60 bg-[#C8FF00]/12 text-white'
+                  : 'border-slate-800 bg-[#0A0D14] text-slate-400'
+              }`}
+            >
+              <span className="flex items-center gap-2 min-w-0">
+                <SocialBadgeIcon platform={p.id} size="sm" />
+                <span className="truncate">{langUI === 'bn' ? p.bnName : p.shortName}</span>
+              </span>
+              <span
+                className={`h-2 w-2 shrink-0 rounded-full ${
+                  connected ? 'bg-emerald-400' : active ? 'bg-[#C8FF00]' : 'bg-slate-600'
+                }`}
+              />
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+
   return (
     <div className="space-y-5 animate-fade-up">
+      {/* Live Studio Engines & Connected APIs Transparency Panel */}
+      <ActiveEnginesBar
+        health={health}
+        langUI={langUI}
+        onOpenSettings={() => onNavigate('settings')}
+      />
+
       {/* Visual Horizontal 9:16 Filmstrip */}
       {reels.length > 0 && (
         <div className="flex items-center gap-3 overflow-x-auto pb-1">
@@ -547,26 +662,7 @@ export const ReelStudioView: React.FC<Props> = ({
 
           {/* Compact Branded Channels & Schedule Row */}
           <div className="space-y-2.5">
-            <div className="grid grid-cols-2 gap-1.5">
-              {PLATFORM_META.map((p) => {
-                const active = platforms.includes(p.id);
-                return (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => togglePlatform(p.id)}
-                    className={`flex items-center gap-2 rounded-xl border px-2.5 py-1.5 text-[11px] font-bold transition cursor-pointer ${
-                      active
-                        ? 'border-[#C8FF00]/60 bg-[#C8FF00]/12 text-white'
-                        : 'border-slate-800 bg-[#0A0D14] text-slate-400'
-                    }`}
-                  >
-                    <SocialBadgeIcon platform={p.id} size="sm" />
-                    <span className="truncate">{langUI === 'bn' ? p.bnName : p.shortName}</span>
-                  </button>
-                );
-              })}
-            </div>
+            {renderChannelSelector()}
             {/* Background Music (Auto-Ducked BGM) Picker */}
             <div className="space-y-1.5">
               <div className="flex items-center justify-between text-[10px]">
@@ -697,26 +793,7 @@ export const ReelStudioView: React.FC<Props> = ({
                 </div>
 
                 {/* Target Channels */}
-                <div className="grid grid-cols-2 gap-1.5">
-                  {PLATFORM_META.map((p) => {
-                    const active = platforms.includes(p.id);
-                    return (
-                      <button
-                        key={p.id}
-                        type="button"
-                        onClick={() => togglePlatform(p.id)}
-                        className={`flex items-center gap-2 rounded-xl border px-2.5 py-1.5 text-[11px] font-bold transition cursor-pointer ${
-                          active
-                            ? 'border-[#C8FF00]/60 bg-[#C8FF00]/12 text-white'
-                            : 'border-slate-800 bg-[#0A0D14] text-slate-400'
-                        }`}
-                      >
-                        <SocialBadgeIcon platform={p.id} size="sm" />
-                        <span className="truncate">{langUI === 'bn' ? p.bnName : p.shortName}</span>
-                      </button>
-                    );
-                  })}
-                </div>
+                {renderChannelSelector()}
 
                 {/* Schedule Date, Time & Mode */}
                 <div className="grid grid-cols-2 gap-2.5">

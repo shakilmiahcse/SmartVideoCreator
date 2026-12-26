@@ -570,6 +570,7 @@ export default function App() {
 
           {activeTab === 'studio' && (
             <ReelStudioView
+              health={health}
               reels={reels}
               hooks={hooks}
               topics={topics}
@@ -580,6 +581,7 @@ export default function App() {
               prefillSchedule={prefillSchedule}
               langUI={langUI}
               onSelectReel={setSelectedReelId}
+              onNavigate={setActiveTab}
               onRefreshAll={refreshAll}
             />
           )}

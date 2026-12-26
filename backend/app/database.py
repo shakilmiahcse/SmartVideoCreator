@@ -325,6 +325,14 @@ def init_db() -> None:
     _ensure_col("reels", "bgm_volume", "REAL NOT NULL DEFAULT 0.14")
     _ensure_col("reels", "metrics_synced_at", "TEXT NOT NULL DEFAULT ''")
 
+    # Upgrade legacy 3-channel default to include Facebook Reels by default
+    cur.execute(
+        "UPDATE user_settings SET value = 'instagram,facebook_reels,tiktok,youtube_shorts' WHERE key = 'default_platforms' AND value = 'instagram,tiktok,youtube_shorts'"
+    )
+    cur.execute(
+        "UPDATE settings SET value = 'instagram,facebook_reels,tiktok,youtube_shorts' WHERE key = 'default_platforms' AND value = 'instagram,tiktok,youtube_shorts'"
+    )
+
     # Backfill empty scheduled_date values across upcoming/recent days so Content Calendar is populated cleanly
     missing_dates = cur.execute("SELECT id, status, created_at FROM reels WHERE scheduled_date = '' ORDER BY id ASC").fetchall()
     if missing_dates:
