@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import type { SettingItem } from '../types';
+import { useSwal } from './ui/SweetAlert';
 
 interface Props {
   settings: SettingItem[];
@@ -34,6 +35,7 @@ const ACCENT_PRESETS = ['#C8FF00', '#38BDF8', '#A855F7', '#FB7185', '#F59E0B', '
 type SettingsTab = 'api' | 'video' | 'strategy' | 'automation';
 
 export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => {
+  const swal = useSwal();
   const [subTab, setSubTab] = useState<SettingsTab>('api');
   const [form, setForm] = useState<Record<string, string>>({});
   const [revealed, setRevealed] = useState<Record<string, boolean>>({});
@@ -77,29 +79,43 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
     setSaveToast(null);
     try {
       await api.updateSettings(form);
-      setSaveToast(
+      const msg =
         langUI === 'bn'
           ? 'সব কনফিগারেশন ও API কী নিরাপদে সেভ হয়েছে!'
-          : 'All business settings & API keys saved to your profile!'
-      );
+          : 'All business settings & API keys saved ✓';
+      setSaveToast(msg);
+      swal.toast(msg, 'success');
       onSaved();
     } catch (err) {
-      setSaveToast(`Error: ${err instanceof Error ? err.message : 'Save failed'}`);
+      const msg = `Error: ${err instanceof Error ? err.message : 'Save failed'}`;
+      setSaveToast(msg);
+      swal.toast(msg, 'danger');
     } finally {
       setSaving(false);
     }
   };
 
   const handleResetRecommended = async () => {
+    const ok = await swal.confirm({
+      title: langUI === 'bn' ? 'রেকমেন্ডেড ডিফল্ট রিস্টোর করবেন?' : 'Restore Recommended Defaults?',
+      text:
+        langUI === 'bn'
+          ? 'সব স্টুডিও সেটিংস রেকমেন্ডেড মানে ফিরে যাবে (আপনার API কী সুরক্ষিত থাকবে)।'
+          : 'Resets studio parameters to recommended business values while preserving your API keys.',
+      variant: 'warning',
+      confirmText: langUI === 'bn' ? 'হ্যাঁ, রিস্টোর করুন' : 'Yes, Restore',
+    });
+    if (!ok) return;
     setResetting(true);
     setSaveToast(null);
     try {
       await api.resetSettingsDefaults();
-      setSaveToast(
+      const msg =
         langUI === 'bn'
-          ? 'রেকমেন্ডেড ডিফল্ট সেটিংস রিস্টোর হয়েছে (API কী অপরিবর্তিত রাখা হয়েছে)!'
-          : 'Restored all Recommended Business Defaults (your API keys were preserved)!'
-      );
+          ? 'রেকমেন্ডেড ডিফল্ট সেটিংস রিস্টোর হয়েছে ✓'
+          : 'Recommended Defaults restored (API keys preserved) ✓';
+      setSaveToast(msg);
+      swal.toast(msg, 'success');
       onSaved();
     } finally {
       setResetting(false);

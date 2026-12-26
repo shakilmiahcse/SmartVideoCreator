@@ -27,6 +27,7 @@ import { DashboardView } from './components/DashboardView';
 import { ReelStudioView } from './components/ReelStudioView';
 import { StrategyView } from './components/StrategyView';
 import { TechTourModal } from './components/TechTourModal';
+import { useSwal } from './components/ui/SweetAlert';
 import type {
   HealthData,
   HookItem,
@@ -40,6 +41,7 @@ import type {
 } from './types';
 
 export default function App() {
+  const swal = useSwal();
   const [activeTab, setActiveTab] = useState<TabKey>('dashboard');
   const [langUI, setLangUI] = useState<'en' | 'bn'>('en');
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
@@ -155,6 +157,14 @@ export default function App() {
   }, [user, refreshAll]);
 
   const handleLogout = async () => {
+    const ok = await swal.confirm({
+      title: langUI === 'bn' ? 'সাইন আউট করবেন?' : 'Sign Out?',
+      text: langUI === 'bn' ? 'আপনার বর্তমান সেশন বন্ধ হয়ে লগইন পেজে ফিরে যাবে।' : 'Your current studio session will be closed.',
+      variant: 'question',
+      confirmText: langUI === 'bn' ? 'হ্যাঁ, সাইন আউট' : 'Sign Out',
+      cancelText: langUI === 'bn' ? 'বাতিল' : 'Cancel',
+    });
+    if (!ok) return;
     try {
       await api.logout();
     } catch {
@@ -164,6 +174,7 @@ export default function App() {
     setUser(null);
     setHealth(null);
     setActiveTab('dashboard');
+    swal.toast(langUI === 'bn' ? 'সফলভাবে লগআউট হয়েছে' : 'Signed out successfully', 'info');
   };
 
   if (authChecking) {
@@ -448,9 +459,11 @@ export default function App() {
               health={health}
               reels={reels}
               settingsMap={settingsMap}
+              theme={theme}
               langUI={langUI}
               onNavigate={setActiveTab}
               onOpenReel={openReelInStudio}
+              onRefreshAll={refreshAll}
             />
           )}
 
@@ -460,6 +473,7 @@ export default function App() {
               hooks={hooks}
               topics={topics}
               settingsMap={settingsMap}
+              theme={theme}
               selectedReelId={selectedReelId}
               prefillTopic={prefillTopic}
               langUI={langUI}
@@ -474,6 +488,7 @@ export default function App() {
               hooks={hooks}
               topics={topics}
               settingsMap={settingsMap}
+              theme={theme}
               langUI={langUI}
               onRefreshAll={refreshAll}
               onGenerateFromTopic={generateFromTopic}
@@ -481,11 +496,11 @@ export default function App() {
           )}
 
           {activeTab === 'approvals' && (
-            <ApprovalsView reels={reels} settingsMap={settingsMap} langUI={langUI} onRefreshAll={refreshAll} />
+            <ApprovalsView reels={reels} settingsMap={settingsMap} theme={theme} langUI={langUI} onRefreshAll={refreshAll} />
           )}
 
           {activeTab === 'analytics' && (
-            <AnalyticsView reels={reels} lessons={lessons} settingsMap={settingsMap} langUI={langUI} onRefreshAll={refreshAll} />
+            <AnalyticsView reels={reels} lessons={lessons} settingsMap={settingsMap} theme={theme} langUI={langUI} onRefreshAll={refreshAll} />
           )}
 
           {activeTab === 'settings' && (

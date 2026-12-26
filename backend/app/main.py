@@ -377,11 +377,43 @@ async def test_connection(
 
 # ---------------- HOOK BANK ---------------- #
 @app.get("/api/hooks")
-async def list_hooks(_: Dict[str, Any] = Depends(require_approved_user)) -> Dict[str, Any]:
+async def list_hooks(
+    page: int = 1,
+    page_size: int = 50,
+    search: str = "",
+    language: str = "",
+    category: str = "",
+    _: Dict[str, Any] = Depends(require_approved_user),
+) -> Dict[str, Any]:
     conn = get_connection()
-    rows = conn.execute("SELECT * FROM hook_bank ORDER BY is_winner DESC, outlier_multiplier DESC, id DESC").fetchall()
+    where, params = [], []
+    if search.strip():
+        where.append("(hook_text LIKE ? OR category LIKE ?)")
+        q = f"%{search.strip()}%"
+        params.extend([q, q])
+    if language.strip():
+        where.append("language = ?")
+        params.append(language.strip())
+    if category.strip():
+        where.append("category = ?")
+        params.append(category.strip())
+    clause = f"WHERE {' AND '.join(where)}" if where else ""
+    total = conn.execute(f"SELECT COUNT(*) FROM hook_bank {clause}", params).fetchone()[0]
+    p = max(1, page)
+    ps = max(1, min(100, page_size))
+    offset = (p - 1) * ps
+    rows = conn.execute(
+        f"SELECT * FROM hook_bank {clause} ORDER BY is_winner DESC, outlier_multiplier DESC, id DESC LIMIT ? OFFSET ?",
+        [*params, ps, offset],
+    ).fetchall()
     conn.close()
-    return {"items": [dict(r) for r in rows]}
+    return {
+        "items": [dict(r) for r in rows],
+        "total": total,
+        "page": p,
+        "page_size": ps,
+        "total_pages": max(1, (total + ps - 1) // ps),
+    }
 
 
 @app.post("/api/hooks")
@@ -414,13 +446,43 @@ async def delete_hook(hook_id: int, _: Dict[str, Any] = Depends(require_approved
 
 # ---------------- CONTENT MAP ---------------- #
 @app.get("/api/topics")
-async def list_topics(_: Dict[str, Any] = Depends(require_approved_user)) -> Dict[str, Any]:
+async def list_topics(
+    page: int = 1,
+    page_size: int = 50,
+    search: str = "",
+    status: str = "",
+    language: str = "",
+    _: Dict[str, Any] = Depends(require_approved_user),
+) -> Dict[str, Any]:
     conn = get_connection()
+    where, params = [], []
+    if search.strip():
+        where.append("(topic LIKE ? OR niche LIKE ? OR notes LIKE ?)")
+        q = f"%{search.strip()}%"
+        params.extend([q, q, q])
+    if status.strip():
+        where.append("status = ?")
+        params.append(status.strip())
+    if language.strip():
+        where.append("language = ?")
+        params.append(language.strip())
+    clause = f"WHERE {' AND '.join(where)}" if where else ""
+    total = conn.execute(f"SELECT COUNT(*) FROM content_map {clause}", params).fetchone()[0]
+    p = max(1, page)
+    ps = max(1, min(100, page_size))
+    offset = (p - 1) * ps
     rows = conn.execute(
-        "SELECT * FROM content_map ORDER BY CASE status WHEN 'not_yet' THEN 0 ELSE 1 END, outlier_score DESC, id DESC"
+        f"SELECT * FROM content_map {clause} ORDER BY CASE status WHEN 'not_yet' THEN 0 ELSE 1 END, outlier_score DESC, id DESC LIMIT ? OFFSET ?",
+        [*params, ps, offset],
     ).fetchall()
     conn.close()
-    return {"items": [dict(r) for r in rows]}
+    return {
+        "items": [dict(r) for r in rows],
+        "total": total,
+        "page": p,
+        "page_size": ps,
+        "total_pages": max(1, (total + ps - 1) // ps),
+    }
 
 
 @app.post("/api/topics")
@@ -503,11 +565,39 @@ async def delete_lesson(lesson_id: int, _: Dict[str, Any] = Depends(require_appr
 
 # ---------------- RESEARCH OUTLIERS ---------------- #
 @app.get("/api/research")
-async def list_research(_: Dict[str, Any] = Depends(require_approved_user)) -> Dict[str, Any]:
+async def list_research(
+    page: int = 1,
+    page_size: int = 50,
+    search: str = "",
+    platform: str = "",
+    _: Dict[str, Any] = Depends(require_approved_user),
+) -> Dict[str, Any]:
     conn = get_connection()
-    rows = conn.execute("SELECT * FROM research_outliers ORDER BY multiplier DESC, id DESC").fetchall()
+    where, params = [], []
+    if search.strip():
+        where.append("(account_handle LIKE ? OR title LIKE ? OR extracted_hook LIKE ?)")
+        q = f"%{search.strip()}%"
+        params.extend([q, q, q])
+    if platform.strip():
+        where.append("platform LIKE ?")
+        params.append(f"%{platform.strip()}%")
+    clause = f"WHERE {' AND '.join(where)}" if where else ""
+    total = conn.execute(f"SELECT COUNT(*) FROM research_outliers {clause}", params).fetchone()[0]
+    p = max(1, page)
+    ps = max(1, min(100, page_size))
+    offset = (p - 1) * ps
+    rows = conn.execute(
+        f"SELECT * FROM research_outliers {clause} ORDER BY multiplier DESC, id DESC LIMIT ? OFFSET ?",
+        [*params, ps, offset],
+    ).fetchall()
     conn.close()
-    return {"items": [dict(r) for r in rows]}
+    return {
+        "items": [dict(r) for r in rows],
+        "total": total,
+        "page": p,
+        "page_size": ps,
+        "total_pages": max(1, (total + ps - 1) // ps),
+    }
 
 
 @app.post("/api/research")
@@ -597,11 +687,51 @@ async def promote_outlier_to_bank(
 
 # ---------------- REELS PIPELINE ---------------- #
 @app.get("/api/reels")
-async def list_reels(_: Dict[str, Any] = Depends(require_approved_user)) -> Dict[str, Any]:
+async def list_reels(
+    page: int = 1,
+    page_size: int = 50,
+    search: str = "",
+    status: str = "",
+    style: str = "",
+    language: str = "",
+    verdict: str = "",
+    _: Dict[str, Any] = Depends(require_approved_user),
+) -> Dict[str, Any]:
     conn = get_connection()
-    rows = conn.execute("SELECT * FROM reels ORDER BY id DESC").fetchall()
+    where, params = [], []
+    if search.strip():
+        where.append("(title LIKE ? OR topic LIKE ? OR hook_used LIKE ?)")
+        q = f"%{search.strip()}%"
+        params.extend([q, q, q])
+    if status.strip():
+        where.append("status = ?")
+        params.append(status.strip())
+    if style.strip():
+        where.append("style = ?")
+        params.append(style.strip())
+    if language.strip():
+        where.append("language = ?")
+        params.append(language.strip())
+    if verdict.strip():
+        where.append("verdict = ?")
+        params.append(verdict.strip())
+    clause = f"WHERE {' AND '.join(where)}" if where else ""
+    total = conn.execute(f"SELECT COUNT(*) FROM reels {clause}", params).fetchone()[0]
+    p = max(1, page)
+    ps = max(1, min(100, page_size))
+    offset = (p - 1) * ps
+    rows = conn.execute(
+        f"SELECT * FROM reels {clause} ORDER BY id DESC LIMIT ? OFFSET ?",
+        [*params, ps, offset],
+    ).fetchall()
     conn.close()
-    return {"items": [_serialize_reel(r, include_logs=False) for r in rows]}
+    return {
+        "items": [_serialize_reel(r, include_logs=False) for r in rows],
+        "total": total,
+        "page": p,
+        "page_size": ps,
+        "total_pages": max(1, (total + ps - 1) // ps),
+    }
 
 
 @app.get("/api/reels/{reel_id}")

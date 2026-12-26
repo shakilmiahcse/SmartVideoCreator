@@ -1,0 +1,187 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Check, ChevronDown, Search, X } from 'lucide-react';
+
+export interface Select2Option {
+  value: string;
+  label: string;
+  sublabel?: string;
+  badge?: string;
+}
+
+interface Props {
+  options: Select2Option[];
+  value: string;
+  onChange: (value: string) => void;
+  placeholder?: string;
+  searchPlaceholder?: string;
+  allowClear?: boolean;
+  className?: string;
+}
+
+export const Select2: React.FC<Props> = ({
+  options,
+  value,
+  onChange,
+  placeholder = 'Select...',
+  searchPlaceholder = 'Search...',
+  allowClear = true,
+  className = '',
+}) => {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [highlight, setHighlight] = useState(0);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const selected = useMemo(() => options.find((o) => o.value === value), [options, value]);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return options;
+    return options.filter(
+      (o) =>
+        o.label.toLowerCase().includes(q) ||
+        (o.sublabel && o.sublabel.toLowerCase().includes(q)) ||
+        (o.badge && o.badge.toLowerCase().includes(q))
+    );
+  }, [options, query]);
+
+  useEffect(() => {
+    const onDocClick = (e: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, []);
+
+  useEffect(() => {
+    if (open) {
+      setHighlight(0);
+      setTimeout(() => inputRef.current?.focus(), 30);
+    } else {
+      setQuery('');
+    }
+  }, [open]);
+
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setHighlight((h) => Math.min(filtered.length - 1, h + 1));
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setHighlight((h) => Math.max(0, h - 1));
+    } else if (e.key === 'Enter' && filtered[highlight]) {
+      e.preventDefault();
+      onChange(filtered[highlight].value);
+      setOpen(false);
+    } else if (e.key === 'Escape') {
+      setOpen(false);
+    }
+  };
+
+  return (
+    <div ref={wrapRef} className={`relative ${className}`}>
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        className={`flex w-full items-center justify-between gap-2 rounded-xl border bg-[#0A0D14] px-3 py-2 text-left text-xs transition cursor-pointer ${
+          open ? 'border-[#C8FF00] ring-2 ring-[#C8FF00]/20' : 'border-slate-800 hover:border-slate-700'
+        }`}
+      >
+        <div className="flex min-w-0 items-center gap-2">
+          {selected ? (
+            <>
+              {selected.badge && (
+                <span className="shrink-0 rounded bg-[#C8FF00]/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#C8FF00]">
+                  {selected.badge}
+                </span>
+              )}
+              <span className="truncate font-semibold text-white">{selected.label}</span>
+            </>
+          ) : (
+            <span className="truncate text-slate-400">{placeholder}</span>
+          )}
+        </div>
+        <div className="flex shrink-0 items-center gap-1">
+          {allowClear && value && (
+            <span
+              role="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onChange('');
+              }}
+              className="rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+            >
+              <X className="h-3 w-3" />
+            </span>
+          )}
+          <ChevronDown className={`h-3.5 w-3.5 text-slate-400 transition-transform ${open ? 'rotate-180' : ''}`} />
+        </div>
+      </button>
+
+      {open && (
+        <div className="animate-fade-up absolute left-0 right-0 z-50 mt-1.5 min-w-[210px] overflow-hidden rounded-xl border border-slate-700 bg-[#10141F] shadow-2xl">
+          <div className="flex items-center gap-2 border-b border-slate-800 px-2.5 py-2">
+            <Search className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+            <input
+              ref={inputRef}
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setHighlight(0);
+              }}
+              onKeyDown={handleKeyDown}
+              placeholder={searchPlaceholder}
+              className="w-full bg-transparent text-xs text-white placeholder-slate-500 focus:outline-none"
+            />
+          </div>
+          <div className="max-h-56 overflow-y-auto p-1">
+            {filtered.length === 0 ? (
+              <div className="py-4 text-center text-[11px] text-slate-500">No matches found</div>
+            ) : (
+              filtered.map((opt, idx) => {
+                const isSel = opt.value === value;
+                const isHi = idx === highlight;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onMouseEnter={() => setHighlight(idx)}
+                    onClick={() => {
+                      onChange(opt.value);
+                      setOpen(false);
+                    }}
+                    className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition cursor-pointer ${
+                      isSel
+                        ? 'bg-[#C8FF00]/15 text-[#C8FF00]'
+                        : isHi
+                        ? 'bg-slate-800/80 text-white'
+                        : 'text-slate-300 hover:bg-slate-900'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        {opt.badge && (
+                          <span className="shrink-0 rounded bg-slate-900 px-1.5 py-0.5 font-mono text-[9px] font-bold text-[#C8FF00]">
+                            {opt.badge}
+                          </span>
+                        )}
+                        <span className="truncate font-semibold">{opt.label}</span>
+                      </div>
+                      {opt.sublabel && (
+                        <div className="mt-0.5 truncate text-[10px] text-slate-400">{opt.sublabel}</div>
+                      )}
+                    </div>
+                    {isSel && <Check className="h-3.5 w-3.5 shrink-0" />}
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

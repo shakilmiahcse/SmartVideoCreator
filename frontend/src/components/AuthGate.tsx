@@ -225,17 +225,17 @@ export const AuthGate: React.FC<Props> = ({
               : 'Research outliers, script with Claude, auto fact-check, render 1080×1920 kinetic reels with FFmpeg, approve on Telegram, and improve automatically every 3 days.'}
           </p>
 
-          {/* Mini SVG Architecture Preview */}
+          {/* Theme-Aware Mini SVG Architecture Preview */}
           <div className="rounded-2xl border border-slate-800 bg-[#0B0E16]/90 p-5">
             <svg viewBox="0 0 460 120" className="w-full h-auto">
               <defs>
                 <linearGradient id="authLine" x1="0%" y1="0%" x2="100%" y2="0%">
-                  <stop offset="0%" stopColor="#38BDF8" />
-                  <stop offset="50%" stopColor="#C8FF00" />
-                  <stop offset="100%" stopColor="#10B981" />
+                  <stop offset="0%" stopColor={theme === 'light' ? '#0284C7' : '#38BDF8'} />
+                  <stop offset="50%" stopColor={theme === 'light' ? '#65A30D' : '#C8FF00'} />
+                  <stop offset="100%" stopColor={theme === 'light' ? '#059669' : '#10B981'} />
                 </linearGradient>
               </defs>
-              <line x1="55" y1="60" x2="405" y2="60" stroke="url(#authLine)" strokeWidth="3" strokeDasharray="6 4" />
+              <line x1="55" y1="60" x2="405" y2="60" stroke="url(#authLine)" strokeWidth="3" strokeDasharray="6 4" className="animate-dash-flow" />
               {[
                 { x: 20, label: 'Research', sub: '10× Outliers' },
                 { x: 112, label: 'Claude AI', sub: 'Script + QA' },
@@ -244,11 +244,25 @@ export const AuthGate: React.FC<Props> = ({
                 { x: 388, label: 'Loop', sub: '+3d Smart' },
               ].map((n, i) => (
                 <g key={i} transform={`translate(${n.x}, 28)`}>
-                  <rect width="74" height="64" rx="12" fill="#121826" stroke={i === 2 ? '#C8FF00' : '#2D3A54'} strokeWidth="2" />
-                  <text x="37" y="29" textAnchor="middle" fill="#FFFFFF" fontSize="10.5" fontWeight="700">
+                  <rect
+                    width="74"
+                    height="64"
+                    rx="12"
+                    fill={theme === 'light' ? (i === 2 ? '#F7FEE7' : '#FFFFFF') : '#121826'}
+                    stroke={i === 2 ? (theme === 'light' ? '#65A30D' : '#C8FF00') : theme === 'light' ? '#CBD5E1' : '#2D3A54'}
+                    strokeWidth="2"
+                  />
+                  <text x="37" y="29" textAnchor="middle" fill={theme === 'light' ? '#0F172A' : '#FFFFFF'} fontSize="10.5" fontWeight="700">
                     {n.label}
                   </text>
-                  <text x="37" y="47" textAnchor="middle" fill={i === 2 ? '#C8FF00' : '#94A3B8'} fontSize="8.5">
+                  <text
+                    x="37"
+                    y="47"
+                    textAnchor="middle"
+                    fill={i === 2 ? (theme === 'light' ? '#4D7C0F' : '#C8FF00') : theme === 'light' ? '#64748B' : '#94A3B8'}
+                    fontSize="8.5"
+                    fontWeight="600"
+                  >
                     {n.sub}
                   </text>
                 </g>

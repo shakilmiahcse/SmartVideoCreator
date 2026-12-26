@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowUpRight,
   CheckCircle2,
+  Eye,
   Flame,
   Layers,
   Loader2,
@@ -14,12 +15,18 @@ import {
 import { Bar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { api } from '../api';
 import type { HookItem, ResearchOutlier, TopicItem } from '../types';
+import { ChartTooltip } from './ui/ChartTooltip';
+import { DetailModal } from './ui/DetailModal';
+import { PaginationBar } from './ui/PaginationBar';
+import { Select2 } from './ui/Select2';
+import { useSwal } from './ui/SweetAlert';
 
 interface Props {
   research: ResearchOutlier[];
   hooks: HookItem[];
   topics: TopicItem[];
   settingsMap: Record<string, string>;
+  theme: 'dark' | 'light';
   langUI: 'en' | 'bn';
   onRefreshAll: () => void;
   onGenerateFromTopic: (topic: string) => void;
@@ -30,10 +37,13 @@ export const StrategyView: React.FC<Props> = ({
   hooks,
   topics,
   settingsMap,
+  theme,
   langUI,
   onRefreshAll,
   onGenerateFromTopic,
 }) => {
+  const swal = useSwal();
+  const isLight = theme === 'light';
   const outlierThreshold = parseFloat(settingsMap.outlier_multiplier_threshold || '10') || 10;
   const defaultNiche = settingsMap.default_niche || 'AI Automation & Tech';
   const defaultLang = settingsMap.default_language === 'bn' ? 'bn' : 'en';
@@ -41,8 +51,28 @@ export const StrategyView: React.FC<Props> = ({
   const [subTab, setSubTab] = useState<'outliers' | 'hooks' | 'topics'>('outliers');
   const [ytQuery, setYtQuery] = useState(defaultNiche);
   const [scanning, setScanning] = useState(false);
-  const [scanMsg, setScanMsg] = useState<string | null>(null);
 
+  // Search, Select2 Filter & Pagination per sub-tab
+  const [search, setSearch] = useState('');
+  const [platformFilter, setPlatformFilter] = useState('');
+  const [langFilter, setLangFilter] = useState('');
+  const [catFilter, setCatFilter] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(6);
+
+  const [pagedOutliers, setPagedOutliers] = useState<ResearchOutlier[]>(research);
+  const [totalOutliers, setTotalOutliers] = useState(research.length);
+
+  const [pagedHooks, setPagedHooks] = useState<HookItem[]>(hooks);
+  const [totalHooks, setTotalHooks] = useState(hooks.length);
+
+  const [pagedTopics, setPagedTopics] = useState<TopicItem[]>(topics);
+  const [totalTopics, setTotalTopics] = useState(topics.length);
+
+  // Detail Modal for Outlier
+  const [detailOutlier, setDetailOutlier] = useState<ResearchOutlier | null>(null);
+
+  // Add forms
   const [newHook, setNewHook] = useState('');
   const [hookCat, setHookCat] = useState('Question Hook');
   const [hookLang, setHookLang] = useState<string>(defaultLang);
@@ -52,19 +82,81 @@ export const StrategyView: React.FC<Props> = ({
   const [topicNiche, setTopicNiche] = useState(defaultNiche);
   const [topicLang, setTopicLang] = useState<string>(defaultLang);
 
+  // Reset pagination when switching tab
+  useEffect(() => {
+    setPage(1);
+    setSearch('');
+  }, [subTab]);
+
+  // Server-side paginated fetch for active sub-tab
+  useEffect(() => {
+    let active = true;
+    const fetchTab = async () => {
+      try {
+        if (subTab === 'outliers') {
+          const r = await api.getResearch({ page, page_size: pageSize, search, platform: platformFilter });
+          if (active) {
+            setPagedOutliers(r.items);
+            setTotalOutliers(r.total);
+          }
+        } else if (subTab === 'hooks') {
+          const r = await api.getHooks({ page, page_size: pageSize, search, language: langFilter, category: catFilter });
+          if (active) {
+            setPagedHooks(r.items);
+            setTotalHooks(r.total);
+          }
+        } else {
+          const r = await api.getTopics({ page, page_size: pageSize, search, language: langFilter });
+          if (active) {
+            setPagedTopics(r.items);
+            setTotalTopics(r.total);
+          }
+        }
+      } catch {
+        // fallback handled by props
+      }
+    };
+    fetchTab();
+    return () => {
+      active = false;
+    };
+  }, [subTab, page, pageSize, search, platformFilter, langFilter, catFilter, research, hooks, topics]);
+
   const handleScanYouTube = async (e: React.FormEvent) => {
     e.preventDefault();
     setScanning(true);
-    setScanMsg(null);
     try {
       const res = await api.scanYouTube(ytQuery, 6);
-      setScanMsg(res.ok ? `Found ${res.items.length} live outliers ✓` : res.message || 'Add YouTube API key in Settings.');
+      swal.toast(
+        res.ok ? `Found ${res.items.length} live outliers ✓` : res.message || 'Add YouTube API key in Settings.',
+        res.ok ? 'success' : 'warning'
+      );
       if (res.ok) onRefreshAll();
     } catch (err) {
-      setScanMsg(err instanceof Error ? err.message : 'Scan failed');
+      swal.toast(err instanceof Error ? err.message : 'Scan failed', 'danger');
     } finally {
       setScanning(false);
     }
+  };
+
+  const handlePromote = async (item: ResearchOutlier) => {
+    await api.promoteOutlier(item.id);
+    swal.toast('Promoted to Hook Bank & Content Map ✓', 'success');
+    setDetailOutlier(null);
+    onRefreshAll();
+  };
+
+  const handleDeleteHook = async (h: HookItem) => {
+    const ok = await swal.confirm({
+      title: langUI === 'bn' ? 'হুকটি ডিলিট করবেন?' : 'Delete This Hook?',
+      text: `“${h.hook_text}”`,
+      variant: 'danger',
+      confirmText: 'Delete',
+    });
+    if (!ok) return;
+    await api.deleteHook(h.id);
+    swal.toast('Hook deleted', 'info');
+    onRefreshAll();
   };
 
   const handleAddHook = async (e: React.FormEvent) => {
@@ -78,6 +170,7 @@ export const StrategyView: React.FC<Props> = ({
       is_winner: true,
     });
     setNewHook('');
+    swal.toast('Hook saved to Hook Bank ✓', 'success');
     onRefreshAll();
   };
 
@@ -92,6 +185,7 @@ export const StrategyView: React.FC<Props> = ({
       notes: '',
     });
     setNewTopic('');
+    swal.toast('Topic added to Content Map ✓', 'success');
     onRefreshAll();
   };
 
@@ -100,12 +194,12 @@ export const StrategyView: React.FC<Props> = ({
     multiplier: r.multiplier,
   }));
 
-  const pendingTopics = topics.filter((t) => t.status === 'not_yet');
-  const doneTopics = topics.filter((t) => t.status !== 'not_yet');
+  const pendingTopics = pagedTopics.filter((t) => t.status === 'not_yet');
+  const doneTopics = pagedTopics.filter((t) => t.status !== 'not_yet');
 
   return (
     <div className="space-y-5 animate-fade-up">
-      {/* Compact 3-Pill Bar */}
+      {/* Compact 3-Pill Bar + Scanner */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex rounded-xl border border-slate-800 bg-[#0E121C] p-1">
           {[
@@ -152,12 +246,6 @@ export const StrategyView: React.FC<Props> = ({
         )}
       </div>
 
-      {scanMsg && (
-        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2 text-xs font-semibold text-amber-200">
-          {scanMsg}
-        </div>
-      )}
-
       {/* OUTLIER RADAR */}
       {subTab === 'outliers' && (
         <div className="space-y-5">
@@ -171,12 +259,26 @@ export const StrategyView: React.FC<Props> = ({
             <div className="h-48 w-full">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={chartData}>
-                  <XAxis dataKey="name" tick={{ fill: '#94a3b8', fontSize: 10 }} axisLine={false} tickLine={false} />
-                  <YAxis tick={{ fill: '#64748b', fontSize: 10 }} axisLine={false} tickLine={false} unit="×" />
-                  <Tooltip contentStyle={{ backgroundColor: '#0E1320', border: '1px solid #1E293B', borderRadius: 10, fontSize: 12 }} />
+                  <XAxis dataKey="name" tick={{ fill: isLight ? '#475569' : '#94a3b8', fontSize: 10 }} axisLine={false} tickLine={false} />
+                  <YAxis tick={{ fill: isLight ? '#64748b' : '#64748b', fontSize: 10 }} axisLine={false} tickLine={false} unit="×" />
+                  <Tooltip
+                    cursor={{ fill: isLight ? 'rgba(132, 204, 22, 0.14)' : 'rgba(200, 255, 0, 0.08)', radius: 8 }}
+                    content={<ChartTooltip isLight={isLight} unit="×" valueLabel="Outlier" />}
+                  />
                   <Bar dataKey="multiplier" radius={[7, 7, 0, 0]}>
                     {chartData.map((entry, idx) => (
-                      <Cell key={idx} fill={entry.multiplier >= outlierThreshold ? '#C8FF00' : '#334155'} />
+                      <Cell
+                        key={idx}
+                        fill={
+                          entry.multiplier >= outlierThreshold
+                            ? isLight
+                              ? '#A3E635'
+                              : '#C8FF00'
+                            : isLight
+                            ? '#CBD5E1'
+                            : '#334155'
+                        }
+                      />
                     ))}
                   </Bar>
                 </BarChart>
@@ -184,12 +286,43 @@ export const StrategyView: React.FC<Props> = ({
             </div>
           </div>
 
-          {/* Visual Outlier Cards Grid */}
+          {/* Search + Select2 Platform Filter */}
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="relative flex-1 min-w-[200px]">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <input
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setPage(1);
+                }}
+                placeholder="Search outliers by handle, title or hook..."
+                className="w-full rounded-xl border border-slate-800 bg-[#10141F] py-2 pl-8 pr-3 text-xs text-white focus:border-[#C8FF00] focus:outline-none"
+              />
+            </div>
+            <Select2
+              className="w-48"
+              value={platformFilter}
+              onChange={(v) => {
+                setPlatformFilter(v);
+                setPage(1);
+              }}
+              placeholder="All Platforms"
+              searchPlaceholder="Filter platform..."
+              options={[
+                { value: 'Instagram', label: 'Instagram', badge: 'IG' },
+                { value: 'YouTube', label: 'YouTube Shorts', badge: 'YT' },
+                { value: 'TikTok', label: 'TikTok', badge: 'TT' },
+              ]}
+            />
+          </div>
+
           <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-3">
-            {research.map((item) => (
+            {pagedOutliers.map((item) => (
               <div
                 key={item.id}
-                className="flex flex-col justify-between rounded-2xl border border-slate-800 bg-[#10141F] p-4 transition hover:-translate-y-0.5 hover:border-[#C8FF00]/40"
+                onClick={() => setDetailOutlier(item)}
+                className="flex flex-col justify-between rounded-2xl border border-slate-800 bg-[#10141F] p-4 transition hover:-translate-y-0.5 hover:border-[#C8FF00]/50 cursor-pointer"
               >
                 <div>
                   <div className="flex items-center justify-between gap-2">
@@ -205,36 +338,93 @@ export const StrategyView: React.FC<Props> = ({
                   <span className="font-mono text-slate-400">
                     {(item.views / 1000).toFixed(0)}K <span className="text-slate-600">/ {(item.avg_views / 1000).toFixed(0)}K</span>
                   </span>
-                  {item.imported_to_bank ? (
-                    <span className="inline-flex items-center gap-1 font-bold text-emerald-400">
-                      <CheckCircle2 className="h-3.5 w-3.5" /> Saved
+                  <div className="flex items-center gap-2">
+                    <span className="inline-flex items-center gap-1 text-slate-400">
+                      <Eye className="h-3 w-3" /> Details
                     </span>
-                  ) : (
-                    <button
-                      onClick={async () => {
-                        await api.promoteOutlier(item.id);
-                        onRefreshAll();
-                      }}
-                      className="inline-flex items-center gap-1 rounded-lg bg-[#C8FF00]/15 px-2.5 py-1 font-bold text-[#C8FF00] hover:bg-[#C8FF00]/25 cursor-pointer"
-                    >
-                      Save Hook <ArrowUpRight className="h-3 w-3" />
-                    </button>
-                  )}
+                    {item.imported_to_bank ? (
+                      <span className="inline-flex items-center gap-1 font-bold text-emerald-400">
+                        <CheckCircle2 className="h-3.5 w-3.5" /> Saved
+                      </span>
+                    ) : (
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handlePromote(item);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg bg-[#C8FF00]/15 px-2.5 py-1 font-bold text-[#C8FF00] hover:bg-[#C8FF00]/25 cursor-pointer"
+                      >
+                        Save <ArrowUpRight className="h-3 w-3" />
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
             ))}
           </div>
+
+          <PaginationBar
+            page={page}
+            pageSize={pageSize}
+            total={totalOutliers}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+          />
         </div>
       )}
 
       {/* HOOK BANK */}
       {subTab === 'hooks' && (
         <div className="space-y-4">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="relative flex-1 min-w-[200px]">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <input
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setPage(1);
+                }}
+                placeholder="Search hooks..."
+                className="w-full rounded-xl border border-slate-800 bg-[#10141F] py-2 pl-8 pr-3 text-xs text-white focus:border-[#C8FF00] focus:outline-none"
+              />
+            </div>
+            <Select2
+              className="w-36"
+              value={langFilter}
+              onChange={(v) => {
+                setLangFilter(v);
+                setPage(1);
+              }}
+              placeholder="All Languages"
+              options={[
+                { value: 'en', label: 'English', badge: 'EN' },
+                { value: 'bn', label: 'বাংলা', badge: 'BN' },
+              ]}
+            />
+            <Select2
+              className="w-44"
+              value={catFilter}
+              onChange={(v) => {
+                setCatFilter(v);
+                setPage(1);
+              }}
+              placeholder="All Categories"
+              options={[
+                { value: 'Question Hook', label: 'Question Hook' },
+                { value: 'Story / Experiment', label: 'Story / Experiment' },
+                { value: 'Contrarian / Stop', label: 'Contrarian / Stop' },
+                { value: 'Curiosity Gap', label: 'Curiosity Gap' },
+                { value: 'Listicle / Value', label: 'Listicle / Value' },
+              ]}
+            />
+          </div>
+
           <form onSubmit={handleAddHook} className="flex flex-wrap gap-2 rounded-2xl border border-slate-800 bg-[#10141F] p-3.5">
             <input
               value={newHook}
               onChange={(e) => setNewHook(e.target.value)}
-              placeholder="New viral hook (EN or বাংলা)..."
+              placeholder="Add new viral hook (EN or বাংলা)..."
               className="min-w-[220px] flex-1 rounded-xl border border-slate-800 bg-[#0A0D14] px-3 py-2 text-xs text-white focus:border-[#C8FF00] focus:outline-none"
             />
             <select
@@ -268,7 +458,7 @@ export const StrategyView: React.FC<Props> = ({
           </form>
 
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-            {hooks.map((h) => (
+            {pagedHooks.map((h) => (
               <div key={h.id} className="flex items-start justify-between gap-3 rounded-2xl border border-slate-800 bg-[#10141F] p-4 hover:border-[#C8FF00]/40">
                 <div>
                   <div className="flex items-center gap-1.5">
@@ -283,10 +473,7 @@ export const StrategyView: React.FC<Props> = ({
                   <p className="mt-2 text-sm font-semibold text-white">“{h.hook_text}”</p>
                 </div>
                 <button
-                  onClick={async () => {
-                    await api.deleteHook(h.id);
-                    onRefreshAll();
-                  }}
+                  onClick={() => handleDeleteHook(h)}
                   className="text-slate-500 hover:text-rose-400 cursor-pointer"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
@@ -294,12 +481,48 @@ export const StrategyView: React.FC<Props> = ({
               </div>
             ))}
           </div>
+
+          <PaginationBar
+            page={page}
+            pageSize={pageSize}
+            total={totalHooks}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+          />
         </div>
       )}
 
-      {/* VISUAL 2-COLUMN CONTENT MAP KANBAN */}
+      {/* CONTENT MAP */}
       {subTab === 'topics' && (
         <div className="space-y-4">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="relative flex-1 min-w-[200px]">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <input
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setPage(1);
+                }}
+                placeholder="Search content map topics..."
+                className="w-full rounded-xl border border-slate-800 bg-[#10141F] py-2 pl-8 pr-3 text-xs text-white focus:border-[#C8FF00] focus:outline-none"
+              />
+            </div>
+            <Select2
+              className="w-36"
+              value={langFilter}
+              onChange={(v) => {
+                setLangFilter(v);
+                setPage(1);
+              }}
+              placeholder="All Languages"
+              options={[
+                { value: 'en', label: 'English', badge: 'EN' },
+                { value: 'bn', label: 'বাংলা', badge: 'BN' },
+              ]}
+            />
+          </div>
+
           <form onSubmit={handleAddTopic} className="flex flex-wrap gap-2 rounded-2xl border border-slate-800 bg-[#10141F] p-3.5">
             <input
               value={newTopic}
@@ -326,13 +549,10 @@ export const StrategyView: React.FC<Props> = ({
           </form>
 
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-            {/* Queue Column */}
             <div className="rounded-2xl border border-[#C8FF00]/30 bg-[#10141F] p-4 space-y-2.5">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-extrabold uppercase tracking-wider text-[#C8FF00]">
-                  ⚡ Up Next ({pendingTopics.length})
-                </span>
-              </div>
+              <span className="text-xs font-extrabold uppercase tracking-wider text-[#C8FF00]">
+                ⚡ Up Next ({pendingTopics.length})
+              </span>
               {pendingTopics.map((t) => (
                 <div key={t.id} className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-[#0A0D14] p-3">
                   <div className="min-w-0">
@@ -351,15 +571,12 @@ export const StrategyView: React.FC<Props> = ({
               ))}
             </div>
 
-            {/* Completed Column */}
             <div className="rounded-2xl border border-slate-800 bg-[#10141F] p-4 space-y-2.5">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-extrabold uppercase tracking-wider text-slate-400">
-                  ✓ Completed ({doneTopics.length})
-                </span>
-              </div>
+              <span className="text-xs font-extrabold uppercase tracking-wider text-slate-400">
+                ✓ Completed ({doneTopics.length})
+              </span>
               {doneTopics.map((t) => (
-                <div key={t.id} className="flex items-center justify-between gap-2 rounded-xl border border-slate-800/70 bg-[#0B0E17] p-3 opacity-80">
+                <div key={t.id} className="flex items-center justify-between gap-2 rounded-xl border border-slate-800/70 bg-[#0B0E17] p-3 opacity-85">
                   <div className="min-w-0">
                     <div className="truncate text-xs font-semibold text-slate-200">{t.topic}</div>
                     <div className="mt-0.5 text-[10px] text-slate-500">
@@ -369,6 +586,7 @@ export const StrategyView: React.FC<Props> = ({
                   <button
                     onClick={async () => {
                       await api.patchTopicStatus(t.id, 'not_yet');
+                      swal.toast('Topic moved back to Up Next', 'info');
                       onRefreshAll();
                     }}
                     className="rounded-lg border border-slate-700 px-2 py-1 text-[10px] text-slate-400 hover:text-white cursor-pointer"
@@ -379,8 +597,65 @@ export const StrategyView: React.FC<Props> = ({
               ))}
             </div>
           </div>
+
+          <PaginationBar
+            page={page}
+            pageSize={pageSize}
+            total={totalTopics}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+          />
         </div>
       )}
+
+      {/* Outlier Detail Modal */}
+      <DetailModal
+        open={!!detailOutlier}
+        onClose={() => setDetailOutlier(null)}
+        maxWidthClass="max-w-lg"
+        badge={detailOutlier ? `${detailOutlier.platform} · ${detailOutlier.multiplier}× OUTLIER` : ''}
+        title={detailOutlier?.title || ''}
+        subtitle={detailOutlier?.account_handle || ''}
+        footer={
+          detailOutlier && !detailOutlier.imported_to_bank ? (
+            <button
+              onClick={() => handlePromote(detailOutlier)}
+              className="glow-lime inline-flex items-center gap-1.5 rounded-xl bg-[#C8FF00] px-4 py-2 text-xs font-bold text-slate-950 cursor-pointer"
+            >
+              Promote to Hook Bank & Content Map <ArrowUpRight className="h-3.5 w-3.5" />
+            </button>
+          ) : undefined
+        }
+      >
+        {detailOutlier && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-3 gap-2.5 text-center">
+              <div className="rounded-xl border border-slate-800 bg-[#0A0D14] p-3">
+                <div className="font-mono text-lg font-extrabold text-[#C8FF00]">
+                  {detailOutlier.multiplier}×
+                </div>
+                <div className="text-[10px] text-slate-400">MULTIPLIER</div>
+              </div>
+              <div className="rounded-xl border border-slate-800 bg-[#0A0D14] p-3">
+                <div className="font-mono text-lg font-extrabold text-white">
+                  {detailOutlier.views.toLocaleString()}
+                </div>
+                <div className="text-[10px] text-slate-400">VIEWS</div>
+              </div>
+              <div className="rounded-xl border border-slate-800 bg-[#0A0D14] p-3">
+                <div className="font-mono text-lg font-extrabold text-slate-300">
+                  {detailOutlier.avg_views.toLocaleString()}
+                </div>
+                <div className="text-[10px] text-slate-400">CHANNEL AVG</div>
+              </div>
+            </div>
+            <div className="rounded-xl border border-slate-800 bg-[#0A0D14] p-4">
+              <div className="text-[10px] font-bold uppercase text-slate-400">Extracted Viral Hook</div>
+              <p className="mt-1.5 text-sm font-semibold text-white">“{detailOutlier.extracted_hook}”</p>
+            </div>
+          </div>
+        )}
+      </DetailModal>
     </div>
   );
 };

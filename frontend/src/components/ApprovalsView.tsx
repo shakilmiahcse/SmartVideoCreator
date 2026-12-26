@@ -1,13 +1,19 @@
-import React, { useState } from 'react';
-import { CheckCircle2, Clock, Send, ThumbsDown, Video } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { CheckCircle2, Clock, Eye, Search, Send, ThumbsDown, Video } from 'lucide-react';
 import { Bar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis } from 'recharts';
 import { api } from '../api';
 import type { ReelItem } from '../types';
 import { StatusPill } from './DashboardView';
+import { ChartTooltip } from './ui/ChartTooltip';
+import { DetailModal } from './ui/DetailModal';
+import { PaginationBar } from './ui/PaginationBar';
+import { Select2 } from './ui/Select2';
+import { useSwal } from './ui/SweetAlert';
 
 interface Props {
   reels: ReelItem[];
   settingsMap: Record<string, string>;
+  theme: 'dark' | 'light';
   langUI: 'en' | 'bn';
   onRefreshAll: () => void;
 }
@@ -25,21 +31,57 @@ const PEAK_HOURS = [
   { hour: '9p', hr24: 21, active: 62 },
 ];
 
-export const ApprovalsView: React.FC<Props> = ({ reels, settingsMap, langUI, onRefreshAll }) => {
+export const ApprovalsView: React.FC<Props> = ({ reels, settingsMap, theme, langUI, onRefreshAll }) => {
+  const swal = useSwal();
+  const isLight = theme === 'light';
   const [busyId, setBusyId] = useState<number | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
+  const [langFilter, setLangFilter] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(4);
+  const [inspectReel, setInspectReel] = useState<ReelItem | null>(null);
+
   const configuredPublish = settingsMap.daily_publish_time || '19:00';
   const configuredHour = parseInt(configuredPublish.split(':')[0] || '19', 10);
 
-  const pendingReels = reels.filter((r) => r.status === 'ready_for_approval');
+  const allPending = reels.filter((r) => r.status === 'ready_for_approval');
   const publishedReels = reels.filter((r) => r.status === 'published');
 
+  const filteredPending = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return allPending.filter((r) => {
+      if (langFilter && r.language !== langFilter) return false;
+      if (q && !r.title.toLowerCase().includes(q) && !r.caption.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [allPending, search, langFilter]);
+
+  const pagedPending = filteredPending.slice((page - 1) * pageSize, page * pageSize);
+
   const handleAction = async (reel: ReelItem, action: 'approve' | 'reject') => {
+    const ok = await swal.confirm({
+      title:
+        action === 'approve'
+          ? langUI === 'bn'
+            ? 'রিলটি অ্যাপ্রুভ করবেন?'
+            : 'Approve & Schedule Reel?'
+          : langUI === 'bn'
+          ? 'রিলটি বাতিল করবেন?'
+          : 'Reject This Reel?',
+      text: `${reel.title} · ${reel.scheduled_time}`,
+      variant: action === 'approve' ? 'question' : 'danger',
+      confirmText: action === 'approve' ? 'Approve ✓' : 'Yes, Reject',
+    });
+    if (!ok) return;
+
     setBusyId(reel.id);
-    setNotice(null);
     try {
       await api.approveReel(reel.id, { action, scheduled_time: reel.scheduled_time, platforms: reel.platforms });
-      setNotice(action === 'approve' ? `Reel #${reel.id} Approved for ${reel.scheduled_time} ✓` : `Reel #${reel.id} Rejected.`);
+      swal.toast(
+        action === 'approve' ? `Reel #${reel.id} Approved for ${reel.scheduled_time} ✓` : `Reel #${reel.id} Rejected`,
+        action === 'approve' ? 'success' : 'info'
+      );
+      setInspectReel(null);
       onRefreshAll();
     } finally {
       setBusyId(null);
@@ -50,7 +92,7 @@ export const ApprovalsView: React.FC<Props> = ({ reels, settingsMap, langUI, onR
     setBusyId(reelId);
     try {
       const res = await api.sendTelegram(reelId);
-      setNotice(res.sent ? `Reel #${reelId} sent to Telegram ✓` : `Telegram: ${res.reason}`);
+      swal.toast(res.sent ? `Reel #${reelId} sent to Telegram ✓` : `Telegram: ${res.reason}`, res.sent ? 'success' : 'warning');
     } finally {
       setBusyId(null);
     }
@@ -65,7 +107,7 @@ export const ApprovalsView: React.FC<Props> = ({ reels, settingsMap, langUI, onR
             <span className="text-[11px] font-bold uppercase text-slate-400">
               {langUI === 'bn' ? 'অপেক্ষমাণ' : 'Pending'}
             </span>
-            <div className="mt-2 font-mono text-4xl font-black text-[#C8FF00]">{pendingReels.length}</div>
+            <div className="mt-2 font-mono text-4xl font-black text-[#C8FF00]">{allPending.length}</div>
             <span className="mt-2 text-[11px] text-slate-500">1-Tap Ready</span>
           </div>
           <div className="flex flex-col justify-between rounded-2xl border border-slate-800 bg-[#10141F] p-5">
@@ -90,11 +132,25 @@ export const ApprovalsView: React.FC<Props> = ({ reels, settingsMap, langUI, onR
           <div className="h-28 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={PEAK_HOURS}>
-                <XAxis dataKey="hour" tick={{ fill: '#94a3b8', fontSize: 10 }} axisLine={false} tickLine={false} />
-                <Tooltip contentStyle={{ backgroundColor: '#0E1320', border: '1px solid #1E293B', borderRadius: 10, fontSize: 11 }} />
+                <XAxis dataKey="hour" tick={{ fill: isLight ? '#475569' : '#94a3b8', fontSize: 10 }} axisLine={false} tickLine={false} />
+                <Tooltip
+                  cursor={{ fill: isLight ? 'rgba(132, 204, 22, 0.14)' : 'rgba(200, 255, 0, 0.08)', radius: 6 }}
+                  content={<ChartTooltip isLight={isLight} unit="%" valueLabel="Audience Online" />}
+                />
                 <Bar dataKey="active" radius={[6, 6, 0, 0]}>
                   {PEAK_HOURS.map((entry, idx) => (
-                    <Cell key={idx} fill={entry.hr24 === configuredHour ? '#C8FF00' : '#293449'} />
+                    <Cell
+                      key={idx}
+                      fill={
+                        entry.hr24 === configuredHour
+                          ? isLight
+                            ? '#A3E635'
+                            : '#C8FF00'
+                          : isLight
+                          ? '#CBD5E1'
+                          : '#293449'
+                      }
+                    />
                   ))}
                 </Bar>
               </BarChart>
@@ -103,21 +159,44 @@ export const ApprovalsView: React.FC<Props> = ({ reels, settingsMap, langUI, onR
         </div>
       </div>
 
-      {notice && (
-        <div className="rounded-xl border border-[#C8FF00]/30 bg-[#C8FF00]/10 px-4 py-2.5 text-xs font-semibold text-[#C8FF00]">
-          {notice}
+      {/* Search + Select2 Language Filter */}
+      <div className="flex flex-wrap items-center gap-2.5">
+        <div className="relative flex-1 min-w-[200px]">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+          <input
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
+            placeholder="Search pending approvals..."
+            className="w-full rounded-xl border border-slate-800 bg-[#10141F] py-2 pl-8 pr-3 text-xs text-white focus:border-[#C8FF00] focus:outline-none"
+          />
         </div>
-      )}
+        <Select2
+          className="w-40"
+          value={langFilter}
+          onChange={(v) => {
+            setLangFilter(v);
+            setPage(1);
+          }}
+          placeholder="All Languages"
+          options={[
+            { value: 'en', label: 'English', badge: 'EN' },
+            { value: 'bn', label: 'বাংলা', badge: 'BN' },
+          ]}
+        />
+      </div>
 
       {/* Visual 9:16 Review Deck */}
-      {pendingReels.length === 0 ? (
+      {pagedPending.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-800 bg-[#0D111A] py-12 text-center">
           <Video className="mx-auto h-9 w-9 text-slate-600" />
           <p className="mt-2 text-xs font-semibold text-slate-400">Queue Clear ✓</p>
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-          {pendingReels.map((reel) => (
+          {pagedPending.map((reel) => (
             <div
               key={reel.id}
               className="flex flex-col gap-4 rounded-2xl border border-slate-800 bg-[#10141F] p-4 sm:flex-row transition hover:border-[#C8FF00]/40"
@@ -157,6 +236,13 @@ export const ApprovalsView: React.FC<Props> = ({ reels, settingsMap, langUI, onR
                     <CheckCircle2 className="h-3.5 w-3.5" /> Approve
                   </button>
                   <button
+                    onClick={() => setInspectReel(reel)}
+                    className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2.5 text-slate-300 hover:text-white cursor-pointer"
+                    title="Inspect details"
+                  >
+                    <Eye className="h-4 w-4" />
+                  </button>
+                  <button
                     disabled={busyId === reel.id}
                     onClick={() => handleResendTelegram(reel.id)}
                     className="rounded-xl border border-sky-500/40 bg-sky-500/10 px-3 py-2.5 text-sky-300 hover:bg-sky-500/20 cursor-pointer"
@@ -178,6 +264,63 @@ export const ApprovalsView: React.FC<Props> = ({ reels, settingsMap, langUI, onR
           ))}
         </div>
       )}
+
+      {filteredPending.length > pageSize && (
+        <PaginationBar
+          page={page}
+          pageSize={pageSize}
+          total={filteredPending.length}
+          onPageChange={setPage}
+          onPageSizeChange={setPageSize}
+          pageSizeOptions={[4, 8, 12]}
+        />
+      )}
+
+      {/* Detail Inspection Modal */}
+      <DetailModal
+        open={!!inspectReel}
+        onClose={() => setInspectReel(null)}
+        badge={inspectReel ? `APPROVAL REVIEW · #${inspectReel.id}` : ''}
+        title={inspectReel?.title || ''}
+        subtitle={inspectReel ? `Scheduled: ${inspectReel.scheduled_time}` : ''}
+        footer={
+          inspectReel && (
+            <>
+              <button
+                onClick={() => handleAction(inspectReel, 'reject')}
+                className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2 text-xs font-bold text-rose-400 cursor-pointer"
+              >
+                Reject
+              </button>
+              <button
+                onClick={() => handleAction(inspectReel, 'approve')}
+                className="glow-lime rounded-xl bg-[#C8FF00] px-4 py-2 text-xs font-bold text-slate-950 cursor-pointer"
+              >
+                Approve & Schedule ✓
+              </button>
+            </>
+          )
+        }
+      >
+        {inspectReel && (
+          <div className="space-y-4">
+            <div className="rounded-xl border border-slate-800 bg-[#0A0D14] p-3.5 text-xs text-slate-200 whitespace-pre-wrap">
+              {inspectReel.caption}
+            </div>
+            <div className="space-y-2">
+              <div className="text-[10px] font-bold uppercase text-slate-400">Fact-Check Audit</div>
+              {inspectReel.fact_checks.map((fc, i) => (
+                <div key={i} className="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-[#0A0D14] px-3 py-2 text-xs">
+                  <span className="text-slate-300">{fc.rewritten_claim || fc.claim}</span>
+                  <span className={fc.status === 'verified' ? 'font-bold text-emerald-400' : 'font-bold text-amber-400'}>
+                    {fc.status.toUpperCase()}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </DetailModal>
     </div>
   );
 };

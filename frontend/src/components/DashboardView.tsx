@@ -1,25 +1,37 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowUpRight,
   CheckCircle2,
   Clapperboard,
+  Copy,
+  Download,
+  ExternalLink,
   Eye,
   Flame,
   KeyRound,
   Play,
+  Search,
   Sliders,
   Sparkles,
+  Trash2,
 } from 'lucide-react';
 import { Area, AreaChart, ResponsiveContainer } from 'recharts';
+import { api } from '../api';
 import type { HealthData, ReelItem, TabKey } from '../types';
+import { DetailModal } from './ui/DetailModal';
+import { PaginationBar } from './ui/PaginationBar';
+import { Select2 } from './ui/Select2';
+import { useSwal } from './ui/SweetAlert';
 
 interface Props {
   health: HealthData | null;
   reels: ReelItem[];
   settingsMap: Record<string, string>;
+  theme: 'dark' | 'light';
   langUI: 'en' | 'bn';
   onNavigate: (tab: TabKey) => void;
   onOpenReel: (reelId: number) => void;
+  onRefreshAll: () => void;
 }
 
 const SPARK_VIEWS = [{ v: 18 }, { v: 42 }, { v: 36 }, { v: 95 }, { v: 142 }, { v: 184 }];
@@ -30,10 +42,14 @@ export const DashboardView: React.FC<Props> = ({
   health,
   reels,
   settingsMap,
+  theme,
   langUI,
   onNavigate,
   onOpenReel,
+  onRefreshAll,
 }) => {
+  const swal = useSwal();
+  const isLight = theme === 'light';
   const stats = health?.stats;
   const totalViews = reels.reduce((acc, r) => acc + (r.views || 0), 0);
   const hitCount = reels.filter((r) => r.verdict === 'hit').length;
@@ -42,12 +58,51 @@ export const DashboardView: React.FC<Props> = ({
   const outlierMult = settingsMap.outlier_multiplier_threshold || '10';
   const resolution = settingsMap.video_resolution || '1080x1920';
 
+  // Server-side Paginated + Filtered Gallery state
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+  const [styleFilter, setStyleFilter] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(6);
+  const [pagedReels, setPagedReels] = useState<ReelItem[]>(reels.slice(0, 6));
+  const [totalReels, setTotalReels] = useState(reels.length);
+
+  // Reel Quick-View Detail Modal
+  const [modalReel, setModalReel] = useState<ReelItem | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const loadPage = async () => {
+      try {
+        const res = await api.getReels({
+          page,
+          page_size: pageSize,
+          search: search.trim() || undefined,
+          status: statusFilter || undefined,
+          style: styleFilter || undefined,
+        });
+        if (!active) return;
+        setPagedReels(res.items);
+        setTotalReels(res.total);
+      } catch {
+        if (!active) return;
+        setPagedReels(reels.slice(0, pageSize));
+        setTotalReels(reels.length);
+      }
+    };
+    loadPage();
+    return () => {
+      active = false;
+    };
+  }, [page, pageSize, search, statusFilter, styleFilter, reels]);
+
   const formatCompact = (n: number) => {
     if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
     if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
     return String(n);
   };
 
+  // Theme-aware Live Automation Flow Nodes (Crisp white cards in Light Mode!)
   const flowNodes: Array<{
     id: string;
     x: number;
@@ -56,15 +111,44 @@ export const DashboardView: React.FC<Props> = ({
     bn: string;
     chip: string;
     color: string;
+    lightTint: string;
     tab: TabKey;
   }> = [
-    { id: '01', x: 30, y: 28, label: 'Research', bn: 'রিসার্চ', chip: `${researchTime} · ${outlierMult}×`, color: '#38BDF8', tab: 'strategy' },
-    { id: '02', x: 215, y: 28, label: 'Claude Script', bn: 'ক্লড স্ক্রিপ্ট', chip: 'Hook + QA', color: '#A3E635', tab: 'studio' },
-    { id: '03', x: 400, y: 28, label: 'FFmpeg Render', bn: 'ভিডিও রেন্ডার', chip: resolution, color: '#A855F7', tab: 'studio' },
-    { id: '04', x: 585, y: 28, label: '1-Tap Yes', bn: 'অ্যাপ্রুভাল', chip: 'Telegram', color: '#06B6D4', tab: 'approvals' },
-    { id: '05', x: 400, y: 122, label: 'Multi-Post', bn: 'মাল্টি-পোস্ট', chip: `${publishTime} Peak`, color: '#10B981', tab: 'approvals' },
-    { id: '06', x: 140, y: 122, label: '+3d Smart Loop', bn: 'সেলফ-লার্নিং', chip: 'Hit A/B · Lesson', color: '#F59E0B', tab: 'analytics' },
+    { id: '01', x: 30, y: 28, label: 'Research', bn: 'রিসার্চ', chip: `${researchTime} · ${outlierMult}×`, color: isLight ? '#0284C7' : '#38BDF8', lightTint: '#F0F9FF', tab: 'strategy' },
+    { id: '02', x: 215, y: 28, label: 'Claude Script', bn: 'ক্লড স্ক্রিপ্ট', chip: 'Hook + QA', color: isLight ? '#65A30D' : '#A3E635', lightTint: '#F7FEE7', tab: 'studio' },
+    { id: '03', x: 400, y: 28, label: 'FFmpeg Render', bn: 'ভিডিও রেন্ডার', chip: resolution, color: isLight ? '#7C3AED' : '#A855F7', lightTint: '#FAF5FF', tab: 'studio' },
+    { id: '04', x: 585, y: 28, label: '1-Tap Yes', bn: 'অ্যাপ্রুভাল', chip: 'Telegram', color: isLight ? '#0891B2' : '#06B6D4', lightTint: '#ECFEFF', tab: 'approvals' },
+    { id: '05', x: 400, y: 122, label: 'Multi-Post', bn: 'মাল্টি-পোস্ট', chip: `${publishTime} Peak`, color: isLight ? '#059669' : '#10B981', lightTint: '#ECFDF5', tab: 'approvals' },
+    { id: '06', x: 140, y: 122, label: '+3d Smart Loop', bn: 'সেলফ-লার্নিং', chip: 'Hit A/B · Lesson', color: isLight ? '#D97706' : '#F59E0B', lightTint: '#FFFBEB', tab: 'analytics' },
   ];
+
+  const handleModalApprove = async (reel: ReelItem) => {
+    const ok = await swal.confirm({
+      title: langUI === 'bn' ? 'রিলটি অ্যাপ্রুভ করবেন?' : 'Approve & Schedule Reel?',
+      text: `${reel.title} (${reel.scheduled_time})`,
+      variant: 'question',
+      confirmText: 'Approve ✓',
+    });
+    if (!ok) return;
+    await api.approveReel(reel.id, { action: 'approve', scheduled_time: reel.scheduled_time });
+    swal.toast('Reel approved & scheduled ✓', 'success');
+    setModalReel(null);
+    onRefreshAll();
+  };
+
+  const handleModalDelete = async (reel: ReelItem) => {
+    const ok = await swal.confirm({
+      title: langUI === 'bn' ? 'রিলটি ডিলিট করবেন?' : 'Delete This Reel?',
+      text: langUI === 'bn' ? 'ডিলিট করলে ভিডিও ফাইল ও লগ স্থায়ীভাবে মুছে যাবে।' : 'This will permanently delete the rendered MP4 and logs.',
+      variant: 'danger',
+      confirmText: langUI === 'bn' ? 'হ্যাঁ, ডিলিট করুন' : 'Yes, Delete',
+    });
+    if (!ok) return;
+    await api.deleteReel(reel.id);
+    swal.toast('Reel deleted', 'info');
+    setModalReel(null);
+    onRefreshAll();
+  };
 
   return (
     <div className="space-y-6 animate-fade-up">
@@ -117,7 +201,7 @@ export const DashboardView: React.FC<Props> = ({
             val: formatCompact(totalViews),
             chip: `${hitCount} HIT 🔥`,
             icon: Eye,
-            color: '#C8FF00',
+            color: isLight ? '#65A30D' : '#C8FF00',
             data: SPARK_VIEWS,
             tab: 'analytics' as TabKey,
           },
@@ -126,7 +210,7 @@ export const DashboardView: React.FC<Props> = ({
             val: String(reels.length),
             chip: `${stats?.published_reels ?? 0} Live`,
             icon: Clapperboard,
-            color: '#38BDF8',
+            color: isLight ? '#0284C7' : '#38BDF8',
             data: SPARK_REELS,
             tab: 'studio' as TabKey,
           },
@@ -135,7 +219,7 @@ export const DashboardView: React.FC<Props> = ({
             val: String(stats?.ready_approval ?? 0),
             chip: `${publishTime} Peak`,
             icon: CheckCircle2,
-            color: '#10B981',
+            color: isLight ? '#059669' : '#10B981',
             data: SPARK_HOOKS,
             tab: 'approvals' as TabKey,
           },
@@ -144,7 +228,7 @@ export const DashboardView: React.FC<Props> = ({
             val: `${health?.configured_api_count ?? 0}/9`,
             chip: `${stats?.hooks_count ?? 0} Hooks`,
             icon: KeyRound,
-            color: '#A855F7',
+            color: isLight ? '#7C3AED' : '#A855F7',
             data: SPARK_HOOKS,
             tab: 'settings' as TabKey,
           },
@@ -189,7 +273,7 @@ export const DashboardView: React.FC<Props> = ({
         })}
       </div>
 
-      {/* Animated Live Visual Pipeline Canvas */}
+      {/* Theme-Aware Animated Live Visual Pipeline Canvas */}
       <div className="overflow-hidden rounded-2xl border border-slate-800/80 bg-[#0E121C] p-5 bg-grid-pattern">
         <div className="mb-3 flex items-center justify-between">
           <div className="flex items-center gap-2">
@@ -207,17 +291,19 @@ export const DashboardView: React.FC<Props> = ({
           <svg viewBox="0 0 760 200" className="min-w-[660px] w-full h-auto">
             <defs>
               <linearGradient id="liveFlowGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-                <stop offset="0%" stopColor="#38BDF8" />
-                <stop offset="50%" stopColor="#C8FF00" />
-                <stop offset="100%" stopColor="#10B981" />
+                <stop offset="0%" stopColor={isLight ? '#0284C7' : '#38BDF8'} />
+                <stop offset="50%" stopColor={isLight ? '#65A30D' : '#C8FF00'} />
+                <stop offset="100%" stopColor={isLight ? '#059669' : '#10B981'} />
               </linearGradient>
+              <filter id="nodeSoftShadow" x="-10%" y="-10%" width="120%" height="130%">
+                <feDropShadow dx="0" dy="4" stdDeviation="4" floodColor={isLight ? '#0F172A' : '#000000'} floodOpacity={isLight ? '0.08' : '0.35'} />
+              </filter>
               <path
                 id="loopTrack"
                 d="M 105 58 L 660 58 C 725 58 725 152 660 152 L 105 152 C 45 152 45 58 105 58"
               />
             </defs>
 
-            {/* Animated dashed track */}
             <use
               href="#loopTrack"
               fill="none"
@@ -225,45 +311,56 @@ export const DashboardView: React.FC<Props> = ({
               strokeWidth="2.5"
               strokeDasharray="7 6"
               className="animate-dash-flow"
-              opacity="0.7"
+              opacity={isLight ? '0.85' : '0.7'}
             />
 
-            {/* Moving glowing energy orb along loop */}
-            <circle r="5" fill="#C8FF00">
+            <circle r="5" fill={isLight ? '#65A30D' : '#C8FF00'}>
               <animateMotion dur="6s" repeatCount="indefinite">
                 <mpath href="#loopTrack" />
               </animateMotion>
             </circle>
-            <circle r="4" fill="#38BDF8">
+            <circle r="4" fill={isLight ? '#0284C7' : '#38BDF8'}>
               <animateMotion dur="6s" begin="3s" repeatCount="indefinite">
                 <mpath href="#loopTrack" />
               </animateMotion>
             </circle>
 
-            {/* Interactive Clickable Visual Nodes */}
             {flowNodes.map((n) => (
               <g
                 key={n.id}
                 transform={`translate(${n.x}, ${n.y})`}
                 onClick={() => onNavigate(n.tab)}
-                className="cursor-pointer transition-opacity hover:opacity-95"
+                filter="url(#nodeSoftShadow)"
+                className="cursor-pointer transition-opacity hover:opacity-90"
               >
                 <rect
                   width="150"
                   height="62"
                   rx="14"
-                  fill="#121826"
+                  fill={isLight ? n.lightTint : '#121826'}
                   stroke={n.color}
-                  strokeWidth="2"
+                  strokeWidth={isLight ? '1.8' : '2'}
                 />
                 <circle cx="18" cy="20" r="4" fill={n.color} />
-                <text x="28" y="24" fill="#94A3B8" fontSize="9.5" fontWeight="700" fontFamily="monospace">
+                <text
+                  x="28"
+                  y="24"
+                  fill={isLight ? '#64748B' : '#94A3B8'}
+                  fontSize="9.5"
+                  fontWeight="700"
+                  fontFamily="monospace"
+                >
                   {n.id}
                 </text>
-                <text x="16" y="42" fill="#FFFFFF" fontSize="12" fontWeight="700">
+                <text
+                  x="16"
+                  y="44"
+                  fill={isLight ? '#0F172A' : '#FFFFFF'}
+                  fontSize="12"
+                  fontWeight="800"
+                >
                   {langUI === 'bn' ? n.bn : n.label}
                 </text>
-                <rect x="16" y="48" width="118" height="0" />
                 <text x="138" y="24" textAnchor="end" fill={n.color} fontSize="9" fontWeight="700">
                   {n.chip}
                 </text>
@@ -273,26 +370,79 @@ export const DashboardView: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* Netflix / OpusClip-Style 9:16 Visual Reel Poster Gallery */}
-      <div>
-        <div className="mb-3.5 flex items-center justify-between">
-          <h2 className="text-sm font-bold text-white">
-            {langUI === 'bn' ? 'স্টুডিও রিল গ্যালারি' : 'Reel Gallery'} ({reels.length})
-          </h2>
-          <button
-            onClick={() => onNavigate('studio')}
-            className="inline-flex items-center gap-1 text-xs font-bold text-[#C8FF00] hover:underline cursor-pointer"
-          >
-            {langUI === 'bn' ? 'সব দেখুন' : 'Open Studio'}
-            <ArrowUpRight className="h-3.5 w-3.5" />
-          </button>
+      {/* Filterable + Paginated Reel Gallery with Quick-View Detail Modal */}
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <h2 className="text-sm font-bold text-white">
+              {langUI === 'bn' ? 'স্টুডিও রিল গ্যালারি' : 'Reel Gallery'} ({totalReels})
+            </h2>
+            <button
+              onClick={() => onNavigate('studio')}
+              className="inline-flex items-center gap-1 text-xs font-bold text-[#C8FF00] hover:underline cursor-pointer"
+            >
+              {langUI === 'bn' ? 'স্টুডিও' : 'Studio'}
+              <ArrowUpRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          {/* Search + Select2 Filter Bar */}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <input
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setPage(1);
+                }}
+                placeholder={langUI === 'bn' ? 'রিল খুঁজুন...' : 'Search reels...'}
+                className="w-44 rounded-xl border border-slate-800 bg-[#10141F] py-2 pl-8 pr-3 text-xs text-white placeholder-slate-500 focus:border-[#C8FF00] focus:outline-none"
+              />
+            </div>
+
+            <Select2
+              className="w-40"
+              value={statusFilter}
+              onChange={(v) => {
+                setStatusFilter(v);
+                setPage(1);
+              }}
+              placeholder="All Status"
+              searchPlaceholder="Filter status..."
+              options={[
+                { value: 'ready_for_approval', label: 'Ready to Approve', badge: '1-TAP' },
+                { value: 'published', label: 'Published', badge: 'LIVE' },
+                { value: 'running', label: 'Rendering', badge: 'RUN' },
+                { value: 'rejected', label: 'Rejected', badge: 'OFF' },
+              ]}
+            />
+
+            <Select2
+              className="w-40"
+              value={styleFilter}
+              onChange={(v) => {
+                setStyleFilter(v);
+                setPage(1);
+              }}
+              placeholder="All Styles"
+              searchPlaceholder="Filter style..."
+              options={[
+                { value: 'motion_cards', label: 'Motion Cards', badge: 'UI' },
+                { value: 'blocky_3d', label: 'Blocky 3D', badge: '3D' },
+                { value: 'stick_figures', label: 'Stick Figures', badge: 'DRAW' },
+                { value: 'linocut', label: 'Linocut', badge: 'ART' },
+                { value: 'cats', label: 'Mascot Cats', badge: 'CAT' },
+              ]}
+            />
+          </div>
         </div>
 
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
-          {reels.slice(0, 6).map((reel) => (
+          {pagedReels.map((reel) => (
             <div
               key={reel.id}
-              onClick={() => onOpenReel(reel.id)}
+              onClick={() => setModalReel(reel)}
               className="group relative aspect-[9/16] overflow-hidden rounded-2xl border border-slate-800 bg-[#0D111A] shadow-lg transition duration-300 hover:-translate-y-1 hover:border-[#C8FF00]/70 cursor-pointer"
             >
               {reel.cover_path ? (
@@ -307,10 +457,8 @@ export const DashboardView: React.FC<Props> = ({
                 </div>
               )}
 
-              {/* Gradient scrim */}
-              <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/90 via-black/20 to-black/40" />
+              <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/90 via-black/15 to-black/35" />
 
-              {/* Top pills */}
               <div className="absolute inset-x-2.5 top-2.5 flex items-center justify-between gap-1">
                 <span className="rounded-md bg-black/70 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white backdrop-blur-sm">
                   {reel.duration_sec ? `${Math.round(reel.duration_sec)}s` : `${reel.progress}%`}
@@ -330,14 +478,12 @@ export const DashboardView: React.FC<Props> = ({
                 ) : null}
               </div>
 
-              {/* Hover Play Center Icon */}
               <div className="absolute inset-0 flex items-center justify-center opacity-0 transition group-hover:opacity-100">
                 <div className="flex h-11 w-11 items-center justify-center rounded-full bg-[#C8FF00] text-slate-950 shadow-xl">
-                  <Play className="h-5 w-5 fill-slate-950 ml-0.5" />
+                  <Eye className="h-5 w-5" />
                 </div>
               </div>
 
-              {/* Bottom Title & Views */}
               <div className="absolute inset-x-2.5 bottom-2.5">
                 <p className="line-clamp-2 text-xs font-bold leading-snug text-white drop-shadow">
                   {reel.title}
@@ -346,7 +492,7 @@ export const DashboardView: React.FC<Props> = ({
                   <span className="uppercase">{reel.language === 'bn' ? 'বাংলা' : 'EN'}</span>
                   {reel.views > 0 ? (
                     <span className="font-mono font-bold text-[#C8FF00]">
-                      {formatCompact(reel.views)} views
+                      {formatCompact(reel.views)}
                     </span>
                   ) : (
                     <span className="font-mono text-slate-300">{reel.scheduled_time}</span>
@@ -356,7 +502,152 @@ export const DashboardView: React.FC<Props> = ({
             </div>
           ))}
         </div>
+
+        {/* Server-Side Pagination Bar */}
+        <PaginationBar
+          page={page}
+          pageSize={pageSize}
+          total={totalReels}
+          onPageChange={setPage}
+          onPageSizeChange={setPageSize}
+          pageSizeOptions={[6, 12, 18]}
+        />
       </div>
+
+      {/* Reel Quick-View Detail Modal */}
+      <DetailModal
+        open={!!modalReel}
+        onClose={() => setModalReel(null)}
+        badge={modalReel ? `REEL #${modalReel.id} · ${modalReel.style.replace('_', ' ')}` : ''}
+        title={modalReel?.title || ''}
+        subtitle={modalReel ? `Hook: “${modalReel.hook_used}”` : ''}
+        footer={
+          modalReel && (
+            <>
+              <button
+                onClick={() => handleModalDelete(modalReel)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2 text-xs font-bold text-rose-400 hover:bg-rose-500/20 cursor-pointer"
+              >
+                <Trash2 className="h-3.5 w-3.5" /> Delete
+              </button>
+              {modalReel.video_path && (
+                <a
+                  href={modalReel.video_path}
+                  download={`reelforge_${modalReel.id}.mp4`}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-bold text-slate-200 hover:text-white"
+                >
+                  <Download className="h-3.5 w-3.5 text-[#C8FF00]" /> MP4
+                </a>
+              )}
+              <button
+                onClick={() => {
+                  const id = modalReel.id;
+                  setModalReel(null);
+                  onOpenReel(id);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-bold text-white hover:border-[#C8FF00]/60 cursor-pointer"
+              >
+                <ExternalLink className="h-3.5 w-3.5" /> Open in Studio
+              </button>
+              {modalReel.status === 'ready_for_approval' && (
+                <button
+                  onClick={() => handleModalApprove(modalReel)}
+                  className="glow-lime inline-flex items-center gap-1.5 rounded-xl bg-[#C8FF00] px-4 py-2 text-xs font-bold text-slate-950 hover:bg-[#d8ff40] cursor-pointer"
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5" /> Approve & Schedule
+                </button>
+              )}
+            </>
+          )
+        }
+      >
+        {modalReel && (
+          <div className="grid grid-cols-1 gap-6 md:grid-cols-12">
+            <div className="flex justify-center md:col-span-5">
+              <div className="aspect-[9/16] w-full max-w-[235px] overflow-hidden rounded-2xl border-2 border-slate-800 bg-black shadow-xl">
+                {modalReel.video_path ? (
+                  <video
+                    src={modalReel.video_path}
+                    poster={modalReel.cover_path || undefined}
+                    controls
+                    playsInline
+                    className="h-full w-full object-cover"
+                  />
+                ) : modalReel.cover_path ? (
+                  <img src={modalReel.cover_path} alt={modalReel.title} className="h-full w-full object-cover" />
+                ) : null}
+              </div>
+            </div>
+
+            <div className="space-y-4 md:col-span-7">
+              <div className="grid grid-cols-3 gap-2.5 text-center">
+                <div className="rounded-xl border border-slate-800 bg-[#0A0D14] p-2.5">
+                  <div className="font-mono text-base font-extrabold text-white">{modalReel.duration_sec}s</div>
+                  <div className="text-[10px] text-slate-400">DURATION</div>
+                </div>
+                <div className="rounded-xl border border-slate-800 bg-[#0A0D14] p-2.5">
+                  <div className="font-mono text-base font-extrabold text-[#C8FF00]">
+                    {modalReel.views > 0 ? formatCompact(modalReel.views) : modalReel.scheduled_time}
+                  </div>
+                  <div className="text-[10px] text-slate-400">{modalReel.views > 0 ? 'VIEWS' : 'PUBLISH'}</div>
+                </div>
+                <div className="rounded-xl border border-slate-800 bg-[#0A0D14] p-2.5">
+                  <div className="font-mono text-base font-extrabold text-emerald-400">
+                    {modalReel.verdict.toUpperCase()}
+                  </div>
+                  <div className="text-[10px] text-slate-400">VERDICT</div>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-slate-800 bg-[#0A0D14] p-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-bold uppercase text-slate-400">Caption</span>
+                  <button
+                    onClick={() => {
+                      navigator.clipboard?.writeText(modalReel.caption || '');
+                      swal.toast('Caption copied ✓', 'info');
+                    }}
+                    className="inline-flex items-center gap-1 text-[10px] font-bold text-[#C8FF00] cursor-pointer"
+                  >
+                    <Copy className="h-3 w-3" /> Copy
+                  </button>
+                </div>
+                <p className="mt-1.5 whitespace-pre-wrap text-xs text-slate-200">{modalReel.caption}</p>
+              </div>
+
+              {modalReel.fact_checks.length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="text-[10px] font-bold uppercase text-slate-400">Fact-Check QA</div>
+                  {modalReel.fact_checks.map((fc, i) => (
+                    <div key={i} className="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-[#0A0D14] px-3 py-2 text-[11px]">
+                      <span className="truncate text-slate-300">{fc.rewritten_claim || fc.claim}</span>
+                      <span className={fc.status === 'verified' ? 'font-bold text-emerald-400' : 'font-bold text-amber-400'}>
+                        {fc.status === 'verified' ? '✓' : '↺'}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {modalReel.script?.scenes && modalReel.script.scenes.length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="text-[10px] font-bold uppercase text-slate-400">
+                    Scenes ({modalReel.script.scenes.length})
+                  </div>
+                  <div className="max-h-36 space-y-1.5 overflow-y-auto pr-1">
+                    {modalReel.script.scenes.map((sc, i) => (
+                      <div key={i} className="rounded-lg border border-slate-800 bg-[#0A0D14] px-3 py-2 text-[11px]">
+                        <span className="font-mono font-bold text-[#C8FF00]">{sc.step_label}</span>
+                        <span className="ml-2 font-semibold text-white">{sc.headline}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </DetailModal>
     </div>
   );
 };

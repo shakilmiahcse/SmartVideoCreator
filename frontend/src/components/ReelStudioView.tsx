@@ -17,12 +17,15 @@ import {
 import { api } from '../api';
 import type { HookItem, ReelItem, TopicItem } from '../types';
 import { StatusPill } from './DashboardView';
+import { Select2 } from './ui/Select2';
+import { useSwal } from './ui/SweetAlert';
 
 interface Props {
   reels: ReelItem[];
   hooks: HookItem[];
   topics: TopicItem[];
   settingsMap: Record<string, string>;
+  theme: 'dark' | 'light';
   selectedReelId: number | null;
   prefillTopic?: string;
   langUI: 'en' | 'bn';
@@ -30,72 +33,80 @@ interface Props {
   onRefreshAll: () => void;
 }
 
-const STYLE_CARDS: Array<{ id: string; label: string; svg: React.ReactNode }> = [
-  {
-    id: 'motion_cards',
-    label: 'Motion Cards',
-    svg: (
-      <svg viewBox="0 0 64 40" className="h-9 w-full">
-        <rect x="4" y="4" width="56" height="32" rx="6" fill="#0F172A" stroke="#334155" />
-        <rect x="14" y="22" width="7" height="10" rx="2" fill="#334155" />
-        <rect x="25" y="10" width="7" height="22" rx="2" fill="#C8FF00" />
-        <rect x="36" y="18" width="7" height="14" rx="2" fill="#334155" />
-        <rect x="47" y="15" width="7" height="17" rx="2" fill="#38BDF8" />
-      </svg>
-    ),
-  },
-  {
-    id: 'blocky_3d',
-    label: 'Blocky 3D',
-    svg: (
-      <svg viewBox="0 0 64 40" className="h-9 w-full">
-        <rect x="4" y="4" width="56" height="32" rx="6" fill="#0F172A" stroke="#334155" />
-        <polygon points="32,8 44,14 32,20 20,14" fill="#C8FF00" />
-        <polygon points="20,14 32,20 32,32 20,26" fill="#38BDF8" />
-        <polygon points="44,14 32,20 32,32 44,26" fill="#A855F7" />
-      </svg>
-    ),
-  },
-  {
-    id: 'stick_figures',
-    label: 'Stick Figures',
-    svg: (
-      <svg viewBox="0 0 64 40" className="h-9 w-full">
-        <rect x="4" y="4" width="56" height="32" rx="6" fill="#0F172A" stroke="#334155" />
-        <circle cx="22" cy="14" r="4" fill="none" stroke="#FFFFFF" strokeWidth="1.8" />
-        <line x1="22" y1="18" x2="22" y2="27" stroke="#FFFFFF" strokeWidth="1.8" />
-        <line x1="16" y1="21" x2="28" y2="21" stroke="#FFFFFF" strokeWidth="1.8" />
-        <path d="M 34 28 L 42 20 L 47 23 L 54 12" fill="none" stroke="#C8FF00" strokeWidth="2.2" />
-      </svg>
-    ),
-  },
-  {
-    id: 'linocut',
-    label: 'Linocut',
-    svg: (
-      <svg viewBox="0 0 64 40" className="h-9 w-full">
-        <rect x="4" y="4" width="56" height="32" rx="6" fill="#0F172A" stroke="#334155" />
-        <polygon points="32,8 48,32 16,32" fill="#F8FAFC" stroke="#C8FF00" strokeWidth="1.5" />
-        <line x1="24" y1="22" x2="40" y2="22" stroke="#0F172A" strokeWidth="2" />
-        <line x1="20" y1="27" x2="44" y2="27" stroke="#0F172A" strokeWidth="2" />
-      </svg>
-    ),
-  },
-  {
-    id: 'cats',
-    label: 'Mascot Cats',
-    svg: (
-      <svg viewBox="0 0 64 40" className="h-9 w-full">
-        <rect x="4" y="4" width="56" height="32" rx="6" fill="#0F172A" stroke="#334155" />
-        <polygon points="22,16 25,8 30,14" fill="none" stroke="#C8FF00" strokeWidth="1.5" />
-        <polygon points="42,16 39,8 34,14" fill="none" stroke="#C8FF00" strokeWidth="1.5" />
-        <circle cx="32" cy="22" r="10" fill="#1E293B" stroke="#FFFFFF" strokeWidth="1.5" />
-        <circle cx="28" cy="21" r="1.8" fill="#C8FF00" />
-        <circle cx="36" cy="21" r="1.8" fill="#C8FF00" />
-      </svg>
-    ),
-  },
-];
+const renderStyleCards = (isLight: boolean) => {
+  const bg = isLight ? '#F8FAFC' : '#0F172A';
+  const stroke = isLight ? '#CBD5E1' : '#334155';
+  const accent = isLight ? '#84CC16' : '#C8FF00';
+  const ink = isLight ? '#0F172A' : '#FFFFFF';
+  const barDim = isLight ? '#CBD5E1' : '#334155';
+
+  return [
+    {
+      id: 'motion_cards',
+      label: 'Motion Cards',
+      svg: (
+        <svg viewBox="0 0 64 40" className="h-9 w-full">
+          <rect x="4" y="4" width="56" height="32" rx="6" fill={bg} stroke={stroke} />
+          <rect x="14" y="22" width="7" height="10" rx="2" fill={barDim} />
+          <rect x="25" y="10" width="7" height="22" rx="2" fill={accent} />
+          <rect x="36" y="18" width="7" height="14" rx="2" fill={barDim} />
+          <rect x="47" y="15" width="7" height="17" rx="2" fill="#38BDF8" />
+        </svg>
+      ),
+    },
+    {
+      id: 'blocky_3d',
+      label: 'Blocky 3D',
+      svg: (
+        <svg viewBox="0 0 64 40" className="h-9 w-full">
+          <rect x="4" y="4" width="56" height="32" rx="6" fill={bg} stroke={stroke} />
+          <polygon points="32,8 44,14 32,20 20,14" fill={accent} />
+          <polygon points="20,14 32,20 32,32 20,26" fill="#38BDF8" />
+          <polygon points="44,14 32,20 32,32 44,26" fill="#A855F7" />
+        </svg>
+      ),
+    },
+    {
+      id: 'stick_figures',
+      label: 'Stick Figures',
+      svg: (
+        <svg viewBox="0 0 64 40" className="h-9 w-full">
+          <rect x="4" y="4" width="56" height="32" rx="6" fill={bg} stroke={stroke} />
+          <circle cx="22" cy="14" r="4" fill="none" stroke={ink} strokeWidth="1.8" />
+          <line x1="22" y1="18" x2="22" y2="27" stroke={ink} strokeWidth="1.8" />
+          <line x1="16" y1="21" x2="28" y2="21" stroke={ink} strokeWidth="1.8" />
+          <path d="M 34 28 L 42 20 L 47 23 L 54 12" fill="none" stroke={accent} strokeWidth="2.2" />
+        </svg>
+      ),
+    },
+    {
+      id: 'linocut',
+      label: 'Linocut',
+      svg: (
+        <svg viewBox="0 0 64 40" className="h-9 w-full">
+          <rect x="4" y="4" width="56" height="32" rx="6" fill={bg} stroke={stroke} />
+          <polygon points="32,8 48,32 16,32" fill={isLight ? '#1E293B' : '#F8FAFC'} stroke={accent} strokeWidth="1.5" />
+          <line x1="24" y1="22" x2="40" y2="22" stroke={isLight ? '#FFFFFF' : '#0F172A'} strokeWidth="2" />
+          <line x1="20" y1="27" x2="44" y2="27" stroke={isLight ? '#FFFFFF' : '#0F172A'} strokeWidth="2" />
+        </svg>
+      ),
+    },
+    {
+      id: 'cats',
+      label: 'Mascot Cats',
+      svg: (
+        <svg viewBox="0 0 64 40" className="h-9 w-full">
+          <rect x="4" y="4" width="56" height="32" rx="6" fill={bg} stroke={stroke} />
+          <polygon points="22,16 25,8 30,14" fill="none" stroke={accent} strokeWidth="1.5" />
+          <polygon points="42,16 39,8 34,14" fill="none" stroke={accent} strokeWidth="1.5" />
+          <circle cx="32" cy="22" r="10" fill={isLight ? '#FFFFFF' : '#1E293B'} stroke={ink} strokeWidth="1.5" />
+          <circle cx="28" cy="21" r="1.8" fill={accent} />
+          <circle cx="36" cy="21" r="1.8" fill={accent} />
+        </svg>
+      ),
+    },
+  ];
+};
 
 const PIPELINE_STEPS = [
   { key: 'strategy_hook', label: 'Strategy' },
@@ -113,12 +124,17 @@ export const ReelStudioView: React.FC<Props> = ({
   hooks,
   topics,
   settingsMap,
+  theme,
   selectedReelId,
   prefillTopic,
   langUI,
   onSelectReel,
   onRefreshAll,
 }) => {
+  const swal = useSwal();
+  const isLight = theme === 'light';
+  const styleCards = renderStyleCards(isLight);
+
   const [topic, setTopic] = useState(prefillTopic || '');
   const [customHook, setCustomHook] = useState('');
   const [niche, setNiche] = useState(settingsMap.default_niche || 'AI Automation & Tech');
@@ -139,9 +155,7 @@ export const ReelStudioView: React.FC<Props> = ({
   const [activeReel, setActiveReel] = useState<ReelItem | null>(null);
   const [inspectorTab, setInspectorTab] = useState<'preview' | 'script' | 'qa' | 'logs'>('preview');
   const [previewMode, setPreviewMode] = useState<'video' | 'cover'>('video');
-  const [actionMsg, setActionMsg] = useState<string | null>(null);
 
-  // Auto-select first reel so studio is never blank!
   useEffect(() => {
     if (!selectedReelId && reels.length > 0) {
       onSelectReel(reels[0].id);
@@ -202,7 +216,6 @@ export const ReelStudioView: React.FC<Props> = ({
   const handleLaunch = async (e: React.FormEvent) => {
     e.preventDefault();
     setLaunching(true);
-    setActionMsg(null);
     try {
       const created = await api.generateReel({
         topic: topic.trim() || undefined,
@@ -219,9 +232,10 @@ export const ReelStudioView: React.FC<Props> = ({
       onSelectReel(created.id);
       setInspectorTab('preview');
       setPreviewMode('video');
+      swal.toast(`Pipeline launched for Reel #${created.id}!`, 'success');
       onRefreshAll();
     } catch (err) {
-      setActionMsg(`Error: ${err instanceof Error ? err.message : 'Failed'}`);
+      swal.toast(err instanceof Error ? err.message : 'Failed to start pipeline', 'danger');
     } finally {
       setLaunching(false);
     }
@@ -229,30 +243,56 @@ export const ReelStudioView: React.FC<Props> = ({
 
   const handleApprove = async () => {
     if (!activeReel) return;
+    const ok = await swal.confirm({
+      title: langUI === 'bn' ? 'রিলটি অ্যাপ্রুভ ও শিডিউল করবেন?' : 'Approve & Schedule Reel?',
+      text: `${activeReel.title} · ${activeReel.scheduled_time}`,
+      variant: 'question',
+      confirmText: 'Approve ✓',
+    });
+    if (!ok) return;
     const updated = await api.approveReel(activeReel.id, { action: 'approve', scheduled_time: activeReel.scheduled_time });
     setActiveReel(updated);
-    setActionMsg('Approved & scheduled ✓');
+    swal.toast('Approved & scheduled for publishing ✓', 'success');
     onRefreshAll();
   };
 
   const handleSendTelegram = async () => {
     if (!activeReel) return;
     const res = await api.sendTelegram(activeReel.id);
-    setActionMsg(res.sent ? 'Sent to Telegram ✓' : `Telegram: ${res.reason}`);
+    swal.toast(res.sent ? 'Sent video to Telegram ✓' : `Telegram: ${res.reason}`, res.sent ? 'success' : 'warning');
     onRefreshAll();
   };
 
   const handleDelete = async (id: number) => {
+    const ok = await swal.confirm({
+      title: langUI === 'bn' ? 'রিলটি ডিলিট করবেন?' : 'Delete This Reel?',
+      text: langUI === 'bn' ? 'ভিডিও ফাইল ও সব লগ স্থায়ীভাবে মুছে যাবে।' : 'The rendered MP4 and pipeline logs will be permanently deleted.',
+      variant: 'danger',
+      confirmText: langUI === 'bn' ? 'হ্যাঁ, ডিলিট করুন' : 'Yes, Delete',
+    });
+    if (!ok) return;
     await api.deleteReel(id);
     if (selectedReelId === id) {
       onSelectReel(null);
       setActiveReel(null);
     }
+    swal.toast('Reel deleted', 'info');
     onRefreshAll();
   };
 
-  const filteredHooks = hooks.filter((h) => h.language === language);
-  const filteredTopics = topics.filter((t) => t.status === 'not_yet');
+  const topicOptions = topics.map((t) => ({
+    value: t.topic,
+    label: t.topic,
+    badge: t.status === 'not_yet' ? 'NEW' : 'DONE',
+    sublabel: `${t.niche} · ${t.outlier_score}×`,
+  }));
+
+  const hookOptions = hooks.map((h) => ({
+    value: h.hook_text,
+    label: h.hook_text,
+    badge: `${h.outlier_multiplier}×`,
+    sublabel: `${h.category} · ${h.language === 'bn' ? 'বাংলা' : 'EN'}`,
+  }));
 
   return (
     <div className="space-y-5 animate-fade-up">
@@ -303,7 +343,7 @@ export const ReelStudioView: React.FC<Props> = ({
       )}
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
-        {/* LEFT: Compact Visual Composer */}
+        {/* LEFT: Compact Visual Composer with Select2 Pickers */}
         <form
           onSubmit={handleLaunch}
           className="rounded-2xl border border-slate-800/80 bg-[#10141F] p-5 space-y-4 xl:col-span-5 h-fit"
@@ -335,53 +375,43 @@ export const ReelStudioView: React.FC<Props> = ({
             </div>
           </div>
 
-          {/* Topic + Quick Chips */}
+          {/* Topic Input + Select2 Content Map Picker */}
           <div className="space-y-2">
+            <Select2
+              value={topicOptions.some((o) => o.value === topic) ? topic : ''}
+              onChange={(v) => setTopic(v)}
+              placeholder={langUI === 'bn' ? 'কনটেন্ট ম্যাপ থেকে টপিক খুঁজুন...' : 'Pick topic from Content Map (Select2)...'}
+              searchPlaceholder="Search topics..."
+              options={topicOptions}
+            />
             <input
               value={topic}
               onChange={(e) => setTopic(e.target.value)}
-              placeholder={language === 'bn' ? 'টপিক লিখুন (ফাঁকা = অটো পিক)' : 'Topic (blank = Auto-Pick)'}
-              className="w-full rounded-xl border border-slate-800 bg-[#0A0D14] px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-[#C8FF00] focus:outline-none"
+              placeholder={language === 'bn' ? 'অথবা নিজে টপিক লিখুন (ফাঁকা = অটো)' : 'Or type custom topic (blank = Auto-Pick)'}
+              className="w-full rounded-xl border border-slate-800 bg-[#0A0D14] px-3.5 py-2 text-xs text-white placeholder-slate-500 focus:border-[#C8FF00] focus:outline-none"
             />
-            <div className="flex flex-wrap gap-1.5">
-              {filteredTopics.slice(0, 2).map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => {
-                    setTopic(t.topic);
-                    setLanguage(t.language === 'bn' ? 'bn' : 'en');
-                  }}
-                  className="max-w-full truncate rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-1 text-[11px] text-slate-300 hover:border-[#C8FF00]/50 hover:text-[#C8FF00] cursor-pointer"
-                >
-                  ⚡ {t.topic}
-                </button>
-              ))}
-            </div>
           </div>
 
-          {/* Hook + Winner Chip */}
+          {/* Hook Input + Select2 Hook Bank Picker */}
           <div className="space-y-2">
+            <Select2
+              value={hookOptions.some((o) => o.value === customHook) ? customHook : ''}
+              onChange={(v) => setCustomHook(v)}
+              placeholder={langUI === 'bn' ? 'হুক ব্যাংক থেকে সেরা হুক খুঁজুন...' : 'Pick winning hook from Bank (Select2)...'}
+              searchPlaceholder="Search viral hooks..."
+              options={hookOptions}
+            />
             <input
               value={customHook}
               onChange={(e) => setCustomHook(e.target.value)}
-              placeholder={language === 'bn' ? 'হুক (ফাঁকা = সেরা হুক অটো)' : 'Opening Hook (blank = Top Winner)'}
-              className="w-full rounded-xl border border-slate-800 bg-[#0A0D14] px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-[#C8FF00] focus:outline-none"
+              placeholder={language === 'bn' ? 'অথবা কাস্টম হুক লিখুন (ফাঁকা = অটো)' : 'Or type custom hook (blank = Top Winner)'}
+              className="w-full rounded-xl border border-slate-800 bg-[#0A0D14] px-3.5 py-2 text-xs text-white placeholder-slate-500 focus:border-[#C8FF00] focus:outline-none"
             />
-            {filteredHooks[0] && (
-              <button
-                type="button"
-                onClick={() => setCustomHook(filteredHooks[0].hook_text)}
-                className="max-w-full truncate rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-1 text-[11px] text-slate-400 hover:text-white cursor-pointer"
-              >
-                🔥 {filteredHooks[0].outlier_multiplier}× · {filteredHooks[0].hook_text}
-              </button>
-            )}
           </div>
 
-          {/* Visual Style Cards with Mini SVG Previews */}
+          {/* Theme-Aware Visual Style Cards */}
           <div className="grid grid-cols-3 gap-2 sm:grid-cols-5 xl:grid-cols-3">
-            {STYLE_CARDS.map((opt) => (
+            {styleCards.map((opt) => (
               <button
                 key={opt.id}
                 type="button"
@@ -446,11 +476,7 @@ export const ReelStudioView: React.FC<Props> = ({
             className="glow-lime flex w-full items-center justify-center gap-2 rounded-xl bg-[#C8FF00] py-3 text-sm font-bold text-slate-950 transition hover:-translate-y-0.5 hover:bg-[#d8ff40] disabled:opacity-60 cursor-pointer"
           >
             {launching ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
-            {launching
-              ? 'Rendering...'
-              : langUI === 'bn'
-              ? '৯:১৬ রিল তৈরি করুন'
-              : 'Generate 9:16 Reel'}
+            {launching ? 'Rendering...' : langUI === 'bn' ? '৯:১৬ রিল তৈরি করুন' : 'Generate 9:16 Reel'}
           </button>
         </form>
 
@@ -463,7 +489,6 @@ export const ReelStudioView: React.FC<Props> = ({
             </div>
           ) : (
             <div className="rounded-2xl border border-slate-800/80 bg-[#10141F] p-5 space-y-4">
-              {/* Header */}
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
@@ -495,13 +520,6 @@ export const ReelStudioView: React.FC<Props> = ({
                 )}
               </div>
 
-              {actionMsg && (
-                <div className="rounded-xl border border-[#C8FF00]/30 bg-[#C8FF00]/10 px-3 py-2 text-xs font-semibold text-[#C8FF00]">
-                  {actionMsg}
-                </div>
-              )}
-
-              {/* Compact Visual Pipeline Stepper */}
               <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-8">
                 {PIPELINE_STEPS.map((st, idx) => {
                   const pct = ((idx + 1) / PIPELINE_STEPS.length) * 100;
@@ -524,7 +542,6 @@ export const ReelStudioView: React.FC<Props> = ({
                 })}
               </div>
 
-              {/* Clean Icon Tabs */}
               <div className="flex gap-1.5 border-b border-slate-800 pb-2.5">
                 {[
                   { id: 'preview', label: 'Preview', icon: Play },
@@ -550,7 +567,6 @@ export const ReelStudioView: React.FC<Props> = ({
                 })}
               </div>
 
-              {/* PREVIEW TAB */}
               {inspectorTab === 'preview' && (
                 <div className="grid grid-cols-1 gap-5 md:grid-cols-12">
                   <div className="flex flex-col items-center md:col-span-6">

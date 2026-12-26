@@ -15,20 +15,26 @@ import {
 import { Bar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { api } from '../api';
 import type { LessonItem, ReelItem } from '../types';
+import { ChartTooltip } from './ui/ChartTooltip';
+import { Select2 } from './ui/Select2';
+import { useSwal } from './ui/SweetAlert';
 
 interface Props {
   reels: ReelItem[];
   lessons: LessonItem[];
   settingsMap: Record<string, string>;
+  theme: 'dark' | 'light';
   langUI: 'en' | 'bn';
   onRefreshAll: () => void;
 }
 
-export const AnalyticsView: React.FC<Props> = ({ reels, lessons, settingsMap, langUI, onRefreshAll }) => {
+export const AnalyticsView: React.FC<Props> = ({ reels, lessons, settingsMap, theme, langUI, onRefreshAll }) => {
+  const swal = useSwal();
+  const isLight = theme === 'light';
   const configuredHit = settingsMap.hit_threshold_views || '50000';
   const configuredAbCount = settingsMap.hit_ab_hooks_count || '3';
 
-  const [selectedId, setSelectedId] = useState<number>(reels[0]?.id || 0);
+  const [selectedId, setSelectedId] = useState<string>(reels[0] ? String(reels[0].id) : '');
   const [views, setViews] = useState('182000');
   const [shares, setShares] = useState('1900');
   const [saves, setSaves] = useState('3300');
@@ -63,9 +69,16 @@ export const AnalyticsView: React.FC<Props> = ({ reels, lessons, settingsMap, la
       verdict: r.verdict,
     }));
 
+  const reelOptions = reels.map((r) => ({
+    value: String(r.id),
+    label: `#${r.id} · ${r.title}`,
+    badge: r.verdict.toUpperCase(),
+    sublabel: r.views > 0 ? `${r.views.toLocaleString()} views` : r.status,
+  }));
+
   const handleRunAnalytics = async (e: React.FormEvent) => {
     e.preventDefault();
-    const targetId = selectedId || reels[0]?.id;
+    const targetId = Number(selectedId) || reels[0]?.id;
     if (!targetId) return;
     setSaving(true);
     try {
@@ -77,6 +90,10 @@ export const AnalyticsView: React.FC<Props> = ({ reels, lessons, settingsMap, la
         hit_threshold_views: parseInt(threshold, 10) || 50000,
       });
       setResultReel(updated);
+      swal.toast(
+        updated.verdict === 'hit' ? 'HIT detected! A/B hooks added to Hook Bank 🔥' : 'FLOP analyzed — Lesson saved to prompt loop ✓',
+        updated.verdict === 'hit' ? 'success' : 'info'
+      );
       onRefreshAll();
     } finally {
       setSaving(false);
@@ -88,6 +105,20 @@ export const AnalyticsView: React.FC<Props> = ({ reels, lessons, settingsMap, la
     if (!newLesson.trim()) return;
     await api.createLesson({ lesson_text: newLesson, category: lessonCat, impact: 'high' });
     setNewLesson('');
+    swal.toast('Lesson added to AI prompt loop ✓', 'success');
+    onRefreshAll();
+  };
+
+  const handleDeleteLesson = async (l: LessonItem) => {
+    const ok = await swal.confirm({
+      title: langUI === 'bn' ? 'লেসনটি ডিলিট করবেন?' : 'Delete This Lesson?',
+      text: l.lesson_text,
+      variant: 'danger',
+      confirmText: 'Delete',
+    });
+    if (!ok) return;
+    await api.deleteLesson(l.id);
+    swal.toast('Lesson removed', 'info');
     onRefreshAll();
   };
 
@@ -116,7 +147,7 @@ export const AnalyticsView: React.FC<Props> = ({ reels, lessons, settingsMap, la
         })}
       </div>
 
-      {/* Visual Performance Bar Chart + Animated Loop Graphic */}
+      {/* Visual Performance Bar Chart + Theme-Aware Loop Graphic */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         <div className="rounded-2xl border border-slate-800 bg-[#10141F] p-5 lg:col-span-7">
           <div className="mb-3 flex items-center justify-between">
@@ -131,14 +162,18 @@ export const AnalyticsView: React.FC<Props> = ({ reels, lessons, settingsMap, la
           <div className="h-48 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={chartReels}>
-                <XAxis dataKey="name" tick={{ fill: '#94a3b8', fontSize: 11 }} axisLine={false} tickLine={false} />
+                <XAxis dataKey="name" tick={{ fill: isLight ? '#475569' : '#94a3b8', fontSize: 11 }} axisLine={false} tickLine={false} />
                 <YAxis tick={{ fill: '#64748b', fontSize: 10 }} axisLine={false} tickLine={false} />
                 <Tooltip
-                  contentStyle={{ backgroundColor: '#0E1320', border: '1px solid #1E293B', borderRadius: 10, fontSize: 12 }}
+                  cursor={{ fill: isLight ? 'rgba(132, 204, 22, 0.14)' : 'rgba(200, 255, 0, 0.08)', radius: 8 }}
+                  content={<ChartTooltip isLight={isLight} valueLabel="Views" />}
                 />
                 <Bar dataKey="views" radius={[8, 8, 0, 0]}>
                   {chartReels.map((entry, idx) => (
-                    <Cell key={idx} fill={entry.verdict === 'hit' ? '#C8FF00' : '#F43F5E'} />
+                    <Cell
+                      key={idx}
+                      fill={entry.verdict === 'hit' ? (isLight ? '#A3E635' : '#C8FF00') : '#F43F5E'}
+                    />
                   ))}
                 </Bar>
               </BarChart>
@@ -146,7 +181,7 @@ export const AnalyticsView: React.FC<Props> = ({ reels, lessons, settingsMap, la
           </div>
         </div>
 
-        {/* Visual Animated Loop Card */}
+        {/* Theme-Aware Animated Loop Card */}
         <div className="rounded-2xl border border-slate-800 bg-[#0E121C] p-5 lg:col-span-5 flex flex-col justify-between">
           <div className="flex items-center justify-between">
             <span className="text-sm font-bold text-white">
@@ -155,26 +190,65 @@ export const AnalyticsView: React.FC<Props> = ({ reels, lessons, settingsMap, la
             <span className="font-mono text-[10px] font-bold text-[#C8FF00]">{configuredAbCount}× A/B AUTO</span>
           </div>
           <svg viewBox="0 0 340 140" className="my-2 w-full h-auto">
-            <rect x="8" y="42" width="84" height="54" rx="12" fill="#131928" stroke="#38BDF8" strokeWidth="1.8" />
-            <text x="50" y="66" textAnchor="middle" fill="#FFFFFF" fontSize="10" fontWeight="700">+3 DAYS</text>
-            <text x="50" y="82" textAnchor="middle" fill="#38BDF8" fontSize="8.5">Metrics Check</text>
+            <rect
+              x="8"
+              y="42"
+              width="84"
+              height="54"
+              rx="12"
+              fill={isLight ? '#F0F9FF' : '#131928'}
+              stroke={isLight ? '#0284C7' : '#38BDF8'}
+              strokeWidth="1.8"
+            />
+            <text x="50" y="66" textAnchor="middle" fill={isLight ? '#0F172A' : '#FFFFFF'} fontSize="10" fontWeight="800">
+              +3 DAYS
+            </text>
+            <text x="50" y="82" textAnchor="middle" fill={isLight ? '#0284C7' : '#38BDF8'} fontSize="8.5" fontWeight="700">
+              Metrics Check
+            </text>
 
             <path d="M 94 56 L 154 32" stroke="#10B981" strokeWidth="2" strokeDasharray="4 3" className="animate-dash-flow" />
             <path d="M 94 82 L 154 106" stroke="#F43F5E" strokeWidth="2" strokeDasharray="4 3" className="animate-dash-flow" />
 
-            <rect x="158" y="10" width="174" height="48" rx="12" fill="#10251C" stroke="#10B981" strokeWidth="1.8" />
-            <text x="172" y="31" fill="#34D399" fontSize="10" fontWeight="800">🔥 HIT VERDICT</text>
-            <text x="172" y="47" fill="#D1FAE5" fontSize="9">Spawns {configuredAbCount}× A/B Hooks</text>
+            <rect
+              x="158"
+              y="10"
+              width="174"
+              height="48"
+              rx="12"
+              fill={isLight ? '#ECFDF5' : '#10251C'}
+              stroke={isLight ? '#059669' : '#10B981'}
+              strokeWidth="1.8"
+            />
+            <text x="172" y="31" fill={isLight ? '#047857' : '#34D399'} fontSize="10" fontWeight="800">
+              🔥 HIT VERDICT
+            </text>
+            <text x="172" y="47" fill={isLight ? '#065F46' : '#D1FAE5'} fontSize="9">
+              Spawns {configuredAbCount}× A/B Hooks
+            </text>
 
-            <rect x="158" y="82" width="174" height="48" rx="12" fill="#26131A" stroke="#F43F5E" strokeWidth="1.8" />
-            <text x="172" y="103" fill="#FB7185" fontSize="10" fontWeight="800">📝 FLOP VERDICT</text>
-            <text x="172" y="119" fill="#FFE4E6" fontSize="9">Saves 1 Lesson → Smarter</text>
+            <rect
+              x="158"
+              y="82"
+              width="174"
+              height="48"
+              rx="12"
+              fill={isLight ? '#FFF1F2' : '#26131A'}
+              stroke={isLight ? '#E11D48' : '#F43F5E'}
+              strokeWidth="1.8"
+            />
+            <text x="172" y="103" fill={isLight ? '#BE123C' : '#FB7185'} fontSize="10" fontWeight="800">
+              📝 FLOP VERDICT
+            </text>
+            <text x="172" y="119" fill={isLight ? '#9F1239' : '#FFE4E6'} fontSize="9">
+              Saves 1 Lesson → Smarter
+            </text>
           </svg>
         </div>
       </div>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        {/* Compact Evaluator */}
+        {/* Compact Evaluator with Select2 */}
         <div className="space-y-4 lg:col-span-6">
           <form onSubmit={handleRunAnalytics} className="rounded-2xl border border-slate-800 bg-[#10141F] p-5 space-y-4">
             <div className="flex items-center justify-between">
@@ -209,17 +283,14 @@ export const AnalyticsView: React.FC<Props> = ({ reels, lessons, settingsMap, la
               </div>
             </div>
 
-            <select
-              value={selectedId || reels[0]?.id}
-              onChange={(e) => setSelectedId(Number(e.target.value))}
-              className="w-full rounded-xl border border-slate-800 bg-[#0A0D14] px-3 py-2.5 text-xs text-white"
-            >
-              {reels.map((r) => (
-                <option key={r.id} value={r.id}>
-                  #{r.id} · {r.title} ({r.verdict.toUpperCase()})
-                </option>
-              ))}
-            </select>
+            <Select2
+              value={selectedId}
+              onChange={setSelectedId}
+              allowClear={false}
+              placeholder="Select a reel to evaluate..."
+              searchPlaceholder="Search reels..."
+              options={reelOptions}
+            />
 
             <div className="grid grid-cols-4 gap-2.5">
               {[
@@ -283,12 +354,10 @@ export const AnalyticsView: React.FC<Props> = ({ reels, lessons, settingsMap, la
 
         {/* Lessons Chips Vault */}
         <div className="rounded-2xl border border-slate-800 bg-[#10141F] p-5 lg:col-span-6 space-y-3.5">
-          <div className="flex items-center justify-between">
-            <h3 className="flex items-center gap-2 text-sm font-bold text-white">
-              <Brain className="h-4 w-4 text-[#C8FF00]" />
-              {langUI === 'bn' ? 'সেলফ-লার্নিং লেসন' : 'Active Lessons'} ({lessons.length})
-            </h3>
-          </div>
+          <h3 className="flex items-center gap-2 text-sm font-bold text-white">
+            <Brain className="h-4 w-4 text-[#C8FF00]" />
+            {langUI === 'bn' ? 'সেলফ-লার্নিং লেসন' : 'Active Lessons'} ({lessons.length})
+          </h3>
 
           <form onSubmit={handleAddLesson} className="flex gap-2">
             <input
@@ -306,10 +375,7 @@ export const AnalyticsView: React.FC<Props> = ({ reels, lessons, settingsMap, la
               <option value="pacing">Pacing</option>
               <option value="visual">Visual</option>
             </select>
-            <button
-              type="submit"
-              className="rounded-xl bg-[#C8FF00] px-3 py-2 text-xs font-bold text-slate-950 cursor-pointer"
-            >
+            <button type="submit" className="rounded-xl bg-[#C8FF00] px-3 py-2 text-xs font-bold text-slate-950 cursor-pointer">
               <Plus className="h-4 w-4" />
             </button>
           </form>
@@ -327,10 +393,7 @@ export const AnalyticsView: React.FC<Props> = ({ reels, lessons, settingsMap, la
                   </div>
                 </div>
                 <button
-                  onClick={async () => {
-                    await api.deleteLesson(l.id);
-                    onRefreshAll();
-                  }}
+                  onClick={() => handleDeleteLesson(l)}
                   className="text-slate-500 hover:text-rose-400 cursor-pointer"
                 >
                   <Trash2 className="h-3.5 w-3.5" />

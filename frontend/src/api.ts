@@ -100,7 +100,18 @@ export const api = {
     }),
 
   // Hooks
-  getHooks: () => request<{ items: HookItem[] }>('/api/hooks'),
+  getHooks: (params?: { page?: number; page_size?: number; search?: string; language?: string; category?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.page) qs.set('page', String(params.page));
+    if (params?.page_size) qs.set('page_size', String(params.page_size));
+    if (params?.search) qs.set('search', params.search);
+    if (params?.language) qs.set('language', params.language);
+    if (params?.category) qs.set('category', params.category);
+    const q = qs.toString();
+    return request<{ items: HookItem[]; total: number; page: number; page_size: number; total_pages: number }>(
+      `/api/hooks${q ? `?${q}` : ''}`
+    );
+  },
   createHook: (data: {
     hook_text: string;
     category: string;
@@ -111,7 +122,18 @@ export const api = {
   deleteHook: (id: number) => request<{ deleted: number }>(`/api/hooks/${id}`, { method: 'DELETE' }),
 
   // Topics / Content Map
-  getTopics: () => request<{ items: TopicItem[] }>('/api/topics'),
+  getTopics: (params?: { page?: number; page_size?: number; search?: string; status?: string; language?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.page) qs.set('page', String(params.page));
+    if (params?.page_size) qs.set('page_size', String(params.page_size));
+    if (params?.search) qs.set('search', params.search);
+    if (params?.status) qs.set('status', params.status);
+    if (params?.language) qs.set('language', params.language);
+    const q = qs.toString();
+    return request<{ items: TopicItem[]; total: number; page: number; page_size: number; total_pages: number }>(
+      `/api/topics${q ? `?${q}` : ''}`
+    );
+  },
   createTopic: (data: {
     topic: string;
     niche: string;
@@ -130,7 +152,17 @@ export const api = {
   deleteLesson: (id: number) => request<{ deleted: number }>(`/api/lessons/${id}`, { method: 'DELETE' }),
 
   // Research Outliers
-  getResearch: () => request<{ items: ResearchOutlier[] }>('/api/research'),
+  getResearch: (params?: { page?: number; page_size?: number; search?: string; platform?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.page) qs.set('page', String(params.page));
+    if (params?.page_size) qs.set('page_size', String(params.page_size));
+    if (params?.search) qs.set('search', params.search);
+    if (params?.platform) qs.set('platform', params.platform);
+    const q = qs.toString();
+    return request<{ items: ResearchOutlier[]; total: number; page: number; page_size: number; total_pages: number }>(
+      `/api/research${q ? `?${q}` : ''}`
+    );
+  },
   addResearch: (data: {
     account_handle: string;
     title: string;
@@ -148,7 +180,20 @@ export const api = {
     request<{ promoted: boolean }>(`/api/research/${id}/promote`, { method: 'POST' }),
 
   // Reels Pipeline
-  getReels: () => request<{ items: ReelItem[] }>('/api/reels'),
+  getReels: (params?: { page?: number; page_size?: number; search?: string; status?: string; style?: string; language?: string; verdict?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.page) qs.set('page', String(params.page));
+    if (params?.page_size) qs.set('page_size', String(params.page_size));
+    if (params?.search) qs.set('search', params.search);
+    if (params?.status) qs.set('status', params.status);
+    if (params?.style) qs.set('style', params.style);
+    if (params?.language) qs.set('language', params.language);
+    if (params?.verdict) qs.set('verdict', params.verdict);
+    const q = qs.toString();
+    return request<{ items: ReelItem[]; total: number; page: number; page_size: number; total_pages: number }>(
+      `/api/reels${q ? `?${q}` : ''}`
+    );
+  },
   getReel: (id: number) => request<ReelItem>(`/api/reels/${id}`),
   generateReel: (payload: {
     topic?: string;

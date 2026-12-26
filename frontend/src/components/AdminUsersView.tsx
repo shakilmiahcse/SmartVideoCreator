@@ -3,6 +3,7 @@ import {
   CheckCircle2,
   KeyRound,
   Loader2,
+  Search,
   Shield,
   ShieldCheck,
   Trash2,
@@ -12,6 +13,8 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import type { UserProfile } from '../types';
+import { Select2 } from './ui/Select2';
+import { useSwal } from './ui/SweetAlert';
 
 interface Props {
   currentUser: UserProfile;
@@ -20,10 +23,13 @@ interface Props {
 }
 
 export const AdminUsersView: React.FC<Props> = ({ currentUser, langUI, onRefreshAll }) => {
+  const swal = useSwal();
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
 
   // Change password state
   const [currentPwd, setCurrentPwd] = useState('');
@@ -44,16 +50,32 @@ export const AdminUsersView: React.FC<Props> = ({ currentUser, langUI, onRefresh
     loadUsers();
   }, []);
 
-  const handleAction = async (id: number, fn: () => Promise<unknown>, msg: string) => {
+  const handleAction = async (
+    id: number,
+    fn: () => Promise<unknown>,
+    msg: string,
+    confirmOpts?: { title: string; text?: string; variant?: 'danger' | 'warning' | 'question' }
+  ) => {
+    if (confirmOpts) {
+      const ok = await swal.confirm({
+        title: confirmOpts.title,
+        text: confirmOpts.text,
+        variant: confirmOpts.variant || 'question',
+      });
+      if (!ok) return;
+    }
     setBusyId(id);
     setNotice(null);
     try {
       await fn();
       setNotice(msg);
+      swal.toast(msg, confirmOpts?.variant === 'danger' ? 'info' : 'success');
       await loadUsers();
       onRefreshAll();
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : 'Action failed');
+      const m = err instanceof Error ? err.message : 'Action failed';
+      setNotice(m);
+      swal.toast(m, 'danger');
     } finally {
       setBusyId(null);
     }
@@ -76,6 +98,12 @@ export const AdminUsersView: React.FC<Props> = ({ currentUser, langUI, onRefresh
   };
 
   const pendingUsers = users.filter((u) => u.status === 'pending');
+  const filteredUsers = users.filter((u) => {
+    if (statusFilter && u.status !== statusFilter) return false;
+    const q = search.trim().toLowerCase();
+    if (q && !u.full_name.toLowerCase().includes(q) && !u.email.toLowerCase().includes(q)) return false;
+    return true;
+  });
 
   return (
     <div className="space-y-6">
@@ -151,10 +179,32 @@ export const AdminUsersView: React.FC<Props> = ({ currentUser, langUI, onRefresh
 
       {/* All Users Table */}
       <div className="rounded-2xl border border-slate-800 bg-[#10141F] overflow-hidden">
-        <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 px-5 py-3.5">
           <h3 className="flex items-center gap-2 text-sm font-bold text-white">
-            <Users className="h-4 w-4 text-[#C8FF00]" /> All Registered Accounts
+            <Users className="h-4 w-4 text-[#C8FF00]" /> All Accounts ({filteredUsers.length})
           </h3>
+          <div className="flex items-center gap-2">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search user..."
+                className="w-40 rounded-xl border border-slate-800 bg-[#0A0D14] py-1.5 pl-8 pr-2.5 text-xs text-white focus:border-[#C8FF00] focus:outline-none"
+              />
+            </div>
+            <Select2
+              className="w-36"
+              value={statusFilter}
+              onChange={setStatusFilter}
+              placeholder="All Status"
+              options={[
+                { value: 'pending', label: 'Pending', badge: 'WAIT' },
+                { value: 'approved', label: 'Approved', badge: 'OK' },
+                { value: 'rejected', label: 'Rejected', badge: 'OFF' },
+              ]}
+            />
+          </div>
         </div>
         {loading ? (
           <div className="flex items-center justify-center py-10">
@@ -172,7 +222,7 @@ export const AdminUsersView: React.FC<Props> = ({ currentUser, langUI, onRefresh
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/70">
-                {users.map((u) => {
+                {filteredUsers.map((u) => {
                   const isSelf = u.id === currentUser.id;
                   return (
                     <tr key={u.id} className="hover:bg-slate-900/40">
@@ -220,7 +270,13 @@ export const AdminUsersView: React.FC<Props> = ({ currentUser, langUI, onRefresh
                           {!isSelf && u.status !== 'rejected' && (
                             <button
                               disabled={busyId === u.id}
-                              onClick={() => handleAction(u.id, () => api.rejectUser(u.id), `Revoked access for ${u.email}`)}
+                              onClick={() =>
+                                handleAction(u.id, () => api.rejectUser(u.id), `Suspended ${u.email}`, {
+                                  title: 'Suspend User Access?',
+                                  text: `${u.full_name} (${u.email}) will immediately lose access.`,
+                                  variant: 'warning',
+                                })
+                              }
                               className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[11px] font-semibold text-amber-300 cursor-pointer"
                             >
                               Suspend
@@ -233,7 +289,12 @@ export const AdminUsersView: React.FC<Props> = ({ currentUser, langUI, onRefresh
                                 handleAction(
                                   u.id,
                                   () => api.setUserRole(u.id, u.role === 'admin' ? 'user' : 'admin'),
-                                  `Updated role for ${u.email}`
+                                  `Updated role for ${u.email}`,
+                                  {
+                                    title: `Change Role to ${u.role === 'admin' ? 'User' : 'Admin'}?`,
+                                    text: u.email,
+                                    variant: 'question',
+                                  }
                                 )
                               }
                               className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-[11px] text-slate-300 hover:text-white cursor-pointer"
@@ -244,7 +305,13 @@ export const AdminUsersView: React.FC<Props> = ({ currentUser, langUI, onRefresh
                           {!isSelf && (
                             <button
                               disabled={busyId === u.id}
-                              onClick={() => handleAction(u.id, () => api.deleteUser(u.id), `Deleted ${u.email}`)}
+                              onClick={() =>
+                                handleAction(u.id, () => api.deleteUser(u.id), `Deleted ${u.email}`, {
+                                  title: 'Permanently Delete Account?',
+                                  text: `${u.full_name} (${u.email}) and their settings will be removed.`,
+                                  variant: 'danger',
+                                })
+                              }
                               className="rounded-lg p-1.5 text-slate-500 hover:bg-rose-500/10 hover:text-rose-400 cursor-pointer"
                               title="Delete account"
                             >
