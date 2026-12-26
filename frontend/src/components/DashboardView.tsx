@@ -1,22 +1,16 @@
 import React from 'react';
 import {
-  Activity,
-  ArrowRight,
-  Bot,
+  ArrowUpRight,
   CheckCircle2,
   Clapperboard,
-  Clock,
-  Cpu,
+  Eye,
   Flame,
   KeyRound,
-  Layers,
   Play,
-  Radar,
-  Send,
-  ShieldCheck,
+  Sliders,
   Sparkles,
-  TrendingUp,
 } from 'lucide-react';
+import { Area, AreaChart, ResponsiveContainer } from 'recharts';
 import type { HealthData, ReelItem, TabKey } from '../types';
 
 interface Props {
@@ -28,284 +22,340 @@ interface Props {
   onOpenReel: (reelId: number) => void;
 }
 
-const WORKFLOW_NODES: Array<{
-  step: string;
-  title: string;
-  bnTitle: string;
-  subtitle: string;
-  icon: React.FC<{ className?: string }>;
-  tab: TabKey;
-  apiHint?: string;
-}> = [
-  { step: '01', title: 'Research Agent', bnTitle: 'রিসার্চ এজেন্ট', subtitle: '6:00 AM · 10x Outliers', icon: Radar, tab: 'strategy', apiHint: 'youtube_api_key' },
-  { step: '02', title: 'Hook Bank', bnTitle: 'হুক ব্যাংক', subtitle: 'Saves winning openers', icon: Flame, tab: 'strategy' },
-  { step: '03', title: 'Strategy Agent', bnTitle: 'স্ট্র্যাটেজি এজেন্ট', subtitle: 'Picks untouched topic', icon: Layers, tab: 'strategy' },
-  { step: '04', title: 'Claude Script', bnTitle: 'ক্লড স্ক্রিপ্ট', subtitle: 'Writes with proven hook', icon: Sparkles, tab: 'studio', apiHint: 'anthropic_api_key' },
-  { step: '05', title: 'Fact Check', bnTitle: 'ফ্যাক্ট-চেক', subtitle: 'Flags & rewrites claims', icon: ShieldCheck, tab: 'studio' },
-  { step: '06', title: 'Video & Voice', bnTitle: 'ভিডিও ও ভয়েস', subtitle: 'TTS + Frames + Captions', icon: Clapperboard, tab: 'studio' },
-  { step: '07', title: 'Frame QA', bnTitle: 'ফ্রেম কিউএ', subtitle: 'Vision defect check', icon: Cpu, tab: 'studio' },
-  { step: '08', title: '1-Tap Approval', bnTitle: 'টেলিগ্রাম অ্যাপ্রুভাল', subtitle: 'Telegram + Studio Inbox', icon: Send, tab: 'approvals', apiHint: 'telegram_bot_token' },
-  { step: '09', title: 'Multi-Post', bnTitle: 'মাল্টি-প্ল্যাটফর্ম পোস্ট', subtitle: '7:00 PM · IG / TT / YT', icon: Clock, tab: 'approvals', apiHint: 'postiz_api_key' },
-  { step: '10', title: 'Analytics Loop', bnTitle: 'অ্যানালিটিক্স লুপ', subtitle: '+3d Hit A/B or Flop Lesson', icon: TrendingUp, tab: 'analytics' },
-];
+const SPARK_VIEWS = [{ v: 18 }, { v: 42 }, { v: 36 }, { v: 95 }, { v: 142 }, { v: 184 }];
+const SPARK_REELS = [{ v: 1 }, { v: 2 }, { v: 3 }, { v: 4 }, { v: 5 }, { v: 6 }];
+const SPARK_HOOKS = [{ v: 3 }, { v: 5 }, { v: 7 }, { v: 8 }, { v: 10 }, { v: 12 }];
 
-export const DashboardView: React.FC<Props> = ({ health, reels, settingsMap, langUI, onNavigate, onOpenReel }) => {
-  const configured = new Set(health?.configured_apis || []);
+export const DashboardView: React.FC<Props> = ({
+  health,
+  reels,
+  settingsMap,
+  langUI,
+  onNavigate,
+  onOpenReel,
+}) => {
   const stats = health?.stats;
+  const totalViews = reels.reduce((acc, r) => acc + (r.views || 0), 0);
+  const hitCount = reels.filter((r) => r.verdict === 'hit').length;
   const researchTime = settingsMap.daily_research_time || '06:00';
   const publishTime = settingsMap.daily_publish_time || '19:00';
   const outlierMult = settingsMap.outlier_multiplier_threshold || '10';
   const resolution = settingsMap.video_resolution || '1080x1920';
-  const abCount = settingsMap.hit_ab_hooks_count || '3';
 
-  const dynamicSubtitle = (step: string, fallback: string) => {
-    if (step === '01') return `${researchTime} · ${outlierMult}× Outliers`;
-    if (step === '06') return `${resolution} · TTS + Captions`;
-    if (step === '09') return `${publishTime} · Multi-Channel`;
-    if (step === '10') return `+3d ${abCount}× A/B or Lesson`;
-    return fallback;
+  const formatCompact = (n: number) => {
+    if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+    if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
+    return String(n);
   };
 
-  const kpis = [
-    {
-      label: langUI === 'bn' ? 'মোট তৈরি রিল' : 'Reels Produced',
-      value: stats?.total_reels ?? 0,
-      sub: `${stats?.published_reels ?? 0} published`,
-      icon: Clapperboard,
-      accent: 'text-[#C8FF00]',
-    },
-    {
-      label: langUI === 'bn' ? 'অ্যাপ্রুভালের অপেক্ষায়' : 'Awaiting Approval',
-      value: stats?.ready_approval ?? 0,
-      sub: '1-tap review ready',
-      icon: CheckCircle2,
-      accent: 'text-emerald-400',
-    },
-    {
-      label: langUI === 'bn' ? 'হুক ও কনটেন্ট ম্যাপ' : 'Hooks & Pending Topics',
-      value: `${stats?.hooks_count ?? 0} / ${stats?.topics_pending ?? 0}`,
-      sub: `${stats?.lessons_count ?? 0} lessons active`,
-      icon: Flame,
-      accent: 'text-amber-400',
-    },
-    {
-      label: langUI === 'bn' ? 'কানেক্টেড API কী' : 'Connected API Vault',
-      value: `${health?.configured_api_count ?? 0} / 9`,
-      sub: health?.active_llm.provider === 'local_smart_demo' ? 'Local Free Mode' : `Active: ${health?.active_llm.provider}`,
-      icon: KeyRound,
-      accent: 'text-sky-400',
-    },
+  const flowNodes: Array<{
+    id: string;
+    x: number;
+    y: number;
+    label: string;
+    bn: string;
+    chip: string;
+    color: string;
+    tab: TabKey;
+  }> = [
+    { id: '01', x: 30, y: 28, label: 'Research', bn: 'রিসার্চ', chip: `${researchTime} · ${outlierMult}×`, color: '#38BDF8', tab: 'strategy' },
+    { id: '02', x: 215, y: 28, label: 'Claude Script', bn: 'ক্লড স্ক্রিপ্ট', chip: 'Hook + QA', color: '#A3E635', tab: 'studio' },
+    { id: '03', x: 400, y: 28, label: 'FFmpeg Render', bn: 'ভিডিও রেন্ডার', chip: resolution, color: '#A855F7', tab: 'studio' },
+    { id: '04', x: 585, y: 28, label: '1-Tap Yes', bn: 'অ্যাপ্রুভাল', chip: 'Telegram', color: '#06B6D4', tab: 'approvals' },
+    { id: '05', x: 400, y: 122, label: 'Multi-Post', bn: 'মাল্টি-পোস্ট', chip: `${publishTime} Peak`, color: '#10B981', tab: 'approvals' },
+    { id: '06', x: 140, y: 122, label: '+3d Smart Loop', bn: 'সেলফ-লার্নিং', chip: 'Hit A/B · Lesson', color: '#F59E0B', tab: 'analytics' },
   ];
 
   return (
-    <div className="space-y-6">
-      {/* Hero Banner */}
-      <div className="relative overflow-hidden rounded-2xl border border-slate-800/80 bg-gradient-to-br from-[#101522] via-[#0D111C] to-[#0A0D14] p-6 lg:p-8">
-        <div className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-[#C8FF00]/10 blur-3xl" />
-        <div className="relative flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
-          <div className="max-w-2xl space-y-2">
-            <div className="inline-flex items-center gap-2 rounded-full border border-[#C8FF00]/30 bg-[#C8FF00]/10 px-3 py-1 text-xs font-semibold text-[#C8FF00]">
-              <Bot className="h-3.5 w-3.5" />
-              {langUI === 'bn'
-                ? 'লোকাল কোড + AI অটোনোমাস রিল ফ্যাক্টরি (পদ্ধতি A)'
-                : 'LOCAL-FIRST AUTONOMOUS REEL FACTORY · METHOD A'}
-            </div>
-            <h1 className="text-2xl font-bold tracking-tight text-white lg:text-3xl">
-              {langUI === 'bn'
-                ? 'আপনার AI রিল অটোমেশন কমান্ড সেন্টার'
-                : 'Autonomous Short-Form Content Pipeline'}
+    <div className="space-y-6 animate-fade-up">
+      {/* Compact Visual Header */}
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <div className="animate-pulse-glow flex h-11 w-11 items-center justify-center rounded-2xl bg-[#C8FF00] text-slate-950">
+            <Sparkles className="h-5 w-5" />
+          </div>
+          <div>
+            <h1 className="text-xl font-extrabold tracking-tight text-white sm:text-2xl">
+              {langUI === 'bn' ? 'অটোনোমাস রিল স্টুডিও' : 'Autonomous Reel Studio'}
             </h1>
-            <p className="text-sm leading-relaxed text-slate-400">
-              {langUI === 'bn'
-                ? 'রিসার্চ থেকে শুরু করে ক্লড স্ক্রিপ্ট, ফ্যাক্ট-চেক, ফ্রি নিউরাল ভয়েসওভার, ৯:১৬ FFmpeg ভিডিও রেন্ডার, টেলিগ্রাম অ্যাপ্রুভাল এবং সেলফ-লার্নিং অ্যানালিটিক্স—সব এক ড্যাশবোর্ডে।'
-                : 'End-to-end local multi-agent studio: Outlier research, Claude scripting, claim fact-checking, neural voiceovers, 1080×1920 FFmpeg rendering with kinetic captions, Telegram 1-tap approval, and a +3 day self-learning loop.'}
-            </p>
+            <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
+              <span className="inline-flex items-center gap-1 font-semibold text-emerald-400">
+                <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
+                FFmpeg {health?.ffmpeg_available ? 'Ready' : 'Off'}
+              </span>
+              <span>·</span>
+              <span className="font-mono">{resolution}</span>
+              <span>·</span>
+              <span>{health?.tts_provider || 'edge_tts'}</span>
+            </div>
           </div>
-          <div className="flex flex-wrap items-center gap-3">
-            <button
-              onClick={() => onNavigate('studio')}
-              className="glow-lime inline-flex items-center gap-2 rounded-xl bg-[#C8FF00] px-5 py-3 text-sm font-bold text-slate-950 transition hover:bg-[#d8ff40] cursor-pointer"
-            >
-              <Play className="h-4 w-4 fill-slate-950" />
-              {langUI === 'bn' ? 'নতুন রিল তৈরি করুন' : 'Generate New Reel'}
-            </button>
-            <button
-              onClick={() => onNavigate('settings')}
-              className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-900/90 px-4 py-3 text-sm font-semibold text-slate-200 transition hover:border-[#C8FF00]/50 hover:text-white cursor-pointer"
-            >
-              <KeyRound className="h-4 w-4 text-[#C8FF00]" />
-              {langUI === 'bn' ? 'API কী সেটআপ করুন' : 'Configure API Vault'}
-            </button>
-          </div>
+        </div>
+
+        <div className="flex items-center gap-2.5">
+          <button
+            onClick={() => onNavigate('settings')}
+            className="inline-flex items-center gap-2 rounded-xl border border-slate-800 bg-[#10141F] px-4 py-2.5 text-xs font-semibold text-slate-200 transition hover:-translate-y-0.5 hover:border-[#C8FF00]/50 cursor-pointer"
+          >
+            <Sliders className="h-3.5 w-3.5 text-[#C8FF00]" />
+            {langUI === 'bn' ? 'সেটিংস' : 'Configure'}
+          </button>
+          <button
+            onClick={() => onNavigate('studio')}
+            className="glow-lime inline-flex items-center gap-2 rounded-xl bg-[#C8FF00] px-5 py-2.5 text-xs font-bold text-slate-950 transition hover:-translate-y-0.5 hover:bg-[#d8ff40] cursor-pointer"
+          >
+            <Play className="h-3.5 w-3.5 fill-slate-950" />
+            {langUI === 'bn' ? 'নতুন রিল বানান' : 'New Reel'}
+          </button>
         </div>
       </div>
 
-      {/* KPI Row */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {kpis.map((kpi) => {
-          const Icon = kpi.icon;
+      {/* 4 Visual KPI Cards with Mini Sparklines */}
+      <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+        {[
+          {
+            label: langUI === 'bn' ? 'মোট ভিউ' : 'Total Reach',
+            val: formatCompact(totalViews),
+            chip: `${hitCount} HIT 🔥`,
+            icon: Eye,
+            color: '#C8FF00',
+            data: SPARK_VIEWS,
+            tab: 'analytics' as TabKey,
+          },
+          {
+            label: langUI === 'bn' ? 'রিল তৈরি' : 'Studio Reels',
+            val: String(reels.length),
+            chip: `${stats?.published_reels ?? 0} Live`,
+            icon: Clapperboard,
+            color: '#38BDF8',
+            data: SPARK_REELS,
+            tab: 'studio' as TabKey,
+          },
+          {
+            label: langUI === 'bn' ? 'অ্যাপ্রুভাল বাকি' : '1-Tap Queue',
+            val: String(stats?.ready_approval ?? 0),
+            chip: `${publishTime} Peak`,
+            icon: CheckCircle2,
+            color: '#10B981',
+            data: SPARK_HOOKS,
+            tab: 'approvals' as TabKey,
+          },
+          {
+            label: langUI === 'bn' ? 'API ভল্ট' : 'Connected APIs',
+            val: `${health?.configured_api_count ?? 0}/9`,
+            chip: `${stats?.hooks_count ?? 0} Hooks`,
+            icon: KeyRound,
+            color: '#A855F7',
+            data: SPARK_HOOKS,
+            tab: 'settings' as TabKey,
+          },
+        ].map((card) => {
+          const Icon = card.icon;
           return (
-            <div
-              key={kpi.label}
-              className="rounded-2xl border border-slate-800/80 bg-[#10141F]/90 p-5 transition hover:border-slate-700"
+            <button
+              key={card.label}
+              onClick={() => onNavigate(card.tab)}
+              className="group relative overflow-hidden rounded-2xl border border-slate-800/80 bg-[#10141F] p-4 text-left transition hover:-translate-y-0.5 hover:border-[#C8FF00]/40 cursor-pointer"
             >
               <div className="flex items-center justify-between">
-                <span className="text-xs font-medium uppercase tracking-wider text-slate-400">{kpi.label}</span>
-                <div className="rounded-lg bg-slate-900 p-2 border border-slate-800">
-                  <Icon className={`h-4 w-4 ${kpi.accent}`} />
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  {card.label}
+                </span>
+                <Icon className="h-4 w-4 text-slate-400 group-hover:text-[#C8FF00]" />
+              </div>
+              <div className="mt-2 flex items-end justify-between gap-2">
+                <div>
+                  <div className="text-2xl font-extrabold tracking-tight text-white">{card.val}</div>
+                  <span className="mt-1 inline-block rounded-md bg-slate-900 px-2 py-0.5 font-mono text-[10px] font-semibold text-slate-300">
+                    {card.chip}
+                  </span>
+                </div>
+                <div className="h-11 w-20 opacity-85">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <AreaChart data={card.data}>
+                      <Area
+                        type="monotone"
+                        dataKey="v"
+                        stroke={card.color}
+                        strokeWidth={2}
+                        fill={card.color}
+                        fillOpacity={0.14}
+                      />
+                    </AreaChart>
+                  </ResponsiveContainer>
                 </div>
               </div>
-              <div className="mt-3 text-2xl font-bold text-white">{kpi.value}</div>
-              <div className="mt-1 text-xs text-slate-500">{kpi.sub}</div>
-            </div>
+            </button>
           );
         })}
       </div>
 
-      {/* Interactive 10-Node Autonomous Workflow Map */}
-      <div className="rounded-2xl border border-slate-800/80 bg-[#0E121C] p-6 bg-grid-pattern">
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="flex items-center gap-2 text-base font-bold text-white">
-              <Activity className="h-4 w-4 text-[#C8FF00]" />
-              {langUI === 'bn' ? '১০-ধাপের অটোনোমাস এজেন্ট ওয়ার্কফ্লো ম্যাপ' : '10-Agent Autonomous Workflow Architecture'}
-            </h2>
-            <p className="text-xs text-slate-400">
-              {langUI === 'bn'
-                ? 'যেকোনো এজেন্ট কার্ডে ক্লিক করে সরাসরি সেই মডিউল ওপেন করুন'
-                : 'Click any agent node to inspect or operate that stage directly'}
-            </p>
-          </div>
-          <div className="flex items-center gap-2 text-xs">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-emerald-300">
-              <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-              FFmpeg {health?.ffmpeg_available ? 'Ready' : 'Missing'}
-            </span>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-700 bg-slate-900 px-2.5 py-1 text-slate-300">
-              TTS: {health?.tts_provider || 'edge_tts'}
+      {/* Animated Live Visual Pipeline Canvas */}
+      <div className="overflow-hidden rounded-2xl border border-slate-800/80 bg-[#0E121C] p-5 bg-grid-pattern">
+        <div className="mb-3 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Flame className="h-4 w-4 text-[#C8FF00]" />
+            <span className="text-sm font-bold text-white">
+              {langUI === 'bn' ? 'লাইভ অটোমেশন ফ্লো' : 'Live Automation Flow'}
             </span>
           </div>
+          <span className="rounded-full bg-[#C8FF00]/15 px-2.5 py-0.5 font-mono text-[10px] font-bold text-[#C8FF00]">
+            {langUI === 'bn' ? 'যেকোনো নোডে ক্লিক করুন' : 'CLICK ANY NODE'}
+          </span>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
-          {WORKFLOW_NODES.map((node) => {
-            const Icon = node.icon;
-            const apiConnected = !node.apiHint || configured.has(node.apiHint);
-            return (
-              <button
-                key={node.step}
-                onClick={() => onNavigate(node.tab)}
-                className="group relative flex flex-col justify-between rounded-xl border border-slate-800 bg-[#121725]/95 p-4 text-left transition hover:border-[#C8FF00]/60 hover:bg-[#151b2b] cursor-pointer"
+        <div className="w-full overflow-x-auto">
+          <svg viewBox="0 0 760 200" className="min-w-[660px] w-full h-auto">
+            <defs>
+              <linearGradient id="liveFlowGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stopColor="#38BDF8" />
+                <stop offset="50%" stopColor="#C8FF00" />
+                <stop offset="100%" stopColor="#10B981" />
+              </linearGradient>
+              <path
+                id="loopTrack"
+                d="M 105 58 L 660 58 C 725 58 725 152 660 152 L 105 152 C 45 152 45 58 105 58"
+              />
+            </defs>
+
+            {/* Animated dashed track */}
+            <use
+              href="#loopTrack"
+              fill="none"
+              stroke="url(#liveFlowGrad)"
+              strokeWidth="2.5"
+              strokeDasharray="7 6"
+              className="animate-dash-flow"
+              opacity="0.7"
+            />
+
+            {/* Moving glowing energy orb along loop */}
+            <circle r="5" fill="#C8FF00">
+              <animateMotion dur="6s" repeatCount="indefinite">
+                <mpath href="#loopTrack" />
+              </animateMotion>
+            </circle>
+            <circle r="4" fill="#38BDF8">
+              <animateMotion dur="6s" begin="3s" repeatCount="indefinite">
+                <mpath href="#loopTrack" />
+              </animateMotion>
+            </circle>
+
+            {/* Interactive Clickable Visual Nodes */}
+            {flowNodes.map((n) => (
+              <g
+                key={n.id}
+                transform={`translate(${n.x}, ${n.y})`}
+                onClick={() => onNavigate(n.tab)}
+                className="cursor-pointer transition-opacity hover:opacity-95"
               >
-                <div className="flex items-center justify-between">
-                  <span className="font-mono text-[11px] font-semibold text-[#C8FF00]">{node.step}</span>
-                  <span
-                    className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                      apiConnected
-                        ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/25'
-                        : 'bg-amber-500/10 text-amber-300 border border-amber-500/20'
-                    }`}
-                  >
-                    {apiConnected ? 'READY' : 'OPTIONAL API'}
-                  </span>
-                </div>
-                <div className="mt-3 flex items-center gap-2.5">
-                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-700/80 bg-slate-900 text-slate-200 group-hover:border-[#C8FF00]/40 group-hover:text-[#C8FF00]">
-                    <Icon className="h-4 w-4" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="truncate text-sm font-semibold text-white">
-                      {langUI === 'bn' ? node.bnTitle : node.title}
-                    </div>
-                    <div className="truncate text-[11px] text-slate-400">
-                      {dynamicSubtitle(node.step, node.subtitle)}
-                    </div>
-                  </div>
-                </div>
-              </button>
-            );
-          })}
+                <rect
+                  width="150"
+                  height="62"
+                  rx="14"
+                  fill="#121826"
+                  stroke={n.color}
+                  strokeWidth="2"
+                />
+                <circle cx="18" cy="20" r="4" fill={n.color} />
+                <text x="28" y="24" fill="#94A3B8" fontSize="9.5" fontWeight="700" fontFamily="monospace">
+                  {n.id}
+                </text>
+                <text x="16" y="42" fill="#FFFFFF" fontSize="12" fontWeight="700">
+                  {langUI === 'bn' ? n.bn : n.label}
+                </text>
+                <rect x="16" y="48" width="118" height="0" />
+                <text x="138" y="24" textAnchor="end" fill={n.color} fontSize="9" fontWeight="700">
+                  {n.chip}
+                </text>
+              </g>
+            ))}
+          </svg>
         </div>
       </div>
 
-      {/* Recent Reels Productions */}
-      <div className="rounded-2xl border border-slate-800/80 bg-[#10141F] p-6">
-        <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-base font-bold text-white">
-            {langUI === 'bn' ? 'সাম্প্রতিক তৈরি রিলসমূহ' : 'Recent Reel Productions'}
+      {/* Netflix / OpusClip-Style 9:16 Visual Reel Poster Gallery */}
+      <div>
+        <div className="mb-3.5 flex items-center justify-between">
+          <h2 className="text-sm font-bold text-white">
+            {langUI === 'bn' ? 'স্টুডিও রিল গ্যালারি' : 'Reel Gallery'} ({reels.length})
           </h2>
           <button
             onClick={() => onNavigate('studio')}
-            className="inline-flex items-center gap-1 text-xs font-semibold text-[#C8FF00] hover:underline cursor-pointer"
+            className="inline-flex items-center gap-1 text-xs font-bold text-[#C8FF00] hover:underline cursor-pointer"
           >
-            {langUI === 'bn' ? 'স্টুডিওতে যান' : 'Open Studio'}
-            <ArrowRight className="h-3.5 w-3.5" />
+            {langUI === 'bn' ? 'সব দেখুন' : 'Open Studio'}
+            <ArrowUpRight className="h-3.5 w-3.5" />
           </button>
         </div>
 
-        {reels.length === 0 ? (
-          <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-800 bg-[#0B0E17] py-12 text-center">
-            <Clapperboard className="h-10 w-10 text-slate-600" />
-            <p className="mt-3 text-sm font-medium text-slate-300">
-              {langUI === 'bn' ? 'এখনো কোনো রিল তৈরি করা হয়নি' : 'No reels generated yet'}
-            </p>
-            <p className="mt-1 max-w-md text-xs text-slate-500">
-              {langUI === 'bn'
-                ? 'কোনো পেইড API কী ছাড়াই এখনই ফ্রি লোকাল ইঞ্জিন দিয়ে আপনার প্রথম ৯:১৬ MP4 রিল টেস্ট করতে পারেন, অথবা API Vault-এ Claude কী বসিয়ে শুরু করুন।'
-                : 'Test your first 1080×1920 MP4 reel immediately using the free local neural TTS + FFmpeg engine, or paste your Claude API key in API Vault first.'}
-            </p>
-            <button
-              onClick={() => onNavigate('studio')}
-              className="mt-4 inline-flex items-center gap-2 rounded-xl bg-[#C8FF00] px-4 py-2 text-xs font-bold text-slate-950 hover:bg-[#d8ff40] cursor-pointer"
+        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
+          {reels.slice(0, 6).map((reel) => (
+            <div
+              key={reel.id}
+              onClick={() => onOpenReel(reel.id)}
+              className="group relative aspect-[9/16] overflow-hidden rounded-2xl border border-slate-800 bg-[#0D111A] shadow-lg transition duration-300 hover:-translate-y-1 hover:border-[#C8FF00]/70 cursor-pointer"
             >
-              <Play className="h-3.5 w-3.5 fill-slate-950" />
-              {langUI === 'bn' ? 'প্রথম রিল তৈরি করুন' : 'Create First Reel'}
-            </button>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-            {reels.slice(0, 6).map((reel) => (
-              <div
-                key={reel.id}
-                onClick={() => onOpenReel(reel.id)}
-                className="group flex gap-4 rounded-xl border border-slate-800 bg-[#0C101A] p-3.5 transition hover:border-[#C8FF00]/50 cursor-pointer"
-              >
-                <div className="relative h-24 w-14 shrink-0 overflow-hidden rounded-lg border border-slate-800 bg-slate-900">
-                  {reel.cover_path ? (
-                    <img src={reel.cover_path} alt={reel.title} className="h-full w-full object-cover" />
-                  ) : (
-                    <div className="flex h-full w-full items-center justify-center text-slate-600">
-                      <Clapperboard className="h-5 w-5" />
-                    </div>
-                  )}
+              {reel.cover_path ? (
+                <img
+                  src={reel.cover_path}
+                  alt={reel.title}
+                  className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
+                />
+              ) : (
+                <div className="flex h-full w-full items-center justify-center bg-slate-900 text-slate-600">
+                  <Clapperboard className="h-8 w-8" />
                 </div>
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] uppercase text-slate-300">
-                      {reel.language === 'bn' ? 'বাংলা' : 'EN'} · {reel.style.replace('_', ' ')}
-                    </span>
-                    <StatusPill status={reel.status} />
-                  </div>
-                  <h3 className="mt-1.5 truncate text-sm font-semibold text-white group-hover:text-[#C8FF00]">
-                    {reel.title}
-                  </h3>
-                  <p className="mt-1 line-clamp-1 text-xs text-slate-400">{reel.hook_used}</p>
-                  <div className="mt-2 flex items-center gap-3 text-[11px] text-slate-500">
-                    <span>{reel.duration_sec ? `${reel.duration_sec}s` : `${reel.progress}%`}</span>
-                    <span>•</span>
-                    <span>{reel.scheduled_time}</span>
-                    {reel.views > 0 && (
-                      <>
-                        <span>•</span>
-                        <span className="text-emerald-400">{reel.views.toLocaleString()} views</span>
-                      </>
-                    )}
-                  </div>
+              )}
+
+              {/* Gradient scrim */}
+              <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/90 via-black/20 to-black/40" />
+
+              {/* Top pills */}
+              <div className="absolute inset-x-2.5 top-2.5 flex items-center justify-between gap-1">
+                <span className="rounded-md bg-black/70 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white backdrop-blur-sm">
+                  {reel.duration_sec ? `${Math.round(reel.duration_sec)}s` : `${reel.progress}%`}
+                </span>
+                {reel.verdict === 'hit' ? (
+                  <span className="rounded-md bg-[#C8FF00] px-1.5 py-0.5 text-[10px] font-black text-slate-950">
+                    HIT 🔥
+                  </span>
+                ) : reel.verdict === 'flop' ? (
+                  <span className="rounded-md bg-rose-500/90 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                    FLOP
+                  </span>
+                ) : reel.status === 'ready_for_approval' ? (
+                  <span className="rounded-md bg-amber-400 px-1.5 py-0.5 text-[10px] font-black text-slate-950">
+                    APPROVE
+                  </span>
+                ) : null}
+              </div>
+
+              {/* Hover Play Center Icon */}
+              <div className="absolute inset-0 flex items-center justify-center opacity-0 transition group-hover:opacity-100">
+                <div className="flex h-11 w-11 items-center justify-center rounded-full bg-[#C8FF00] text-slate-950 shadow-xl">
+                  <Play className="h-5 w-5 fill-slate-950 ml-0.5" />
                 </div>
               </div>
-            ))}
-          </div>
-        )}
+
+              {/* Bottom Title & Views */}
+              <div className="absolute inset-x-2.5 bottom-2.5">
+                <p className="line-clamp-2 text-xs font-bold leading-snug text-white drop-shadow">
+                  {reel.title}
+                </p>
+                <div className="mt-1 flex items-center justify-between text-[10px] text-slate-300">
+                  <span className="uppercase">{reel.language === 'bn' ? 'বাংলা' : 'EN'}</span>
+                  {reel.views > 0 ? (
+                    <span className="font-mono font-bold text-[#C8FF00]">
+                      {formatCompact(reel.views)} views
+                    </span>
+                  ) : (
+                    <span className="font-mono text-slate-300">{reel.scheduled_time}</span>
+                  )}
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
       </div>
     </div>
   );

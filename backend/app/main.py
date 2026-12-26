@@ -48,6 +48,7 @@ from app.services.auth_service import (
     serialize_user,
     verify_password,
 )
+from app.services.demo_seed_service import seed_rich_demo_data
 from app.services.llm_service import generate_analytics_feedback, resolve_active_llm, test_llm_provider
 from app.services.pipeline_service import execute_reel_pipeline
 from app.services.publisher_service import dispatch_publish, fetch_youtube_outliers, test_youtube_connection
@@ -56,6 +57,7 @@ from app.services.tts_service import test_elevenlabs_connection
 
 init_db()
 ensure_default_admin()
+seed_rich_demo_data(force=False)
 
 app = FastAPI(title="ReelForge AI — Autonomous Reel Factory", version="2.0.0")
 
@@ -112,6 +114,11 @@ def _serialize_reel(row: Any, include_logs: bool = False) -> Dict[str, Any]:
             for l in logs
         ]
     return d
+
+
+@app.post("/api/demo/seed")
+async def trigger_demo_seed(_: Dict[str, Any] = Depends(require_approved_user)) -> Dict[str, Any]:
+    return seed_rich_demo_data(force=True)
 
 
 # ---------------- PROTECTED MEDIA SERVING ---------------- #

@@ -204,17 +204,19 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
   return (
     <div className="space-y-6 pb-10">
       {/* Top Sticky Action Bar */}
-      <div className="sticky top-14 z-10 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-800 bg-[#0E1320]/95 px-5 py-4 backdrop-blur-md">
-        <div>
-          <h1 className="flex items-center gap-2 text-lg font-bold text-white">
-            <Sliders className="h-5 w-5 text-[#C8FF00]" />
-            {langUI === 'bn' ? 'বিজনেস কনফিগারেশন ও API ভল্ট' : 'Business Configuration & API Vault'}
-          </h1>
-          <p className="text-xs text-slate-400">
-            {langUI === 'bn'
-              ? 'রেজিস্ট্রেশনের সাথে সাথেই রেকমেন্ডেড সেটিংস অটো-সেভ থাকে—এখান থেকে আপনার ব্যবসার প্রয়োজন অনুযায়ী প্রতিটি প্যারামিটার কাস্টমাইজ করুন।'
-              : 'Recommended business defaults are auto-provisioned upon registration. Customize every engine, video spec, AI guardrail & API key here.'}
-          </p>
+      <div className="sticky top-14 z-10 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-[#0E1320]/95 px-5 py-3.5 backdrop-blur-md">
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#C8FF00]/15 text-[#C8FF00]">
+            <Sliders className="h-4 w-4" />
+          </div>
+          <div>
+            <h1 className="text-base font-bold text-white">
+              {langUI === 'bn' ? 'সেটিংস ও API ভল্ট' : 'Settings & API Vault'}
+            </h1>
+            <div className="text-[11px] text-emerald-400 font-semibold">
+              {langUI === 'bn' ? 'রেকমেন্ডেড ডিফল্ট অটো-সেভড ✓' : 'Recommended defaults auto-saved ✓'}
+            </div>
+          </div>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
           <button
@@ -398,70 +400,90 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
               </div>
             </div>
 
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div>
-                <div className="mb-1 flex items-center justify-between">
-                  <label className="text-xs font-semibold text-slate-300">Resolution & Aspect Ratio</label>
-                  {recBadge('video_resolution')}
-                </div>
-                <select
-                  value={form.video_resolution || '1080x1920'}
-                  onChange={(e) => setVal('video_resolution', e.target.value)}
-                  className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3 py-2.5 text-xs text-white"
-                >
-                  <option value="1080x1920">1080×1920 — 9:16 Vertical HD (Recommended)</option>
-                  <option value="720x1280">720×1280 — 9:16 Fast Render</option>
-                  <option value="1080x1080">1080×1080 — 1:1 Square Feed</option>
-                  <option value="1920x1080">1920×1080 — 16:9 YouTube Widescreen</option>
-                </select>
+            {/* Visual Aspect Ratio / Resolution Picker */}
+            <div>
+              <div className="mb-2 flex items-center justify-between">
+                <label className="text-xs font-semibold text-slate-300">Aspect Ratio & Output Size</label>
+                {recBadge('video_resolution')}
               </div>
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                {[
+                  { id: '1080x1920', ratio: '9:16', label: 'Reels HD', box: 'h-9 w-5' },
+                  { id: '720x1280', ratio: '9:16', label: 'Fast 720p', box: 'h-8 w-4' },
+                  { id: '1080x1080', ratio: '1:1', label: 'Square', box: 'h-7 w-7' },
+                  { id: '1920x1080', ratio: '16:9', label: 'YouTube', box: 'h-5 w-9' },
+                ].map((opt) => {
+                  const active = (form.video_resolution || '1080x1920') === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setVal('video_resolution', opt.id)}
+                      className={`flex flex-col items-center justify-center rounded-xl border p-2.5 transition cursor-pointer ${
+                        active
+                          ? 'border-[#C8FF00] bg-[#C8FF00]/12'
+                          : 'border-slate-800 bg-[#0A0D14] hover:border-slate-700'
+                      }`}
+                    >
+                      <div className="flex h-10 items-center justify-center">
+                        <div
+                          className={`${opt.box} rounded border-2 ${
+                            active ? 'border-[#C8FF00] bg-[#C8FF00]/20' : 'border-slate-500 bg-slate-800'
+                          }`}
+                        />
+                      </div>
+                      <span className="mt-1 font-mono text-[11px] font-bold text-white">{opt.ratio}</span>
+                      <span className="text-[10px] text-slate-400">{opt.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
 
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
               <div>
                 <div className="mb-1 flex items-center justify-between">
-                  <label className="text-xs font-semibold text-slate-300">Frame Rate (FPS)</label>
-                  {recBadge('video_fps')}
+                  <label className="text-xs font-semibold text-slate-300">Frame Rate</label>
                 </div>
                 <select
                   value={form.video_fps || '30'}
                   onChange={(e) => setVal('video_fps', e.target.value)}
                   className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3 py-2.5 text-xs text-white"
                 >
-                  <option value="24">24 FPS (Cinematic)</option>
-                  <option value="30">30 FPS (Recommended Standard)</option>
-                  <option value="60">60 FPS (Ultra Smooth · Heavier CPU)</option>
+                  <option value="24">24 FPS</option>
+                  <option value="30">30 FPS (Rec)</option>
+                  <option value="60">60 FPS</option>
                 </select>
               </div>
 
               <div>
                 <div className="mb-1 flex items-center justify-between">
-                  <label className="text-xs font-semibold text-slate-300">Encoding Quality (CRF)</label>
-                  {recBadge('video_crf')}
+                  <label className="text-xs font-semibold text-slate-300">Quality (CRF)</label>
                 </div>
                 <select
                   value={form.video_crf || '21'}
                   onChange={(e) => setVal('video_crf', e.target.value)}
                   className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3 py-2.5 text-xs text-white"
                 >
-                  <option value="18">CRF 18 — Master Broadcast Quality</option>
-                  <option value="21">CRF 21 — Balanced HD (Recommended)</option>
-                  <option value="25">CRF 25 — Compact Fast Upload</option>
+                  <option value="18">CRF 18 (Master)</option>
+                  <option value="21">CRF 21 (Rec)</option>
+                  <option value="25">CRF 25 (Fast)</option>
                 </select>
               </div>
 
               <div>
                 <div className="mb-1 flex items-center justify-between">
-                  <label className="text-xs font-semibold text-slate-300">Default Visual Style</label>
-                  {recBadge('default_visual_style')}
+                  <label className="text-xs font-semibold text-slate-300">Default Style</label>
                 </div>
                 <select
                   value={form.default_visual_style || 'motion_cards'}
                   onChange={(e) => setVal('default_visual_style', e.target.value)}
                   className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3 py-2.5 text-xs text-white"
                 >
-                  <option value="motion_cards">Motion Cards (Recommended)</option>
-                  <option value="blocky_3d">Blocky 3D Isometric</option>
-                  <option value="stick_figures">Viral Stick Figures</option>
-                  <option value="linocut">Editorial Linocut</option>
+                  <option value="motion_cards">Motion Cards</option>
+                  <option value="blocky_3d">Blocky 3D</option>
+                  <option value="stick_figures">Stick Figures</option>
+                  <option value="linocut">Linocut</option>
                   <option value="cats">Mascot Cats</option>
                 </select>
               </div>
