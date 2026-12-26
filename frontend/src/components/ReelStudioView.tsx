@@ -33,6 +33,7 @@ interface Props {
   theme: 'dark' | 'light';
   selectedReelId: number | null;
   prefillTopic?: string;
+  prefillSchedule?: { date: string; time: string; mode: 'autopilot' | 'direct_upload'; nonce: number } | null;
   langUI: 'en' | 'bn';
   onSelectReel: (id: number | null) => void;
   onRefreshAll: () => void;
@@ -132,6 +133,7 @@ export const ReelStudioView: React.FC<Props> = ({
   theme,
   selectedReelId,
   prefillTopic,
+  prefillSchedule,
   langUI,
   onSelectReel,
   onRefreshAll,
@@ -182,6 +184,13 @@ export const ReelStudioView: React.FC<Props> = ({
   useEffect(() => {
     if (prefillTopic) setTopic(prefillTopic);
   }, [prefillTopic]);
+
+  useEffect(() => {
+    if (!prefillSchedule) return;
+    setScheduledDate(prefillSchedule.date);
+    setScheduledTime(prefillSchedule.time);
+    setStudioMode(prefillSchedule.mode);
+  }, [prefillSchedule]);
 
   useEffect(() => {
     if (settingsSynced || !Object.keys(settingsMap).length) return;
@@ -709,8 +718,17 @@ export const ReelStudioView: React.FC<Props> = ({
                   })}
                 </div>
 
-                {/* Schedule Time & Mode */}
+                {/* Schedule Date, Time & Mode */}
                 <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">Schedule Date</label>
+                    <input
+                      type="date"
+                      value={scheduledDate}
+                      onChange={(e) => setScheduledDate(e.target.value)}
+                      className="w-full rounded-xl border border-slate-800 bg-[#0A0D14] px-3 py-2 text-xs text-white"
+                    />
+                  </div>
                   <div>
                     <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">Schedule Time</label>
                     <input
@@ -720,17 +738,17 @@ export const ReelStudioView: React.FC<Props> = ({
                       className="w-full rounded-xl border border-slate-800 bg-[#0A0D14] px-3 py-2 text-xs text-white"
                     />
                   </div>
-                  <div>
-                    <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">Action</label>
-                    <select
-                      value={uploadMode}
+                </div>
+                <div>
+                  <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">Action</label>
+                  <select
+                    value={uploadMode}
                       onChange={(e) => setUploadMode(e.target.value as 'schedule_now' | 'send_approval')}
                       className="w-full rounded-xl border border-slate-800 bg-[#0A0D14] px-2.5 py-2 text-xs text-white"
                     >
                       <option value="schedule_now">Schedule All Channels Now</option>
                       <option value="send_approval">Send to Ready-to-Post Queue</option>
                     </select>
-                  </div>
                 </div>
 
                 <button

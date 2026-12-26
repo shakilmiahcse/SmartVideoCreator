@@ -26,7 +26,7 @@ import { AnalyticsView } from './components/AnalyticsView';
 import { ApiVaultView } from './components/ApiVaultView';
 import { ApprovalsView } from './components/ApprovalsView';
 import { AuthGate } from './components/AuthGate';
-import { CalendarView } from './components/CalendarView';
+import { CalendarView, type CalendarScheduleSelection } from './components/CalendarView';
 import { DashboardView } from './components/DashboardView';
 import { ReelStudioView } from './components/ReelStudioView';
 import { StrategyView } from './components/StrategyView';
@@ -84,6 +84,7 @@ export default function App() {
   const [schedulerStatus, setSchedulerStatus] = useState<SchedulerStatus | null>(null);
   const [selectedReelId, setSelectedReelId] = useState<number | null>(null);
   const [prefillTopic, setPrefillTopic] = useState<string | undefined>(undefined);
+  const [prefillSchedule, setPrefillSchedule] = useState<(CalendarScheduleSelection & { nonce: number }) | null>(null);
   const [loading, setLoading] = useState(false);
   const [backendError, setBackendError] = useState<string | null>(null);
 
@@ -550,8 +551,19 @@ export default function App() {
           {activeTab === 'calendar' && (
             <CalendarView
               reels={reels}
+              defaultPublishTime={settingsMap.daily_publish_time || '19:00'}
               langUI={langUI}
               onNavigate={setActiveTab}
+              onScheduleCreate={(sel) => {
+                setPrefillSchedule({ ...sel, nonce: Date.now() });
+                setActiveTab('studio');
+                swal.toast(
+                  langUI === 'bn'
+                    ? `তারিখ ও সময় সেট হয়েছে: ${sel.date} · ${sel.time} ✓`
+                    : `Schedule pre-filled: ${sel.date} at ${sel.time} ✓`,
+                  'success'
+                );
+              }}
               onRefreshAll={refreshAll}
             />
           )}
@@ -565,6 +577,7 @@ export default function App() {
               theme={theme}
               selectedReelId={selectedReelId}
               prefillTopic={prefillTopic}
+              prefillSchedule={prefillSchedule}
               langUI={langUI}
               onSelectReel={setSelectedReelId}
               onRefreshAll={refreshAll}

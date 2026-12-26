@@ -1,24 +1,38 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
+  ArrowRight,
   Calendar as CalendarIcon,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Clock,
   Edit3,
+  Flame,
   GripVertical,
   Play,
   Plus,
+  UploadCloud,
+  Wand2,
+  X,
 } from 'lucide-react';
 import { api } from '../api';
 import type { ReelItem, TabKey } from '../types';
 import { QuickEditReelModal } from './ui/QuickEditReelModal';
 import { useSwal } from './ui/SweetAlert';
 
+export interface CalendarScheduleSelection {
+  date: string;
+  time: string;
+  mode: 'autopilot' | 'direct_upload';
+}
+
 interface Props {
   reels: ReelItem[];
+  defaultPublishTime?: string;
   langUI: 'en' | 'bn';
   onNavigate: (tab: TabKey) => void;
+  onScheduleCreate: (sel: CalendarScheduleSelection) => void;
   onRefreshAll: () => void;
 }
 
@@ -32,6 +46,13 @@ const PLAT_DOT_COLOR: Record<string, string> = {
   tiktok: '#22D3EE',
 };
 
+const QUICK_TIMES = [
+  { val: '09:00', label: '9:00 AM', tag: 'Morning' },
+  { val: '13:00', label: '1:00 PM', tag: 'Lunch' },
+  { val: '19:00', label: '7:00 PM', tag: 'Peak 🔥' },
+  { val: '21:00', label: '9:00 PM', tag: 'Night' },
+];
+
 function toISODate(d: Date): string {
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, '0');
@@ -39,7 +60,13 @@ function toISODate(d: Date): string {
   return `${y}-${m}-${day}`;
 }
 
-export const CalendarView: React.FC<Props> = ({ reels, langUI, onNavigate, onRefreshAll }) => {
+export const CalendarView: React.FC<Props> = ({
+  reels,
+  defaultPublishTime = '19:00',
+  langUI,
+  onScheduleCreate,
+  onRefreshAll,
+}) => {
   const swal = useSwal();
   const today = new Date();
   const todayIso = toISODate(today);
@@ -49,6 +76,25 @@ export const CalendarView: React.FC<Props> = ({ reels, langUI, onNavigate, onRef
   const [dragReelId, setDragReelId] = useState<number | null>(null);
   const [dragOverDate, setDragOverDate] = useState<string | null>(null);
   const [editingReel, setEditingReel] = useState<ReelItem | null>(null);
+
+  // Facebook Content Calendar-style SweetAlert Time Picker Dialog
+  const [scheduleDate, setScheduleDate] = useState<string | null>(null);
+  const [pickedTime, setPickedTime] = useState(defaultPublishTime);
+  const [pickedMode, setPickedMode] = useState<'autopilot' | 'direct_upload'>('autopilot');
+
+  useEffect(() => {
+    if (!scheduleDate) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setScheduleDate(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = prev;
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [scheduleDate]);
 
   const reelsByDate = useMemo(() => {
     const map: Record<string, ReelItem[]> = {};
@@ -110,6 +156,33 @@ export const CalendarView: React.FC<Props> = ({ reels, langUI, onNavigate, onRef
     }
   };
 
+  const openDaySchedulePopup = (isoDate: string) => {
+    setPickedTime(defaultPublishTime || '19:00');
+    setScheduleDate(isoDate);
+  };
+
+  const confirmScheduleAndRedirect = () => {
+    if (!scheduleDate) return;
+    const sel: CalendarScheduleSelection = {
+      date: scheduleDate,
+      time: pickedTime || '19:00',
+      mode: pickedMode,
+    };
+    setScheduleDate(null);
+    onScheduleCreate(sel);
+  };
+
+  const formatNiceDate = (iso: string) => {
+    const [y, m, d] = iso.split('-').map(Number);
+    const dt = new Date(y, (m || 1) - 1, d || 1);
+    return dt.toLocaleDateString(langUI === 'bn' ? 'bn-BD' : 'en-US', {
+      weekday: 'long',
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    });
+  };
+
   const monthTitle = cursor.toLocaleDateString(langUI === 'bn' ? 'bn-BD' : 'en-US', {
     month: 'long',
     year: 'numeric',
@@ -133,8 +206,8 @@ export const CalendarView: React.FC<Props> = ({ reels, langUI, onNavigate, onRef
             </h1>
             <p className="text-xs text-slate-400">
               {langUI === 'bn'
-                ? 'যেকোনো ভিডিও ড্র্যাগ করে অন্য তারিখে সরান অথবা ক্লিক করে ক্যাপশন ও সময় এডিট করুন'
-                : 'Drag any video to reschedule onto another date, or click to quick-edit caption, music & time'}
+                ? 'যেকোনো তারিখের ঘরে ক্লিক করে সময় সিলেক্ট করুন ও নতুন ভিডিও বানান — অথবা ড্র্যাগ করে তারিখ বদলান'
+                : 'Click any date cell to pick a time & create a post (like Meta Planner), or drag videos to reschedule'}
             </p>
           </div>
         </div>
@@ -154,11 +227,11 @@ export const CalendarView: React.FC<Props> = ({ reels, langUI, onNavigate, onRef
 
           <button
             type="button"
-            onClick={() => onNavigate('studio')}
+            onClick={() => openDaySchedulePopup(todayIso)}
             className="glow-lime inline-flex items-center gap-1.5 rounded-xl bg-[#C8FF00] px-4 py-2 text-xs font-extrabold text-slate-950 hover:bg-[#d8ff40] cursor-pointer"
           >
             <Plus className="h-3.5 w-3.5" />
-            {langUI === 'bn' ? 'নতুন ভিডিও' : 'Add Video'}
+            {langUI === 'bn' ? 'শিডিউল করুন' : 'Schedule Video'}
           </button>
         </div>
       </div>
@@ -191,7 +264,6 @@ export const CalendarView: React.FC<Props> = ({ reels, langUI, onNavigate, onRef
         </div>
 
         <div className="flex items-center gap-3">
-          {/* Legend */}
           <div className="hidden sm:flex items-center gap-2.5 text-[10px] font-bold text-slate-400">
             <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-[#1877F2]" /> FB</span>
             <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-[#E1306C]" /> IG</span>
@@ -225,7 +297,6 @@ export const CalendarView: React.FC<Props> = ({ reels, langUI, onNavigate, onRef
       {/* Calendar Grid */}
       <div className="overflow-x-auto rounded-2xl border border-slate-800 bg-[#10141F]">
         <div className="min-w-[780px]">
-          {/* Weekday Headers */}
           <div className="grid grid-cols-7 border-b border-slate-800 bg-[#0A0D14]">
             {(langUI === 'bn' ? WEEKDAYS_BN : WEEKDAYS_EN).map((day) => (
               <div key={day} className="px-3 py-2.5 text-center text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
@@ -234,7 +305,6 @@ export const CalendarView: React.FC<Props> = ({ reels, langUI, onNavigate, onRef
             ))}
           </div>
 
-          {/* Day Cells */}
           <div className="grid grid-cols-7 divide-x divide-y divide-slate-800/70">
             {calendarCells.map((cell) => {
               const items = reelsByDate[cell.iso] || [];
@@ -244,33 +314,44 @@ export const CalendarView: React.FC<Props> = ({ reels, langUI, onNavigate, onRef
               return (
                 <div
                   key={cell.iso}
+                  onClick={() => openDaySchedulePopup(cell.iso)}
                   onDragOver={(e) => {
                     e.preventDefault();
                     setDragOverDate(cell.iso);
                   }}
                   onDragLeave={() => setDragOverDate((cur) => (cur === cell.iso ? null : cur))}
                   onDrop={() => handleDropOnDate(cell.iso)}
-                  className={`min-h-[130px] p-2 transition ${
+                  className={`group/cell min-h-[136px] p-2 transition cursor-pointer hover:bg-[#C8FF00]/5 ${
                     viewMode === 'week' ? 'min-h-[260px]' : ''
                   } ${
                     isDropTarget
                       ? 'bg-[#C8FF00]/15 ring-2 ring-inset ring-[#C8FF00]'
                       : !cell.inMonth
-                      ? 'bg-[#0A0D14]/60 opacity-55'
+                      ? 'bg-[#0A0D14]/60 opacity-60'
                       : ''
                   }`}
                 >
-                  <div className="mb-2 flex items-center justify-between">
+                  <div className="mb-2 flex items-center justify-between gap-1">
                     <span
                       className={`inline-flex h-6 w-6 items-center justify-center rounded-full font-mono text-[11px] font-bold ${
-                        isToday ? 'bg-[#C8FF00] text-slate-950' : 'text-slate-400'
+                        isToday ? 'bg-[#C8FF00] text-slate-950' : 'text-slate-400 group-hover/cell:text-white'
                       }`}
                     >
                       {cell.date.getDate()}
                     </span>
-                    {items.length > 0 && (
-                      <span className="font-mono text-[10px] font-bold text-slate-500">{items.length}</span>
-                    )}
+
+                    {/* Meta-style "+ Schedule" pill on cell hover */}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openDaySchedulePopup(cell.iso);
+                      }}
+                      className="inline-flex items-center gap-0.5 rounded-lg border border-[#C8FF00]/45 bg-[#C8FF00]/15 px-1.5 py-0.5 text-[9px] font-extrabold text-[#C8FF00] opacity-0 transition group-hover/cell:opacity-100 hover:bg-[#C8FF00] hover:text-slate-950 cursor-pointer"
+                    >
+                      <Plus className="h-2.5 w-2.5" />
+                      {langUI === 'bn' ? 'শিডিউল' : 'Schedule'}
+                    </button>
                   </div>
 
                   <div className="space-y-1.5">
@@ -285,12 +366,18 @@ export const CalendarView: React.FC<Props> = ({ reels, langUI, onNavigate, onRef
                         <div
                           key={reel.id}
                           draggable
-                          onDragStart={() => setDragReelId(reel.id)}
+                          onDragStart={(e) => {
+                            e.stopPropagation();
+                            setDragReelId(reel.id);
+                          }}
                           onDragEnd={() => {
                             setDragReelId(null);
                             setDragOverDate(null);
                           }}
-                          onClick={() => setEditingReel(reel)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setEditingReel(reel);
+                          }}
                           className={`group rounded-xl border p-1.5 transition hover:border-[#C8FF00] cursor-pointer ${statusColor}`}
                         >
                           <div className="flex items-start gap-1.5">
@@ -349,6 +436,136 @@ export const CalendarView: React.FC<Props> = ({ reels, langUI, onNavigate, onRef
           </div>
         </div>
       </div>
+
+      {/* Facebook Content Calendar-Style SweetAlert Schedule Time Picker */}
+      {scheduleDate &&
+        createPortal(
+          <div
+            onClick={() => setScheduleDate(null)}
+            className="fixed inset-0 z-[9998] flex items-center justify-center bg-slate-900/25 dark:bg-black/45 p-4 backdrop-blur-[1.5px]"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="animate-pop-in relative w-full max-w-md rounded-3xl border border-slate-800 bg-[#10141F] p-6 shadow-2xl space-y-5"
+            >
+              <button
+                type="button"
+                onClick={() => setScheduleDate(null)}
+                className="absolute right-4 top-4 rounded-xl border border-slate-800 bg-[#0A0D14] p-1.5 text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+
+              {/* SweetAlert-style Top Icon Halo & Date Heading */}
+              <div className="flex flex-col items-center text-center">
+                <div className="flex h-14 w-14 items-center justify-center rounded-full border-2 border-[#C8FF00]/50 bg-[#C8FF00]/15 text-[#C8FF00]">
+                  <CalendarIcon className="h-7 w-7" />
+                </div>
+                <span className="mt-3 rounded-full bg-[#C8FF00]/15 px-3 py-0.5 font-mono text-[10px] font-extrabold uppercase text-[#C8FF00]">
+                  {langUI === 'bn' ? 'পোস্ট শিডিউল করুন' : 'SCHEDULE CONTENT'}
+                </span>
+                <h3 className="mt-1.5 text-lg font-extrabold text-white">{formatNiceDate(scheduleDate)}</h3>
+                <p className="mt-0.5 text-xs text-slate-400">
+                  {langUI === 'bn'
+                    ? 'সময় ও মোড বেছে নিন — সাথে সাথে Create Video পেজে নিয়ে যাবে'
+                    : 'Pick your posting time & mode — we’ll pre-fill it in Create Video'}
+                </p>
+              </div>
+
+              {/* Quick Peak Time Preset Chips */}
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between text-[11px] font-bold text-slate-300">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Clock className="h-3.5 w-3.5 text-[#C8FF00]" />
+                    {langUI === 'bn' ? 'পোস্ট করার সময় বেছে নিন' : 'Choose Posting Time'}
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-[10px] text-emerald-400">
+                    <Flame className="h-3 w-3" /> 7:00 PM Peak
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {QUICK_TIMES.map((qt) => {
+                    const active = pickedTime === qt.val;
+                    return (
+                      <button
+                        key={qt.val}
+                        type="button"
+                        onClick={() => setPickedTime(qt.val)}
+                        className={`flex items-center justify-between rounded-xl border px-3 py-2 text-xs font-bold transition cursor-pointer ${
+                          active
+                            ? 'border-[#C8FF00] bg-[#C8FF00]/15 text-white'
+                            : 'border-slate-800 bg-[#0A0D14] text-slate-300 hover:border-slate-700'
+                        }`}
+                      >
+                        <span className="font-mono">{qt.label}</span>
+                        <span className={`text-[10px] ${active ? 'text-[#C8FF00]' : 'text-slate-500'}`}>{qt.tag}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="flex items-center gap-2 rounded-xl border border-slate-800 bg-[#0A0D14] px-3 py-2">
+                  <span className="text-[11px] font-semibold text-slate-400">
+                    {langUI === 'bn' ? 'কাস্টম সময়:' : 'Custom Time:'}
+                  </span>
+                  <input
+                    type="time"
+                    value={pickedTime}
+                    onChange={(e) => setPickedTime(e.target.value)}
+                    className="ml-auto rounded-lg border border-slate-700 bg-[#10141F] px-2.5 py-1 font-mono text-xs font-bold text-white focus:border-[#C8FF00] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              {/* Creation Mode Picker */}
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPickedMode('autopilot')}
+                  className={`flex items-center justify-center gap-1.5 rounded-xl border py-2.5 text-xs font-extrabold transition cursor-pointer ${
+                    pickedMode === 'autopilot'
+                      ? 'border-[#C8FF00] bg-[#C8FF00]/15 text-white'
+                      : 'border-slate-800 bg-[#0A0D14] text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <Wand2 className="h-3.5 w-3.5 text-[#C8FF00]" />
+                  {langUI === 'bn' ? 'অটো AI ভিডিও' : 'Auto AI Video'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPickedMode('direct_upload')}
+                  className={`flex items-center justify-center gap-1.5 rounded-xl border py-2.5 text-xs font-extrabold transition cursor-pointer ${
+                    pickedMode === 'direct_upload'
+                      ? 'border-[#C8FF00] bg-[#C8FF00]/15 text-white'
+                      : 'border-slate-800 bg-[#0A0D14] text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <UploadCloud className="h-3.5 w-3.5 text-sky-400" />
+                  {langUI === 'bn' ? 'ডাইরেক্ট আপলোড' : 'Direct Upload'}
+                </button>
+              </div>
+
+              {/* SweetAlert Action Footer */}
+              <div className="flex gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setScheduleDate(null)}
+                  className="flex-1 rounded-xl border border-slate-700 bg-slate-900 py-2.5 text-xs font-bold text-slate-300 hover:text-white cursor-pointer"
+                >
+                  {langUI === 'bn' ? 'বাতিল' : 'Cancel'}
+                </button>
+                <button
+                  type="button"
+                  onClick={confirmScheduleAndRedirect}
+                  className="glow-lime flex-[1.5] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#C8FF00] py-2.5 text-xs font-extrabold text-slate-950 hover:bg-[#d8ff40] cursor-pointer"
+                >
+                  <span>{langUI === 'bn' ? 'ক্রিয়েট পেজে যান' : 'Create & Schedule'}</span>
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
 
       {/* Quick Video Editor Modal */}
       <QuickEditReelModal
