@@ -20,6 +20,23 @@ class ChangePasswordRequest(BaseModel):
     new_password: str = Field(..., min_length=6, max_length=128)
 
 
+class PasswordResetRequestModel(BaseModel):
+    email: str
+
+
+class PasswordResetConfirmModel(BaseModel):
+    email: str
+    code: str
+    new_password: str = Field(..., min_length=6, max_length=128)
+
+
+class WorkspaceCreateRequest(BaseModel):
+    name: str = Field(..., min_length=2, max_length=60)
+    niche: str = "AI Automation & Tech"
+    brand_handle: str = "@MYBRAND"
+    accent_color: str = "#C8FF00"
+
+
 class AdminUserRoleRequest(BaseModel):
     role: str  # admin | user
 
@@ -81,13 +98,29 @@ class ReelCreateRequest(BaseModel):
     language: str = "en"
     style: str = "motion_cards"  # motion_cards | blocky_3d | stick_figures | linocut | cats
     cta_keyword: str = "AGENT"
-    platforms: List[str] = Field(default_factory=lambda: ["instagram", "tiktok", "youtube_shorts"])
+    platforms: List[str] = Field(default_factory=lambda: ["instagram", "facebook_reels", "tiktok", "youtube_shorts"])
+    scheduled_date: Optional[str] = None
     scheduled_time: str = "19:00"
+    bgm_mood: Optional[str] = None
     auto_send_telegram: bool = True
+
+
+class ReelEditRequest(BaseModel):
+    title: Optional[str] = None
+    caption: Optional[str] = None
+    hook_used: Optional[str] = None
+    cta_keyword: Optional[str] = None
+    scheduled_date: Optional[str] = None
+    scheduled_time: Optional[str] = None
+    platforms: Optional[List[str]] = None
+    bgm_mood: Optional[str] = None
+    bgm_volume: Optional[float] = None
+    scenes: Optional[List[Dict[str, Any]]] = None
 
 
 class ReelApproveRequest(BaseModel):
     action: str = "approve"  # approve | reject | publish_now
+    scheduled_date: Optional[str] = None
     scheduled_time: Optional[str] = None
     platforms: Optional[List[str]] = None
 

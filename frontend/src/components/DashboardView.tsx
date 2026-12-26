@@ -1,10 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Activity,
   ArrowUpRight,
+  CalendarDays,
   CheckCircle2,
   Clapperboard,
   Copy,
   Download,
+  Edit3,
   ExternalLink,
   Eye,
   Film,
@@ -15,11 +18,12 @@ import {
 } from 'lucide-react';
 import { Area, AreaChart, ResponsiveContainer } from 'recharts';
 import { api } from '../api';
-import type { HealthData, LessonItem, ReelItem, TabKey } from '../types';
+import type { HealthData, LessonItem, ReelItem, SchedulerStatus, TabKey } from '../types';
 import { BrandLogo } from './ui/BrandLogo';
 import { DetailModal } from './ui/DetailModal';
 import { HomeAnalyticsPulse } from './ui/HomeAnalyticsPulse';
 import { PaginationBar } from './ui/PaginationBar';
+import { QuickEditReelModal } from './ui/QuickEditReelModal';
 import { SectionBlock } from './ui/SectionBlock';
 import { Select2 } from './ui/Select2';
 import { SolarAutomationOrbit } from './ui/SolarAutomationOrbit';
@@ -29,6 +33,7 @@ interface Props {
   health: HealthData | null;
   reels: ReelItem[];
   lessons: LessonItem[];
+  schedulerStatus?: SchedulerStatus | null;
   settingsMap: Record<string, string>;
   theme: 'dark' | 'light';
   langUI: 'en' | 'bn';
@@ -45,6 +50,7 @@ export const DashboardView: React.FC<Props> = ({
   health,
   reels,
   lessons,
+  schedulerStatus,
   settingsMap,
   theme,
   langUI,
@@ -73,8 +79,9 @@ export const DashboardView: React.FC<Props> = ({
   const [pagedReels, setPagedReels] = useState<ReelItem[]>(reels.slice(0, 6));
   const [totalReels, setTotalReels] = useState(reels.length);
 
-  // Reel Quick-View Detail Modal
+  // Reel Quick-View Detail Modal + Quick Edit Modal
   const [modalReel, setModalReel] = useState<ReelItem | null>(null);
+  const [editingReel, setEditingReel] = useState<ReelItem | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -149,20 +156,36 @@ export const DashboardView: React.FC<Props> = ({
             <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
               <span className="inline-flex items-center gap-1 font-semibold text-emerald-400">
                 <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-                {langUI === 'bn' ? 'ভিডিও ইঞ্জিন প্রস্তুত' : 'Video Studio Ready'}
+                {schedulerStatus?.running
+                  ? langUI === 'bn'
+                    ? '২৪/৭ অটো-ইঞ্জিন সক্রিয়'
+                    : '24/7 Auto-Engine Active'
+                  : langUI === 'bn'
+                  ? 'ভিডিও ইঞ্জিন প্রস্তুত'
+                  : 'Video Studio Ready'}
               </span>
               <span>·</span>
               <span>HD {resolution === '1080x1920' ? 'Vertical' : resolution}</span>
               <span>·</span>
-              <span>{langUI === 'bn' ? 'ফ্রি ভয়েস সক্রিয়' : 'Natural Voice Active'}</span>
+              <span className="inline-flex items-center gap-1">
+                <Activity className="h-3 w-3 text-[#C8FF00]" />
+                {langUI === 'bn' ? 'অটো-মিউজিক ও ভয়েস চালু' : 'Voice + Auto-Duck BGM'}
+              </span>
             </div>
           </div>
         </div>
 
         <div className="flex items-center gap-2.5">
           <button
+            onClick={() => onNavigate('calendar')}
+            className="inline-flex items-center gap-2 rounded-xl border border-slate-800 bg-[#10141F] px-3.5 py-2.5 text-xs font-semibold text-slate-200 transition hover:-translate-y-0.5 hover:border-[#C8FF00]/50 cursor-pointer"
+          >
+            <CalendarDays className="h-3.5 w-3.5 text-[#C8FF00]" />
+            {langUI === 'bn' ? 'ক্যালেন্ডার' : 'Calendar'}
+          </button>
+          <button
             onClick={() => onNavigate('settings')}
-            className="inline-flex items-center gap-2 rounded-xl border border-slate-800 bg-[#10141F] px-4 py-2.5 text-xs font-semibold text-slate-200 transition hover:-translate-y-0.5 hover:border-[#C8FF00]/50 cursor-pointer"
+            className="inline-flex items-center gap-2 rounded-xl border border-slate-800 bg-[#10141F] px-3.5 py-2.5 text-xs font-semibold text-slate-200 transition hover:-translate-y-0.5 hover:border-[#C8FF00]/50 cursor-pointer"
           >
             <Sliders className="h-3.5 w-3.5 text-[#C8FF00]" />
             {langUI === 'bn' ? 'সেটিংস' : 'Configure'}
@@ -461,6 +484,16 @@ export const DashboardView: React.FC<Props> = ({
               )}
               <button
                 onClick={() => {
+                  const target = modalReel;
+                  setModalReel(null);
+                  setEditingReel(target);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-bold text-[#C8FF00] hover:border-[#C8FF00]/60 cursor-pointer"
+              >
+                <Edit3 className="h-3.5 w-3.5" /> {langUI === 'bn' ? 'কুইক এডিট' : 'Quick Edit'}
+              </button>
+              <button
+                onClick={() => {
                   const id = modalReel.id;
                   setModalReel(null);
                   onOpenReel(id);
@@ -568,6 +601,13 @@ export const DashboardView: React.FC<Props> = ({
           </div>
         )}
       </DetailModal>
+
+      <QuickEditReelModal
+        reel={editingReel}
+        langUI={langUI}
+        onClose={() => setEditingReel(null)}
+        onSaved={() => onRefreshAll()}
+      />
     </div>
   );
 };

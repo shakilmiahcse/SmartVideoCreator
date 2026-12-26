@@ -1,6 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Activity,
   CheckCircle2,
+  Database,
+  Download,
   KeyRound,
   Loader2,
   Search,
@@ -13,7 +16,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { api } from '../api';
-import type { UserProfile } from '../types';
+import type { BackupItem, SchedulerStatus, UserProfile } from '../types';
 import { Select2 } from './ui/Select2';
 import { useSwal } from './ui/SweetAlert';
 
@@ -34,6 +37,11 @@ export const AdminUsersView: React.FC<Props> = ({ currentUser, langUI, onRefresh
   const [statusFilter, setStatusFilter] = useState('');
   const activeFilterCount = (search.trim() ? 1 : 0) + (statusFilter ? 1 : 0);
 
+  // Backups & 24/7 Scheduler status
+  const [backups, setBackups] = useState<BackupItem[]>([]);
+  const [backingUp, setBackingUp] = useState(false);
+  const [scheduler, setScheduler] = useState<SchedulerStatus | null>(null);
+
   // Change password state
   const [currentPwd, setCurrentPwd] = useState('');
   const [newPwd, setNewPwd] = useState('');
@@ -42,8 +50,14 @@ export const AdminUsersView: React.FC<Props> = ({ currentUser, langUI, onRefresh
 
   const loadUsers = async () => {
     try {
-      const res = await api.getAdminUsers();
+      const [res, bk, sch] = await Promise.all([
+        api.getAdminUsers(),
+        api.getBackups().catch(() => ({ items: [] })),
+        api.getSchedulerStatus().catch(() => null),
+      ]);
       setUsers(res.items);
+      setBackups(bk.items);
+      setScheduler(sch);
     } finally {
       setLoading(false);
     }
@@ -327,6 +341,26 @@ export const AdminUsersView: React.FC<Props> = ({ currentUser, langUI, onRefresh
                           {!isSelf && (
                             <button
                               disabled={busyId === u.id}
+                              onClick={async () => {
+                                setBusyId(u.id);
+                                try {
+                                  const res = await api.adminGenerateResetCode(u.id);
+                                  navigator.clipboard?.writeText(res.code);
+                                  swal.toast(`Reset code for ${res.email}: ${res.code} (copied ✓)`, 'success');
+                                  setNotice(`Password Reset Code for ${res.email}: ${res.code} (valid ${res.expires_minutes} min)`);
+                                } finally {
+                                  setBusyId(null);
+                                }
+                              }}
+                              className="rounded-lg border border-sky-500/30 bg-sky-500/10 px-2.5 py-1 text-[11px] font-semibold text-sky-400 hover:bg-sky-500/20 cursor-pointer"
+                              title="Generate 6-digit password reset code"
+                            >
+                              Reset Code
+                            </button>
+                          )}
+                          {!isSelf && (
+                            <button
+                              disabled={busyId === u.id}
                               onClick={() =>
                                 handleAction(u.id, () => api.deleteUser(u.id), `Deleted ${u.email}`, {
                                   title: 'Permanently Delete Account?',
@@ -388,6 +422,97 @@ export const AdminUsersView: React.FC<Props> = ({ currentUser, langUI, onRefresh
             {pwdMsg.text}
           </p>
         )}
+      </div>
+
+      {/* 24/7 Background Engine & Automated Database Backups Card */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+        <div className="rounded-2xl border border-slate-800 bg-[#10141F] p-5 space-y-3.5">
+          <div className="flex items-center justify-between">
+            <h3 className="flex items-center gap-2 text-sm font-bold text-white">
+              <Database className="h-4 w-4 text-[#C8FF00]" />
+              {langUI === 'bn' ? 'অটোমেটিক ডেটাবেজ ব্যাকআপ' : 'Automatic Database Backups'}
+            </h3>
+            <button
+              type="button"
+              disabled={backingUp}
+              onClick={async () => {
+                setBackingUp(true);
+                try {
+                  const bk = await api.backupNow();
+                  swal.toast(`Backup created: ${bk.filename} (${bk.size_kb} KB) ✓`, 'success');
+                  await loadUsers();
+                } finally {
+                  setBackingUp(false);
+                }
+              }}
+              className="glow-lime inline-flex items-center gap-1.5 rounded-xl bg-[#C8FF00] px-3.5 py-1.5 text-xs font-extrabold text-slate-950 hover:bg-[#d8ff40] cursor-pointer"
+            >
+              {backingUp ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Database className="h-3.5 w-3.5" />}
+              {langUI === 'bn' ? 'এখনই ব্যাকআপ নিন' : 'Backup Now'}
+            </button>
+          </div>
+          <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+            {backups.length === 0 ? (
+              <p className="text-xs text-slate-400">No backups yet — click Backup Now to create a snapshot.</p>
+            ) : (
+              backups.map((b) => (
+                <div
+                  key={b.filename}
+                  className="flex items-center justify-between rounded-xl border border-slate-800 bg-[#0A0D14] px-3 py-2 text-xs"
+                >
+                  <div className="min-w-0">
+                    <div className="truncate font-mono text-[11px] font-bold text-white">{b.filename}</div>
+                    <div className="text-[10px] text-slate-400">{b.size_kb} KB</div>
+                  </div>
+                  <a
+                    href={`/api/admin/backups/${b.filename}`}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-[10px] font-bold text-[#C8FF00] hover:border-[#C8FF00]/60"
+                  >
+                    <Download className="h-3 w-3" /> Download
+                  </a>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+
+        <div className="rounded-2xl border border-slate-800 bg-[#10141F] p-5 space-y-3.5">
+          <div className="flex items-center justify-between">
+            <h3 className="flex items-center gap-2 text-sm font-bold text-white">
+              <Activity className="h-4 w-4 text-emerald-400" />
+              {langUI === 'bn' ? '২৪/৭ ব্যাকগ্রাউন্ড অটো-ইঞ্জিন' : '24/7 Background Auto-Engine'}
+            </h3>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[10px] font-bold text-emerald-400">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
+              {scheduler?.running ? 'RUNNING' : 'STANDBY'}
+            </span>
+          </div>
+          {scheduler && (
+            <div className="grid grid-cols-2 gap-2.5 text-center">
+              <div className="rounded-xl border border-slate-800 bg-[#0A0D14] p-2.5">
+                <div className="font-mono text-base font-extrabold text-[#C8FF00]">{scheduler.telegram_polls}</div>
+                <div className="text-[10px] text-slate-400">Telegram Polls</div>
+              </div>
+              <div className="rounded-xl border border-slate-800 bg-[#0A0D14] p-2.5">
+                <div className="font-mono text-base font-extrabold text-emerald-400">{scheduler.auto_publishes}</div>
+                <div className="text-[10px] text-slate-400">Auto-Publishes</div>
+              </div>
+              <div className="rounded-xl border border-slate-800 bg-[#0A0D14] p-2.5">
+                <div className="font-mono text-base font-extrabold text-sky-400">{scheduler.autopilot_runs}</div>
+                <div className="text-[10px] text-slate-400">Auto-Pilot Reels</div>
+              </div>
+              <div className="rounded-xl border border-slate-800 bg-[#0A0D14] p-2.5">
+                <div className="font-mono text-base font-extrabold text-amber-400">{scheduler.backups_count}</div>
+                <div className="text-[10px] text-slate-400">Saved Backups</div>
+              </div>
+            </div>
+          )}
+          {scheduler?.last_event && (
+            <div className="rounded-xl border border-slate-800 bg-[#0A0D14] px-3 py-2 text-[11px] text-slate-300">
+              Latest: <strong className="text-white">{scheduler.last_event}</strong>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

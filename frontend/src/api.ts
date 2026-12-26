@@ -1,15 +1,20 @@
 import type {
+  BackupItem,
   HealthData,
   HookItem,
   LessonItem,
   ReelItem,
+  ReelScene,
   ResearchOutlier,
+  SchedulerStatus,
   SettingItem,
   TopicItem,
   UserProfile,
+  WorkspaceItem,
 } from './types';
 
 const TOKEN_KEY = 'reelforge_auth_token';
+const WORKSPACE_KEY = 'reelforge_workspace_id';
 
 export function getStoredToken(): string | null {
   return localStorage.getItem(TOKEN_KEY);
@@ -23,14 +28,33 @@ export function setStoredToken(token: string | null): void {
   }
 }
 
+export function getStoredWorkspaceId(): number | null {
+  const raw = localStorage.getItem(WORKSPACE_KEY);
+  if (!raw) return null;
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+export function setStoredWorkspaceId(id: number | null): void {
+  if (id && id > 0) {
+    localStorage.setItem(WORKSPACE_KEY, String(id));
+  } else {
+    localStorage.removeItem(WORKSPACE_KEY);
+  }
+}
+
 async function request<T>(url: string, options?: RequestInit): Promise<T> {
   const token = getStoredToken();
+  const wsId = getStoredWorkspaceId();
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     ...((options?.headers as Record<string, string>) || {}),
   };
   if (token) {
     headers['Authorization'] = `Bearer ${token}`;
+  }
+  if (wsId) {
+    headers['X-Workspace-Id'] = String(wsId);
   }
   const res = await fetch(url, {
     credentials: 'include',
@@ -70,14 +94,48 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(data),
     }),
+  requestPasswordReset: (email: string) =>
+    request<{ ok: boolean; delivered_via_telegram?: boolean; message: string }>('/api/auth/request-reset', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    }),
+  confirmPasswordReset: (data: { email: string; code: string; new_password: string }) =>
+    request<{ ok: boolean; message: string }>('/api/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
 
-  // Admin User Approval Management
+  // Admin User Approval Management & Backups
   getAdminUsers: () => request<{ items: UserProfile[] }>('/api/admin/users'),
   approveUser: (id: number) => request<UserProfile>(`/api/admin/users/${id}/approve`, { method: 'POST' }),
   rejectUser: (id: number) => request<UserProfile>(`/api/admin/users/${id}/reject`, { method: 'POST' }),
   setUserRole: (id: number, role: 'admin' | 'user') =>
     request<UserProfile>(`/api/admin/users/${id}/role`, { method: 'POST', body: JSON.stringify({ role }) }),
   deleteUser: (id: number) => request<{ deleted: number }>(`/api/admin/users/${id}`, { method: 'DELETE' }),
+  adminGenerateResetCode: (id: number) =>
+    request<{ email: string; code: string; expires_minutes: number }>(`/api/admin/users/${id}/reset-code`, {
+      method: 'POST',
+    }),
+  getBackups: () => request<{ items: BackupItem[] }>('/api/admin/backups'),
+  backupNow: () => request<BackupItem & { total_backups: number }>('/api/admin/backups/now', { method: 'POST' }),
+
+  // Multi-Brand Workspaces
+  getWorkspaces: () => request<{ items: WorkspaceItem[] }>('/api/workspaces'),
+  createWorkspace: (data: { name: string; niche: string; brand_handle: string; accent_color: string }) =>
+    request<WorkspaceItem>('/api/workspaces', { method: 'POST', body: JSON.stringify(data) }),
+  deleteWorkspace: (id: number) => request<{ deleted: number }>(`/api/workspaces/${id}`, { method: 'DELETE' }),
+
+  // 24/7 Scheduler & Live Metrics Sync
+  getSchedulerStatus: () => request<SchedulerStatus>('/api/scheduler/status'),
+  syncLiveMetrics: () =>
+    request<{
+      ok: boolean;
+      connected_sources: string[];
+      updated_reels: number;
+      new_lessons: number;
+      synced_at: string;
+      message: string;
+    }>('/api/analytics/sync-live', { method: 'POST' }),
 
   // Health
   getHealth: () => request<HealthData>('/api/health'),
@@ -205,12 +263,31 @@ export const api = {
     style: string;
     cta_keyword: string;
     platforms: string[];
+    scheduled_date?: string;
     scheduled_time: string;
+    bgm_mood?: string;
     auto_send_telegram: boolean;
   }) => request<ReelItem>('/api/reels/generate', { method: 'POST', body: JSON.stringify(payload) }),
+  editReel: (
+    id: number,
+    payload: {
+      title?: string;
+      caption?: string;
+      hook_used?: string;
+      cta_keyword?: string;
+      scheduled_date?: string;
+      scheduled_time?: string;
+      platforms?: string[];
+      bgm_mood?: string;
+      bgm_volume?: number;
+      scenes?: ReelScene[];
+    }
+  ) => request<ReelItem>(`/api/reels/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
+  rerenderReel: (id: number) =>
+    request<{ ok: boolean; reel_id: number; message: string }>(`/api/reels/${id}/rerender`, { method: 'POST' }),
   approveReel: (
     id: number,
-    payload: { action: 'approve' | 'reject'; scheduled_time?: string; platforms?: string[] }
+    payload: { action: 'approve' | 'reject'; scheduled_date?: string; scheduled_time?: string; platforms?: string[] }
   ) => request<ReelItem>(`/api/reels/${id}/approve`, { method: 'POST', body: JSON.stringify(payload) }),
   sendTelegram: (id: number) =>
     request<{ sent: boolean; reason?: string }>(`/api/reels/${id}/telegram`, { method: 'POST' }),
@@ -221,8 +298,10 @@ export const api = {
     ),
   uploadDirectVideo: async (formData: FormData): Promise<ReelItem> => {
     const token = getStoredToken();
+    const wsId = getStoredWorkspaceId();
     const headers: Record<string, string> = {};
     if (token) headers['Authorization'] = `Bearer ${token}`;
+    if (wsId) headers['X-Workspace-Id'] = String(wsId);
     const res = await fetch('/api/reels/upload', {
       method: 'POST',
       credentials: 'include',

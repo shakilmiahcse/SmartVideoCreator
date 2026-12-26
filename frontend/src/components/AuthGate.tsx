@@ -38,10 +38,12 @@ export const AuthGate: React.FC<Props> = ({
   onRefreshMe,
   onLogout,
 }) => {
-  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [mode, setMode] = useState<'login' | 'register' | 'reset'>('login');
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [resetCode, setResetCode] = useState('');
+  const [resetStep, setResetStep] = useState<'request' | 'confirm'>('request');
   const [submitting, setSubmitting] = useState(false);
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -53,7 +55,20 @@ export const AuthGate: React.FC<Props> = ({
     setError(null);
     setInfo(null);
     try {
-      if (mode === 'register') {
+      if (mode === 'reset') {
+        if (resetStep === 'request') {
+          const res = await api.requestPasswordReset(email);
+          setInfo(res.message);
+          setResetStep('confirm');
+        } else {
+          const res = await api.confirmPasswordReset({ email, code: resetCode, new_password: password });
+          setInfo(res.message);
+          setMode('login');
+          setResetStep('request');
+          setResetCode('');
+          setPassword('');
+        }
+      } else if (mode === 'register') {
         const res = await api.register({ full_name: fullName, email, password });
         setStoredToken(res.token);
         setInfo(res.message);
@@ -402,20 +417,59 @@ export const AuthGate: React.FC<Props> = ({
               />
             </div>
 
-            <div>
-              <label className="mb-1.5 block text-xs font-semibold text-slate-300">
-                {langUI === 'bn' ? 'পাসওয়ার্ড' : 'Password'}
-              </label>
-              <input
-                required
-                type="password"
-                minLength={6}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
-                className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-[#C8FF00] focus:outline-none"
-              />
-            </div>
+            {mode === 'reset' && resetStep === 'confirm' && (
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold text-slate-300">
+                  {langUI === 'bn' ? '৬-ডিজিট রিসেট কোড' : '6-Digit Reset Code'}
+                </label>
+                <input
+                  required
+                  value={resetCode}
+                  onChange={(e) => setResetCode(e.target.value)}
+                  placeholder="123456"
+                  className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3.5 py-2.5 font-mono text-sm text-[#C8FF00] placeholder-slate-500 focus:border-[#C8FF00] focus:outline-none"
+                />
+              </div>
+            )}
+
+            {(mode !== 'reset' || resetStep === 'confirm') && (
+              <div>
+                <div className="mb-1.5 flex items-center justify-between">
+                  <label className="block text-xs font-semibold text-slate-300">
+                    {mode === 'reset'
+                      ? langUI === 'bn'
+                        ? 'নতুন পাসওয়ার্ড'
+                        : 'New Password'
+                      : langUI === 'bn'
+                      ? 'পাসওয়ার্ড'
+                      : 'Password'}
+                  </label>
+                  {mode === 'login' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMode('reset');
+                        setResetStep('request');
+                        setError(null);
+                        setInfo(null);
+                      }}
+                      className="text-[11px] font-bold text-[#C8FF00] hover:underline cursor-pointer"
+                    >
+                      {langUI === 'bn' ? 'পাসওয়ার্ড ভুলে গেছেন?' : 'Forgot password?'}
+                    </button>
+                  )}
+                </div>
+                <input
+                  required
+                  type="password"
+                  minLength={6}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="••••••••"
+                  className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-[#C8FF00] focus:outline-none"
+                />
+              </div>
+            )}
 
             <button
               type="submit"
@@ -423,7 +477,15 @@ export const AuthGate: React.FC<Props> = ({
               className="glow-lime flex w-full items-center justify-center gap-2 rounded-xl bg-[#C8FF00] py-3 text-sm font-bold text-slate-950 transition hover:bg-[#d8ff40] disabled:opacity-60 cursor-pointer"
             >
               {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
-              {mode === 'login'
+              {mode === 'reset'
+                ? resetStep === 'request'
+                  ? langUI === 'bn'
+                    ? 'রিসেট কোড পাঠান'
+                    : 'Request Reset Code'
+                  : langUI === 'bn'
+                  ? 'নতুন পাসওয়ার্ড সেট করুন'
+                  : 'Set New Password'
+                : mode === 'login'
                 ? langUI === 'bn'
                   ? 'সাইন ইন করুন'
                   : 'Sign In to Studio'
@@ -431,6 +493,19 @@ export const AuthGate: React.FC<Props> = ({
                 ? 'রেজিস্ট্রেশন সাবমিট করুন'
                 : 'Submit Registration for Approval'}
             </button>
+            {mode === 'reset' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('login');
+                  setResetStep('request');
+                  setError(null);
+                }}
+                className="w-full text-center text-xs font-semibold text-slate-400 hover:text-white cursor-pointer"
+              >
+                ← {langUI === 'bn' ? 'সাইন ইন-এ ফিরে যান' : 'Back to Sign In'}
+              </button>
+            )}
           </form>
 
           {mode === 'login' && (

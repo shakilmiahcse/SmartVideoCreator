@@ -1,23 +1,32 @@
 from __future__ import annotations
 
 import json
+import secrets
 import shutil
+from contextlib import asynccontextmanager
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
-from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, Response, UploadFile
+from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.database import (
+    BACKUP_DIR,
     MEDIA_DIR,
+    create_db_backup,
+    ensure_user_default_workspace,
     get_all_settings,
     get_connection,
     init_db,
+    list_db_backups,
+    list_user_workspaces,
     log_pipeline,
     provision_user_default_settings,
     reset_user_recommended_settings,
+    resolve_user_workspace_id,
     update_settings,
     utc_now,
 )
@@ -27,30 +36,38 @@ from app.models import (
     HookCreateRequest,
     LessonCreateRequest,
     LoginRequest,
+    PasswordResetConfirmModel,
+    PasswordResetRequestModel,
     ReelAnalyticsUpdate,
     ReelApproveRequest,
     ReelCreateRequest,
+    ReelEditRequest,
     RegisterRequest,
     ResearchOutlierCreate,
     SettingsUpdateRequest,
     TestConnectionRequest,
     TopicCreateRequest,
     TopicStatusUpdate,
+    WorkspaceCreateRequest,
     YouTubeResearchRequest,
 )
 from app.services.auth_service import (
+    check_login_rate_limit,
+    clear_login_failures,
     create_access_token,
     ensure_default_admin,
     get_current_user,
     hash_password,
+    record_login_failure,
     require_admin_user,
     require_approved_user,
     serialize_user,
     verify_password,
 )
+from app.services.bgm_service import BGM_MOODS
 from app.services.demo_seed_service import seed_rich_demo_data
 from app.services.llm_service import generate_analytics_feedback, resolve_active_llm, test_llm_provider
-from app.services.pipeline_service import execute_reel_pipeline
+from app.services.pipeline_service import execute_reel_pipeline, rerender_reel_from_saved_script
 from app.services.publisher_service import (
     dispatch_publish,
     fetch_youtube_outliers,
@@ -60,6 +77,12 @@ from app.services.publisher_service import (
     test_postiz_connection,
     test_tiktok_connection,
     test_youtube_connection,
+)
+from app.services.scheduler_service import (
+    get_scheduler_status,
+    start_scheduler,
+    stop_scheduler,
+    sync_live_metrics_for_user,
 )
 from app.services.telegram_service import (
     extract_video_metadata_and_cover,
@@ -73,7 +96,17 @@ init_db()
 ensure_default_admin()
 seed_rich_demo_data(force=False)
 
-app = FastAPI(title="ReelForge AI — Autonomous Reel Factory", version="2.0.0")
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    start_scheduler()
+    try:
+        yield
+    finally:
+        await stop_scheduler()
+
+
+app = FastAPI(title="ReelForge AI — Autonomous Reel Factory", version="2.5.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -82,6 +115,12 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+def _get_workspace_id(request: Request, user: Dict[str, Any]) -> int:
+    raw = request.headers.get("X-Workspace-Id") or request.query_params.get("workspace_id")
+    ws_id = int(raw) if raw and raw.isdigit() else None
+    return resolve_user_workspace_id(user["id"], ws_id)
 
 
 def _set_auth_cookie(response: Response, token: str) -> None:
@@ -172,8 +211,9 @@ async def register(req: RegisterRequest, response: Response) -> Dict[str, Any]:
     row = conn.execute("SELECT * FROM users WHERE id = ?", (cur.lastrowid,)).fetchone()
     conn.close()
     user = serialize_user(row)
-    # Auto-save all recommended business defaults for this new user immediately on registration!
+    # Auto-save all recommended business defaults & default workspace for this new user immediately on registration!
     provision_user_default_settings(user["id"])
+    ensure_user_default_workspace(user["id"])
     token = create_access_token(user["id"], user["email"], user["role"])
     _set_auth_cookie(response, token)
     return {
@@ -184,21 +224,102 @@ async def register(req: RegisterRequest, response: Response) -> Dict[str, Any]:
 
 
 @app.post("/api/auth/login")
-async def login(req: LoginRequest, response: Response) -> Dict[str, Any]:
+async def login(req: LoginRequest, request: Request, response: Response) -> Dict[str, Any]:
     email = req.email.strip().lower()
+    client_ip = request.client.host if request.client else "local"
+    rate_key = f"{client_ip}:{email}"
+    check_login_rate_limit(rate_key)
     conn = get_connection()
     row = conn.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
     if not row or not verify_password(req.password, row["password_hash"]):
         conn.close()
+        record_login_failure(rate_key)
         raise HTTPException(401, "Invalid email or password.")
+    clear_login_failures(rate_key)
     conn.execute("UPDATE users SET last_login_at = ? WHERE id = ?", (utc_now(), row["id"]))
     conn.commit()
     row = conn.execute("SELECT * FROM users WHERE id = ?", (row["id"],)).fetchone()
     conn.close()
     user = serialize_user(row)
+    ensure_user_default_workspace(user["id"])
     token = create_access_token(user["id"], user["email"], user["role"])
     _set_auth_cookie(response, token)
     return {"token": token, "user": user}
+
+
+@app.post("/api/auth/request-reset")
+async def request_password_reset(req: PasswordResetRequestModel) -> Dict[str, Any]:
+    email = req.email.strip().lower()
+    conn = get_connection()
+    row = conn.execute("SELECT id, full_name FROM users WHERE email = ?", (email,)).fetchone()
+    if not row:
+        conn.close()
+        # Do not leak account existence
+        return {"ok": True, "message": "If this account exists, a 6-digit reset code has been generated. Ask your Admin (or check Telegram if connected)."}
+    code = f"{secrets.randbelow(900000) + 100000}"
+    expires = (datetime.now(timezone.utc) + timedelta(minutes=30)).isoformat()
+    conn.execute(
+        """
+        INSERT INTO password_reset_codes (user_id, email, code, expires_at, used, created_at)
+        VALUES (?, ?, ?, ?, 0, ?)
+        """,
+        (row["id"], email, code, expires, utc_now()),
+    )
+    conn.commit()
+    conn.close()
+
+    # If user connected Telegram, deliver the 6-digit code straight to their phone!
+    sent_tg = False
+    try:
+        u_settings = get_all_settings(raw=True, user_id=row["id"])
+        tg_tok = u_settings.get("telegram_bot_token", "").strip()
+        tg_chat = u_settings.get("telegram_chat_id", "").strip()
+        if tg_tok and tg_chat:
+            import httpx
+            async with httpx.AsyncClient(timeout=10) as client:
+                r = await client.post(
+                    f"https://api.telegram.org/bot{tg_tok}/sendMessage",
+                    json={"chat_id": tg_chat, "text": f"🔐 ReelForge Password Reset Code: {code} (valid 30 min)"},
+                )
+                sent_tg = r.status_code == 200
+    except Exception:
+        pass
+
+    return {
+        "ok": True,
+        "delivered_via_telegram": sent_tg,
+        "message": (
+            "6-digit reset code sent to your Telegram ✓"
+            if sent_tg
+            else "Reset code generated! Ask your Admin to share the reset code from Team & Access."
+        ),
+    }
+
+
+@app.post("/api/auth/reset-password")
+async def confirm_password_reset(req: PasswordResetConfirmModel) -> Dict[str, Any]:
+    email = req.email.strip().lower()
+    code = req.code.strip()
+    conn = get_connection()
+    row = conn.execute(
+        """
+        SELECT * FROM password_reset_codes
+        WHERE email = ? AND code = ? AND used = 0
+        ORDER BY id DESC LIMIT 1
+        """,
+        (email, code),
+    ).fetchone()
+    if not row:
+        conn.close()
+        raise HTTPException(400, "Invalid or already used reset code.")
+    if row["expires_at"] < utc_now():
+        conn.close()
+        raise HTTPException(400, "Reset code has expired. Please request a new code.")
+    conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (hash_password(req.new_password), row["user_id"]))
+    conn.execute("UPDATE password_reset_codes SET used = 1 WHERE id = ?", (row["id"],))
+    conn.commit()
+    conn.close()
+    return {"ok": True, "message": "Password reset successfully! You can now sign in."}
 
 
 @app.get("/api/auth/me")
@@ -301,21 +422,141 @@ async def admin_delete_user(user_id: int, admin: Dict[str, Any] = Depends(requir
     return {"deleted": user_id}
 
 
+@app.post("/api/admin/users/{user_id}/reset-code")
+async def admin_generate_reset_code(user_id: int, _: Dict[str, Any] = Depends(require_admin_user)) -> Dict[str, Any]:
+    conn = get_connection()
+    u = conn.execute("SELECT id, email FROM users WHERE id = ?", (user_id,)).fetchone()
+    if not u:
+        conn.close()
+        raise HTTPException(404, "User not found")
+    code = f"{secrets.randbelow(900000) + 100000}"
+    expires = (datetime.now(timezone.utc) + timedelta(minutes=60)).isoformat()
+    conn.execute(
+        "INSERT INTO password_reset_codes (user_id, email, code, expires_at, used, created_at) VALUES (?, ?, ?, ?, 0, ?)",
+        (u["id"], u["email"], code, expires, utc_now()),
+    )
+    conn.commit()
+    conn.close()
+    return {"email": u["email"], "code": code, "expires_minutes": 60}
+
+
+@app.get("/api/admin/backups")
+async def admin_list_backups(_: Dict[str, Any] = Depends(require_admin_user)) -> Dict[str, Any]:
+    return {"items": list_db_backups()}
+
+
+@app.post("/api/admin/backups/now")
+async def admin_backup_now(_: Dict[str, Any] = Depends(require_admin_user)) -> Dict[str, Any]:
+    return create_db_backup(keep_last=10)
+
+
+@app.get("/api/admin/backups/{filename}")
+async def admin_download_backup(filename: str, _: Dict[str, Any] = Depends(require_admin_user)):
+    target = (BACKUP_DIR / filename).resolve()
+    if not str(target).startswith(str(BACKUP_DIR.resolve())) or not target.is_file():
+        raise HTTPException(404, "Backup file not found")
+    return FileResponse(str(target), filename=filename)
+
+
+# ---------------- MULTI-BRAND WORKSPACES ---------------- #
+@app.get("/api/workspaces")
+async def api_list_workspaces(user: Dict[str, Any] = Depends(require_approved_user)) -> Dict[str, Any]:
+    return {"items": list_user_workspaces(user["id"])}
+
+
+@app.post("/api/workspaces")
+async def api_create_workspace(
+    req: WorkspaceCreateRequest,
+    user: Dict[str, Any] = Depends(require_approved_user),
+) -> Dict[str, Any]:
+    conn = get_connection()
+    now = utc_now()
+    cur = conn.execute(
+        """
+        INSERT INTO workspaces (user_id, name, niche, brand_handle, accent_color, is_default, created_at)
+        VALUES (?, ?, ?, ?, ?, 0, ?)
+        """,
+        (user["id"], req.name.strip(), req.niche.strip(), req.brand_handle.strip(), req.accent_color.strip(), now),
+    )
+    ws_id = cur.lastrowid
+    # Seed a starter welcome topic & hook inside the new brand workspace so it feels immediately ready
+    conn.execute(
+        """
+        INSERT INTO hook_bank (user_id, workspace_id, hook_text, category, language, outlier_multiplier, is_winner, created_at)
+        VALUES (?, ?, ?, 'Starter Hook', 'en', 11.5, 1, ?)
+        """,
+        (user["id"], ws_id, f"Stop doing {req.niche} the hard way in 2026", now),
+    )
+    conn.execute(
+        """
+        INSERT INTO content_map (user_id, workspace_id, topic, niche, status, language, outlier_score, notes, created_at)
+        VALUES (?, ?, ?, ?, 'not_yet', 'en', 10.5, 'Starter workspace topic', ?)
+        """,
+        (user["id"], ws_id, f"3 Smart Tricks for {req.niche}", req.niche, now),
+    )
+    conn.commit()
+    row = conn.execute("SELECT * FROM workspaces WHERE id = ?", (ws_id,)).fetchone()
+    conn.close()
+    return dict(row)
+
+
+@app.delete("/api/workspaces/{ws_id}")
+async def api_delete_workspace(ws_id: int, user: Dict[str, Any] = Depends(require_approved_user)) -> Dict[str, Any]:
+    conn = get_connection()
+    row = conn.execute("SELECT * FROM workspaces WHERE id = ? AND user_id = ?", (ws_id, user["id"])).fetchone()
+    if not row:
+        conn.close()
+        raise HTTPException(404, "Workspace not found")
+    if row["is_default"]:
+        conn.close()
+        raise HTTPException(400, "Cannot delete your default Brand Workspace.")
+    conn.execute("DELETE FROM reels WHERE user_id = ? AND workspace_id = ?", (user["id"], ws_id))
+    conn.execute("DELETE FROM hook_bank WHERE user_id = ? AND workspace_id = ?", (user["id"], ws_id))
+    conn.execute("DELETE FROM content_map WHERE user_id = ? AND workspace_id = ?", (user["id"], ws_id))
+    conn.execute("DELETE FROM lessons WHERE user_id = ? AND workspace_id = ?", (user["id"], ws_id))
+    conn.execute("DELETE FROM research_outliers WHERE user_id = ? AND workspace_id = ?", (user["id"], ws_id))
+    conn.execute("DELETE FROM workspaces WHERE id = ? AND user_id = ?", (ws_id, user["id"]))
+    conn.commit()
+    conn.close()
+    return {"deleted": ws_id}
+
+
+# ---------------- 24/7 SCHEDULER & LIVE METRICS SYNC ---------------- #
+@app.get("/api/scheduler/status")
+async def scheduler_status(user: Dict[str, Any] = Depends(require_approved_user)) -> Dict[str, Any]:
+    return get_scheduler_status(user["id"])
+
+
+@app.get("/api/bgm/moods")
+async def get_bgm_moods(_: Dict[str, Any] = Depends(require_approved_user)) -> Dict[str, Any]:
+    return {"items": [{"id": k, **v} for k, v in BGM_MOODS.items()]}
+
+
+@app.post("/api/analytics/sync-live")
+async def api_sync_live_metrics(
+    request: Request,
+    user: Dict[str, Any] = Depends(require_approved_user),
+) -> Dict[str, Any]:
+    ws_id = _get_workspace_id(request, user)
+    return await sync_live_metrics_for_user(user["id"], ws_id)
+
+
 # ---------------- STUDIO HEALTH (APPROVED USERS ONLY) ---------------- #
 @app.get("/api/health")
-async def health(user: Dict[str, Any] = Depends(require_approved_user)) -> Dict[str, Any]:
+async def health(request: Request, user: Dict[str, Any] = Depends(require_approved_user)) -> Dict[str, Any]:
     settings = get_all_settings(raw=True, user_id=user["id"])
+    ws_id = _get_workspace_id(request, user)
     provider, _, model = resolve_active_llm(settings)
     ffmpeg_ok = bool(shutil.which("ffmpeg"))
     conn = get_connection()
     stats = {
-        "total_reels": conn.execute("SELECT COUNT(*) FROM reels").fetchone()[0],
-        "ready_approval": conn.execute("SELECT COUNT(*) FROM reels WHERE status = 'ready_for_approval'").fetchone()[0],
-        "published_reels": conn.execute("SELECT COUNT(*) FROM reels WHERE status = 'published'").fetchone()[0],
-        "hooks_count": conn.execute("SELECT COUNT(*) FROM hook_bank").fetchone()[0],
-        "topics_pending": conn.execute("SELECT COUNT(*) FROM content_map WHERE status = 'not_yet'").fetchone()[0],
-        "lessons_count": conn.execute("SELECT COUNT(*) FROM lessons").fetchone()[0],
-        "total_views": conn.execute("SELECT COALESCE(SUM(views), 0) FROM reels").fetchone()[0],
+        "total_reels": conn.execute("SELECT COUNT(*) FROM reels WHERE user_id = ? AND workspace_id = ?", (user["id"], ws_id)).fetchone()[0],
+        "ready_approval": conn.execute("SELECT COUNT(*) FROM reels WHERE user_id = ? AND workspace_id = ? AND status = 'ready_for_approval'", (user["id"], ws_id)).fetchone()[0],
+        "published_reels": conn.execute("SELECT COUNT(*) FROM reels WHERE user_id = ? AND workspace_id = ? AND status = 'published'", (user["id"], ws_id)).fetchone()[0],
+        "hooks_count": conn.execute("SELECT COUNT(*) FROM hook_bank WHERE user_id = ? AND workspace_id = ?", (user["id"], ws_id)).fetchone()[0],
+        "topics_pending": conn.execute("SELECT COUNT(*) FROM content_map WHERE user_id = ? AND workspace_id = ? AND status = 'not_yet'", (user["id"], ws_id)).fetchone()[0],
+        "lessons_count": conn.execute("SELECT COUNT(*) FROM lessons WHERE user_id = ? AND workspace_id = ?", (user["id"], ws_id)).fetchone()[0],
+        "total_views": conn.execute("SELECT COALESCE(SUM(views), 0) FROM reels WHERE user_id = ? AND workspace_id = ?", (user["id"], ws_id)).fetchone()[0],
         "pending_users": (
             conn.execute("SELECT COUNT(*) FROM users WHERE status = 'pending'").fetchone()[0]
             if user["role"] == "admin"
@@ -410,15 +651,17 @@ async def telegram_sync(user: Dict[str, Any] = Depends(require_approved_user)) -
 # ---------------- HOOK BANK ---------------- #
 @app.get("/api/hooks")
 async def list_hooks(
+    request: Request,
     page: int = 1,
     page_size: int = 50,
     search: str = "",
     language: str = "",
     category: str = "",
-    _: Dict[str, Any] = Depends(require_approved_user),
+    user: Dict[str, Any] = Depends(require_approved_user),
 ) -> Dict[str, Any]:
+    ws_id = _get_workspace_id(request, user)
     conn = get_connection()
-    where, params = [], []
+    where, params = ["user_id = ?", "workspace_id = ?"], [user["id"], ws_id]
     if search.strip():
         where.append("(hook_text LIKE ? OR category LIKE ?)")
         q = f"%{search.strip()}%"
@@ -429,7 +672,7 @@ async def list_hooks(
     if category.strip():
         where.append("category = ?")
         params.append(category.strip())
-    clause = f"WHERE {' AND '.join(where)}" if where else ""
+    clause = f"WHERE {' AND '.join(where)}"
     total = conn.execute(f"SELECT COUNT(*) FROM hook_bank {clause}", params).fetchone()[0]
     p = max(1, page)
     ps = max(1, min(100, page_size))
@@ -451,15 +694,17 @@ async def list_hooks(
 @app.post("/api/hooks")
 async def create_hook(
     req: HookCreateRequest,
-    _: Dict[str, Any] = Depends(require_approved_user),
+    request: Request,
+    user: Dict[str, Any] = Depends(require_approved_user),
 ) -> Dict[str, Any]:
+    ws_id = _get_workspace_id(request, user)
     conn = get_connection()
     cur = conn.execute(
         """
-        INSERT INTO hook_bank (hook_text, category, language, outlier_multiplier, is_winner, created_at)
-        VALUES (?, ?, ?, ?, ?, ?)
+        INSERT INTO hook_bank (user_id, workspace_id, hook_text, category, language, outlier_multiplier, is_winner, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         """,
-        (req.hook_text.strip(), req.category, req.language, req.outlier_multiplier, 1 if req.is_winner else 0, utc_now()),
+        (user["id"], ws_id, req.hook_text.strip(), req.category, req.language, req.outlier_multiplier, 1 if req.is_winner else 0, utc_now()),
     )
     conn.commit()
     row = conn.execute("SELECT * FROM hook_bank WHERE id = ?", (cur.lastrowid,)).fetchone()
@@ -468,9 +713,9 @@ async def create_hook(
 
 
 @app.delete("/api/hooks/{hook_id}")
-async def delete_hook(hook_id: int, _: Dict[str, Any] = Depends(require_approved_user)) -> Dict[str, Any]:
+async def delete_hook(hook_id: int, user: Dict[str, Any] = Depends(require_approved_user)) -> Dict[str, Any]:
     conn = get_connection()
-    conn.execute("DELETE FROM hook_bank WHERE id = ?", (hook_id,))
+    conn.execute("DELETE FROM hook_bank WHERE id = ? AND user_id = ?", (hook_id, user["id"]))
     conn.commit()
     conn.close()
     return {"deleted": hook_id}
@@ -479,15 +724,17 @@ async def delete_hook(hook_id: int, _: Dict[str, Any] = Depends(require_approved
 # ---------------- CONTENT MAP ---------------- #
 @app.get("/api/topics")
 async def list_topics(
+    request: Request,
     page: int = 1,
     page_size: int = 50,
     search: str = "",
     status: str = "",
     language: str = "",
-    _: Dict[str, Any] = Depends(require_approved_user),
+    user: Dict[str, Any] = Depends(require_approved_user),
 ) -> Dict[str, Any]:
+    ws_id = _get_workspace_id(request, user)
     conn = get_connection()
-    where, params = [], []
+    where, params = ["user_id = ?", "workspace_id = ?"], [user["id"], ws_id]
     if search.strip():
         where.append("(topic LIKE ? OR niche LIKE ? OR notes LIKE ?)")
         q = f"%{search.strip()}%"
@@ -498,7 +745,7 @@ async def list_topics(
     if language.strip():
         where.append("language = ?")
         params.append(language.strip())
-    clause = f"WHERE {' AND '.join(where)}" if where else ""
+    clause = f"WHERE {' AND '.join(where)}"
     total = conn.execute(f"SELECT COUNT(*) FROM content_map {clause}", params).fetchone()[0]
     p = max(1, page)
     ps = max(1, min(100, page_size))
@@ -520,15 +767,17 @@ async def list_topics(
 @app.post("/api/topics")
 async def create_topic(
     req: TopicCreateRequest,
-    _: Dict[str, Any] = Depends(require_approved_user),
+    request: Request,
+    user: Dict[str, Any] = Depends(require_approved_user),
 ) -> Dict[str, Any]:
+    ws_id = _get_workspace_id(request, user)
     conn = get_connection()
     cur = conn.execute(
         """
-        INSERT INTO content_map (topic, niche, status, language, outlier_score, notes, created_at)
-        VALUES (?, ?, 'not_yet', ?, ?, ?, ?)
+        INSERT INTO content_map (user_id, workspace_id, topic, niche, status, language, outlier_score, notes, created_at)
+        VALUES (?, ?, ?, ?, 'not_yet', ?, ?, ?, ?)
         """,
-        (req.topic.strip(), req.niche, req.language, req.outlier_score, req.notes, utc_now()),
+        (user["id"], ws_id, req.topic.strip(), req.niche, req.language, req.outlier_score, req.notes, utc_now()),
     )
     conn.commit()
     row = conn.execute("SELECT * FROM content_map WHERE id = ?", (cur.lastrowid,)).fetchone()
@@ -540,12 +789,12 @@ async def create_topic(
 async def patch_topic(
     topic_id: int,
     req: TopicStatusUpdate,
-    _: Dict[str, Any] = Depends(require_approved_user),
+    user: Dict[str, Any] = Depends(require_approved_user),
 ) -> Dict[str, Any]:
     conn = get_connection()
-    conn.execute("UPDATE content_map SET status = ? WHERE id = ?", (req.status, topic_id))
+    conn.execute("UPDATE content_map SET status = ? WHERE id = ? AND user_id = ?", (req.status, topic_id, user["id"]))
     conn.commit()
-    row = conn.execute("SELECT * FROM content_map WHERE id = ?", (topic_id,)).fetchone()
+    row = conn.execute("SELECT * FROM content_map WHERE id = ? AND user_id = ?", (topic_id, user["id"])).fetchone()
     conn.close()
     if not row:
         raise HTTPException(404, "Topic not found")
@@ -553,9 +802,9 @@ async def patch_topic(
 
 
 @app.delete("/api/topics/{topic_id}")
-async def delete_topic(topic_id: int, _: Dict[str, Any] = Depends(require_approved_user)) -> Dict[str, Any]:
+async def delete_topic(topic_id: int, user: Dict[str, Any] = Depends(require_approved_user)) -> Dict[str, Any]:
     conn = get_connection()
-    conn.execute("DELETE FROM content_map WHERE id = ?", (topic_id,))
+    conn.execute("DELETE FROM content_map WHERE id = ? AND user_id = ?", (topic_id, user["id"]))
     conn.commit()
     conn.close()
     return {"deleted": topic_id}
@@ -563,9 +812,13 @@ async def delete_topic(topic_id: int, _: Dict[str, Any] = Depends(require_approv
 
 # ---------------- LESSONS ---------------- #
 @app.get("/api/lessons")
-async def list_lessons(_: Dict[str, Any] = Depends(require_approved_user)) -> Dict[str, Any]:
+async def list_lessons(request: Request, user: Dict[str, Any] = Depends(require_approved_user)) -> Dict[str, Any]:
+    ws_id = _get_workspace_id(request, user)
     conn = get_connection()
-    rows = conn.execute("SELECT * FROM lessons ORDER BY id DESC").fetchall()
+    rows = conn.execute(
+        "SELECT * FROM lessons WHERE user_id = ? AND workspace_id = ? ORDER BY id DESC",
+        (user["id"], ws_id),
+    ).fetchall()
     conn.close()
     return {"items": [dict(r) for r in rows]}
 
@@ -573,12 +826,14 @@ async def list_lessons(_: Dict[str, Any] = Depends(require_approved_user)) -> Di
 @app.post("/api/lessons")
 async def create_lesson(
     req: LessonCreateRequest,
-    _: Dict[str, Any] = Depends(require_approved_user),
+    request: Request,
+    user: Dict[str, Any] = Depends(require_approved_user),
 ) -> Dict[str, Any]:
+    ws_id = _get_workspace_id(request, user)
     conn = get_connection()
     cur = conn.execute(
-        "INSERT INTO lessons (lesson_text, category, impact, created_at) VALUES (?, ?, ?, ?)",
-        (req.lesson_text.strip(), req.category, req.impact, utc_now()),
+        "INSERT INTO lessons (user_id, workspace_id, lesson_text, category, impact, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+        (user["id"], ws_id, req.lesson_text.strip(), req.category, req.impact, utc_now()),
     )
     conn.commit()
     row = conn.execute("SELECT * FROM lessons WHERE id = ?", (cur.lastrowid,)).fetchone()
@@ -587,9 +842,9 @@ async def create_lesson(
 
 
 @app.delete("/api/lessons/{lesson_id}")
-async def delete_lesson(lesson_id: int, _: Dict[str, Any] = Depends(require_approved_user)) -> Dict[str, Any]:
+async def delete_lesson(lesson_id: int, user: Dict[str, Any] = Depends(require_approved_user)) -> Dict[str, Any]:
     conn = get_connection()
-    conn.execute("DELETE FROM lessons WHERE id = ?", (lesson_id,))
+    conn.execute("DELETE FROM lessons WHERE id = ? AND user_id = ?", (lesson_id, user["id"]))
     conn.commit()
     conn.close()
     return {"deleted": lesson_id}
@@ -598,14 +853,16 @@ async def delete_lesson(lesson_id: int, _: Dict[str, Any] = Depends(require_appr
 # ---------------- RESEARCH OUTLIERS ---------------- #
 @app.get("/api/research")
 async def list_research(
+    request: Request,
     page: int = 1,
     page_size: int = 50,
     search: str = "",
     platform: str = "",
-    _: Dict[str, Any] = Depends(require_approved_user),
+    user: Dict[str, Any] = Depends(require_approved_user),
 ) -> Dict[str, Any]:
+    ws_id = _get_workspace_id(request, user)
     conn = get_connection()
-    where, params = [], []
+    where, params = ["user_id = ?", "workspace_id = ?"], [user["id"], ws_id]
     if search.strip():
         where.append("(account_handle LIKE ? OR title LIKE ? OR extracted_hook LIKE ?)")
         q = f"%{search.strip()}%"
@@ -613,7 +870,7 @@ async def list_research(
     if platform.strip():
         where.append("platform LIKE ?")
         params.append(f"%{platform.strip()}%")
-    clause = f"WHERE {' AND '.join(where)}" if where else ""
+    clause = f"WHERE {' AND '.join(where)}"
     total = conn.execute(f"SELECT COUNT(*) FROM research_outliers {clause}", params).fetchone()[0]
     p = max(1, page)
     ps = max(1, min(100, page_size))
@@ -635,17 +892,19 @@ async def list_research(
 @app.post("/api/research")
 async def add_research(
     req: ResearchOutlierCreate,
-    _: Dict[str, Any] = Depends(require_approved_user),
+    request: Request,
+    user: Dict[str, Any] = Depends(require_approved_user),
 ) -> Dict[str, Any]:
+    ws_id = _get_workspace_id(request, user)
     mult = round(req.views / max(1, req.avg_views), 1)
     conn = get_connection()
     cur = conn.execute(
         """
         INSERT INTO research_outliers
-        (account_handle, title, views, avg_views, multiplier, extracted_hook, platform, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        (user_id, workspace_id, account_handle, title, views, avg_views, multiplier, extracted_hook, platform, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
-        (req.account_handle, req.title, req.views, req.avg_views, mult, req.extracted_hook, req.platform, utc_now()),
+        (user["id"], ws_id, req.account_handle, req.title, req.views, req.avg_views, mult, req.extracted_hook, req.platform, utc_now()),
     )
     conn.commit()
     row = conn.execute("SELECT * FROM research_outliers WHERE id = ?", (cur.lastrowid,)).fetchone()
@@ -656,8 +915,10 @@ async def add_research(
 @app.post("/api/research/youtube")
 async def scan_youtube_outliers(
     req: YouTubeResearchRequest,
+    request: Request,
     user: Dict[str, Any] = Depends(require_approved_user),
 ) -> Dict[str, Any]:
+    ws_id = _get_workspace_id(request, user)
     settings = get_all_settings(raw=True, user_id=user["id"])
     res = await fetch_youtube_outliers(req.query, req.max_results, settings)
     if res.get("ok") and res.get("items"):
@@ -667,10 +928,12 @@ async def scan_youtube_outliers(
             conn.execute(
                 """
                 INSERT INTO research_outliers
-                (account_handle, title, views, avg_views, multiplier, extracted_hook, platform, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                (user_id, workspace_id, account_handle, title, views, avg_views, multiplier, extracted_hook, platform, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
+                    user["id"],
+                    ws_id,
                     item["account_handle"],
                     item["title"],
                     item["views"],
@@ -689,27 +952,29 @@ async def scan_youtube_outliers(
 @app.post("/api/research/{outlier_id}/promote")
 async def promote_outlier_to_bank(
     outlier_id: int,
-    _: Dict[str, Any] = Depends(require_approved_user),
+    request: Request,
+    user: Dict[str, Any] = Depends(require_approved_user),
 ) -> Dict[str, Any]:
+    ws_id = _get_workspace_id(request, user)
     conn = get_connection()
-    row = conn.execute("SELECT * FROM research_outliers WHERE id = ?", (outlier_id,)).fetchone()
+    row = conn.execute("SELECT * FROM research_outliers WHERE id = ? AND user_id = ?", (outlier_id, user["id"])).fetchone()
     if not row:
         conn.close()
         raise HTTPException(404, "Outlier not found")
     now = utc_now()
     conn.execute(
         """
-        INSERT INTO hook_bank (hook_text, category, language, outlier_multiplier, is_winner, created_at)
-        VALUES (?, 'Outlier Winner', 'en', ?, 1, ?)
+        INSERT INTO hook_bank (user_id, workspace_id, hook_text, category, language, outlier_multiplier, is_winner, created_at)
+        VALUES (?, ?, ?, 'Outlier Winner', 'en', ?, 1, ?)
         """,
-        (row["extracted_hook"], row["multiplier"], now),
+        (user["id"], ws_id, row["extracted_hook"], row["multiplier"], now),
     )
     conn.execute(
         """
-        INSERT INTO content_map (topic, niche, status, language, outlier_score, notes, created_at)
-        VALUES (?, 'AI Automation & Tech', 'not_yet', 'en', ?, ?, ?)
+        INSERT INTO content_map (user_id, workspace_id, topic, niche, status, language, outlier_score, notes, created_at)
+        VALUES (?, ?, ?, 'AI Automation & Tech', 'not_yet', 'en', ?, ?, ?)
         """,
-        (row["title"], row["multiplier"], f"Imported from {row['account_handle']} ({row['multiplier']}x outlier)", now),
+        (user["id"], ws_id, row["title"], row["multiplier"], f"Imported from {row['account_handle']} ({row['multiplier']}x outlier)", now),
     )
     conn.execute("UPDATE research_outliers SET imported_to_bank = 1 WHERE id = ?", (outlier_id,))
     conn.commit()
@@ -720,6 +985,7 @@ async def promote_outlier_to_bank(
 # ---------------- REELS PIPELINE ---------------- #
 @app.get("/api/reels")
 async def list_reels(
+    request: Request,
     page: int = 1,
     page_size: int = 50,
     search: str = "",
@@ -727,10 +993,11 @@ async def list_reels(
     style: str = "",
     language: str = "",
     verdict: str = "",
-    _: Dict[str, Any] = Depends(require_approved_user),
+    user: Dict[str, Any] = Depends(require_approved_user),
 ) -> Dict[str, Any]:
+    ws_id = _get_workspace_id(request, user)
     conn = get_connection()
-    where, params = [], []
+    where, params = ["user_id = ?", "workspace_id = ?"], [user["id"], ws_id]
     if search.strip():
         where.append("(title LIKE ? OR topic LIKE ? OR hook_used LIKE ?)")
         q = f"%{search.strip()}%"
@@ -747,7 +1014,7 @@ async def list_reels(
     if verdict.strip():
         where.append("verdict = ?")
         params.append(verdict.strip())
-    clause = f"WHERE {' AND '.join(where)}" if where else ""
+    clause = f"WHERE {' AND '.join(where)}"
     total = conn.execute(f"SELECT COUNT(*) FROM reels {clause}", params).fetchone()[0]
     p = max(1, page)
     ps = max(1, min(100, page_size))
@@ -767,35 +1034,110 @@ async def list_reels(
 
 
 @app.get("/api/reels/{reel_id}")
-async def get_reel(reel_id: int, _: Dict[str, Any] = Depends(require_approved_user)) -> Dict[str, Any]:
+async def get_reel(reel_id: int, user: Dict[str, Any] = Depends(require_approved_user)) -> Dict[str, Any]:
     conn = get_connection()
-    row = conn.execute("SELECT * FROM reels WHERE id = ?", (reel_id,)).fetchone()
+    row = conn.execute("SELECT * FROM reels WHERE id = ? AND user_id = ?", (reel_id, user["id"])).fetchone()
     conn.close()
     if not row:
         raise HTTPException(404, "Reel not found")
     return _serialize_reel(row, include_logs=True)
 
 
-@app.post("/api/reels/generate")
-async def generate_reel(
-    req: ReelCreateRequest,
+@app.patch("/api/reels/{reel_id}")
+async def edit_reel(
+    reel_id: int,
+    req: ReelEditRequest,
+    user: Dict[str, Any] = Depends(require_approved_user),
+) -> Dict[str, Any]:
+    """Quick Editor: update title, caption, hook, schedule date/time, channels, BGM mood, or script scenes."""
+    conn = get_connection()
+    row = conn.execute("SELECT * FROM reels WHERE id = ? AND user_id = ?", (reel_id, user["id"])).fetchone()
+    if not row:
+        conn.close()
+        raise HTTPException(404, "Reel not found")
+    reel = dict(row)
+
+    updates: Dict[str, Any] = {"updated_at": utc_now()}
+    if req.title is not None and req.title.strip():
+        updates["title"] = req.title.strip()[:80]
+    if req.caption is not None:
+        updates["caption"] = req.caption.strip()
+    if req.hook_used is not None:
+        updates["hook_used"] = req.hook_used.strip()
+    if req.cta_keyword is not None:
+        updates["cta_keyword"] = req.cta_keyword.strip()
+    if req.scheduled_date is not None:
+        updates["scheduled_date"] = req.scheduled_date.strip()
+    if req.scheduled_time is not None:
+        updates["scheduled_time"] = req.scheduled_time.strip()
+    if req.platforms is not None:
+        updates["platforms_json"] = json.dumps(req.platforms)
+    if req.bgm_mood is not None:
+        updates["bgm_mood"] = req.bgm_mood.strip()
+    if req.bgm_volume is not None:
+        updates["bgm_volume"] = max(0.04, min(0.45, float(req.bgm_volume)))
+    if req.scenes is not None:
+        try:
+            sc_obj = json.loads(reel.get("script_json") or "{}")
+        except Exception:
+            sc_obj = {}
+        sc_obj["scenes"] = req.scenes
+        if req.title:
+            sc_obj["title"] = req.title.strip()
+        if req.caption is not None:
+            sc_obj["caption"] = req.caption.strip()
+        updates["script_json"] = json.dumps(sc_obj, ensure_ascii=False)
+
+    cols = ", ".join(f"{k} = ?" for k in updates.keys())
+    conn.execute(f"UPDATE reels SET {cols} WHERE id = ? AND user_id = ?", [*updates.values(), reel_id, user["id"]])
+    conn.commit()
+    updated = conn.execute("SELECT * FROM reels WHERE id = ?", (reel_id,)).fetchone()
+    conn.close()
+    log_pipeline(reel_id, "Quick Editor", "completed", "Saved manual edits to title/caption/schedule/script ✓")
+    return _serialize_reel(updated, include_logs=True)
+
+
+@app.post("/api/reels/{reel_id}/rerender")
+async def rerender_reel(
+    reel_id: int,
     background_tasks: BackgroundTasks,
     user: Dict[str, Any] = Depends(require_approved_user),
 ) -> Dict[str, Any]:
+    conn = get_connection()
+    row = conn.execute("SELECT * FROM reels WHERE id = ? AND user_id = ?", (reel_id, user["id"])).fetchone()
+    conn.close()
+    if not row:
+        raise HTTPException(404, "Reel not found")
+    background_tasks.add_task(rerender_reel_from_saved_script, reel_id, user["id"])
+    return {"ok": True, "reel_id": reel_id, "message": "Re-rendering video with your updated script & BGM..."}
+
+
+@app.post("/api/reels/generate")
+async def generate_reel(
+    req: ReelCreateRequest,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    user: Dict[str, Any] = Depends(require_approved_user),
+) -> Dict[str, Any]:
+    ws_id = _get_workspace_id(request, user)
+    settings = get_all_settings(raw=True, user_id=user["id"])
     conn = get_connection()
     topic = (req.topic or "").strip()
     niche = req.niche
 
     if not topic:
         if req.topic_id:
-            trow = conn.execute("SELECT * FROM content_map WHERE id = ?", (req.topic_id,)).fetchone()
+            trow = conn.execute("SELECT * FROM content_map WHERE id = ? AND user_id = ?", (req.topic_id, user["id"])).fetchone()
         else:
             trow = conn.execute(
-                "SELECT * FROM content_map WHERE status = 'not_yet' AND language = ? ORDER BY outlier_score DESC LIMIT 1",
-                (req.language,),
+                "SELECT * FROM content_map WHERE user_id = ? AND workspace_id = ? AND status = 'not_yet' AND language = ? ORDER BY outlier_score DESC LIMIT 1",
+                (user["id"], ws_id, req.language),
             ).fetchone()
             if not trow:
-                trow = conn.execute("SELECT * FROM content_map WHERE status = 'not_yet' ORDER BY outlier_score DESC LIMIT 1").fetchone()
+                trow = conn.execute(
+                    "SELECT * FROM content_map WHERE user_id = ? AND workspace_id = ? AND status = 'not_yet' ORDER BY outlier_score DESC LIMIT 1",
+                    (user["id"], ws_id),
+                ).fetchone()
         if trow:
             topic = trow["topic"]
             niche = trow["niche"]
@@ -806,14 +1148,17 @@ async def generate_reel(
     hook_text = (req.custom_hook or "").strip()
     if not hook_text:
         if req.hook_id:
-            hrow = conn.execute("SELECT * FROM hook_bank WHERE id = ?", (req.hook_id,)).fetchone()
+            hrow = conn.execute("SELECT * FROM hook_bank WHERE id = ? AND user_id = ?", (req.hook_id, user["id"])).fetchone()
         else:
             hrow = conn.execute(
-                "SELECT * FROM hook_bank WHERE language = ? ORDER BY is_winner DESC, outlier_multiplier DESC LIMIT 1",
-                (req.language,),
+                "SELECT * FROM hook_bank WHERE user_id = ? AND workspace_id = ? AND language = ? ORDER BY is_winner DESC, outlier_multiplier DESC LIMIT 1",
+                (user["id"], ws_id, req.language),
             ).fetchone()
             if not hrow:
-                hrow = conn.execute("SELECT * FROM hook_bank ORDER BY outlier_multiplier DESC LIMIT 1").fetchone()
+                hrow = conn.execute(
+                    "SELECT * FROM hook_bank WHERE user_id = ? AND workspace_id = ? ORDER BY outlier_multiplier DESC LIMIT 1",
+                    (user["id"], ws_id),
+                ).fetchone()
         if hrow:
             hook_text = hrow["hook_text"]
             conn.execute("UPDATE hook_bank SET times_used = times_used + 1 WHERE id = ?", (hrow["id"],))
@@ -821,16 +1166,22 @@ async def generate_reel(
             hook_text = f"Stop doing {topic} manually."
 
     now = utc_now()
+    sched_date = (req.scheduled_date or datetime.now(timezone.utc).date().isoformat()).strip()
+    bgm_mood = (req.bgm_mood or settings.get("bgm_default_mood", "tech_pulse")).strip()
+    bgm_vol = float(settings.get("bgm_volume") or 0.14)
+
     cur = conn.execute(
         """
         INSERT INTO reels (
-            title, topic, niche, language, style, hook_used, cta_keyword,
-            status, current_step, progress, platforms_json, scheduled_time,
-            approval_status, created_at, updated_at
+            user_id, workspace_id, title, topic, niche, language, style, hook_used, cta_keyword,
+            status, current_step, progress, platforms_json, scheduled_date, scheduled_time,
+            bgm_mood, bgm_volume, approval_status, created_at, updated_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, 'queued', 'queued', 5, ?, ?, 'pending', ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', 'queued', 5, ?, ?, ?, ?, ?, 'pending', ?, ?)
         """,
         (
+            user["id"],
+            ws_id,
             topic[:55],
             topic,
             niche,
@@ -839,7 +1190,10 @@ async def generate_reel(
             hook_text,
             req.cta_keyword,
             json.dumps(req.platforms),
+            sched_date,
             req.scheduled_time,
+            bgm_mood,
+            bgm_vol,
             now,
             now,
         ),
@@ -855,35 +1209,41 @@ async def generate_reel(
 
 @app.post("/api/reels/upload")
 async def upload_direct_video(
+    request: Request,
     video: UploadFile = File(...),
     cover: UploadFile | None = File(None),
     title: str = Form("Uploaded Video"),
     caption: str = Form(""),
     platforms: str = Form("instagram,facebook_reels,tiktok,youtube_shorts"),
+    scheduled_date: str = Form(""),
     scheduled_time: str = Form("19:00"),
     publish_mode: str = Form("schedule_now"),  # schedule_now | send_approval
     auto_send_telegram: str = Form("true"),
     user: Dict[str, Any] = Depends(require_approved_user),
 ) -> Dict[str, Any]:
     """Mode 2: Direct Video Upload & Multi-Channel Schedule from Web App."""
+    ws_id = _get_workspace_id(request, user)
     settings = get_all_settings(raw=True, user_id=user["id"])
     plat_list = [p.strip() for p in platforms.split(",") if p.strip()] or ["instagram"]
     now = utc_now()
     clean_title = (title or video.filename or "Uploaded Video").strip()[:55]
     initial_status = "published" if publish_mode == "schedule_now" else "ready_for_approval"
     approval_st = "approved" if publish_mode == "schedule_now" else "pending"
+    clean_date = (scheduled_date or datetime.now(timezone.utc).date().isoformat()).strip()
 
     conn = get_connection()
     cur = conn.execute(
         """
         INSERT INTO reels (
-            title, topic, niche, language, style, hook_used, caption, cta_keyword,
-            status, current_step, progress, platforms_json, scheduled_time,
-            approval_status, created_at, updated_at
+            user_id, workspace_id, title, topic, niche, language, style, hook_used, caption, cta_keyword,
+            status, current_step, progress, platforms_json, scheduled_date, scheduled_time,
+            bgm_mood, approval_status, created_at, updated_at
         )
-        VALUES (?, 'Direct Video Upload', ?, ?, 'direct_upload', 'Direct Upload', ?, '', ?, ?, 100, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, 'Direct Video Upload', ?, ?, 'direct_upload', 'Direct Upload', ?, '', ?, ?, 100, ?, ?, ?, 'none', ?, ?, ?)
         """,
         (
+            user["id"],
+            ws_id,
             clean_title,
             settings.get("default_niche", "Creator"),
             settings.get("default_language", "en"),
@@ -891,6 +1251,7 @@ async def upload_direct_video(
             initial_status,
             "published" if publish_mode == "schedule_now" else "awaiting_approval",
             json.dumps(plat_list),
+            clean_date,
             scheduled_time,
             approval_st,
             now,
@@ -1000,6 +1361,7 @@ async def approve_reel(
     settings = get_all_settings(raw=True, user_id=user["id"])
     platforms = req.platforms or json.loads(reel["platforms_json"] or '["instagram","tiktok","youtube_shorts"]')
     sched = req.scheduled_time or reel["scheduled_time"]
+    sched_date = req.scheduled_date or reel.get("scheduled_date") or datetime.now(timezone.utc).date().isoformat()
     pub_res = await dispatch_publish(reel, platforms, sched, settings)
 
     conn.execute(
@@ -1008,13 +1370,14 @@ async def approve_reel(
         SET approval_status = 'approved',
             status = 'published',
             current_step = 'published',
+            scheduled_date = ?,
             scheduled_time = ?,
             platforms_json = ?,
             publish_result_json = ?,
             updated_at = ?
         WHERE id = ?
         """,
-        (sched, json.dumps(platforms), json.dumps(pub_res), utc_now(), reel_id),
+        (sched_date, sched, json.dumps(platforms), json.dumps(pub_res), utc_now(), reel_id),
     )
     conn.commit()
     updated = conn.execute("SELECT * FROM reels WHERE id = ?", (reel_id,)).fetchone()
@@ -1102,17 +1465,17 @@ async def update_reel_analytics(
 
     if lesson_text:
         conn.execute(
-            "INSERT INTO lessons (lesson_text, category, impact, source_reel_id, created_at) VALUES (?, ?, 'high', ?, ?)",
-            (lesson_text, lesson_cat, reel_id, now),
+            "INSERT INTO lessons (user_id, workspace_id, lesson_text, category, impact, source_reel_id, created_at) VALUES (?, ?, ?, ?, 'high', ?, ?)",
+            (user["id"], row["workspace_id"] or 1, lesson_text, lesson_cat, reel_id, now),
         )
     if verdict == "hit" and ab_hooks:
         for h in ab_hooks[:ab_limit]:
             conn.execute(
                 """
-                INSERT INTO hook_bank (hook_text, category, language, outlier_multiplier, is_winner, created_at)
-                VALUES (?, 'A/B Hit Variant', ?, 12.0, 1, ?)
+                INSERT INTO hook_bank (user_id, workspace_id, hook_text, category, language, outlier_multiplier, is_winner, created_at)
+                VALUES (?, ?, ?, 'A/B Hit Variant', ?, 12.0, 1, ?)
                 """,
-                (h, row["language"], now),
+                (user["id"], row["workspace_id"] or 1, h, row["language"], now),
             )
     conn.commit()
     updated = conn.execute("SELECT * FROM reels WHERE id = ?", (reel_id,)).fetchone()

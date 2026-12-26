@@ -4,6 +4,8 @@ import subprocess
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from app.services.bgm_service import mix_voice_with_bgm
+
 
 def _ass_time(seconds: float) -> str:
     s = max(0.0, seconds)
@@ -137,6 +139,7 @@ def compose_vertical_reel(
             p = str(Path(item["audio_path"]).resolve()).replace("\\", "/")
             af.write(f"file '{p}'\n")
 
+    raw_voice_path = work_dir / "voice_only.m4a"
     subprocess.run(
         [
             "ffmpeg",
@@ -151,11 +154,30 @@ def compose_vertical_reel(
             "aac",
             "-b:a",
             "192k",
-            str(final_audio_path),
+            str(raw_voice_path),
         ],
         capture_output=True,
         check=True,
     )
+
+    est_duration = sum(max(1.2, float(it["duration"])) for it in scene_items)
+    bgm_mood = cfg.get("bgm_mood_override") or cfg.get("bgm_default_mood", "tech_pulse")
+    bgm_volume = float(cfg.get("bgm_volume_override") or cfg.get("bgm_volume") or 0.14)
+    bgm_auto_duck = cfg.get("bgm_auto_duck", "true").lower() == "true"
+
+    if bgm_mood and bgm_mood != "none":
+        mixed = mix_voice_with_bgm(
+            voice_path=raw_voice_path,
+            out_audio_path=final_audio_path,
+            duration_sec=est_duration,
+            mood=bgm_mood,
+            bgm_volume=bgm_volume,
+            auto_duck=bgm_auto_duck,
+        )
+        if mixed != final_audio_path:
+            final_audio_path.write_bytes(raw_voice_path.read_bytes())
+    else:
+        final_audio_path.write_bytes(raw_voice_path.read_bytes())
 
     # 2. Render each scene image with optional Ken Burns zoom motion
     total_duration = 0.0

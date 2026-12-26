@@ -3,9 +3,11 @@ import {
   CheckCircle2,
   Clapperboard,
   Download,
+  Edit3,
   FileText,
   Image as ImageIcon,
   Loader2,
+  Music,
   Play,
   RefreshCw,
   Send,
@@ -18,6 +20,7 @@ import {
 import { api } from '../api';
 import type { HookItem, ReelItem, TopicItem } from '../types';
 import { StatusPill } from './DashboardView';
+import { BGM_OPTIONS, QuickEditReelModal } from './ui/QuickEditReelModal';
 import { Select2 } from './ui/Select2';
 import { PLATFORM_META, SocialBadgeIcon } from './ui/SocialIcons';
 import { useSwal } from './ui/SweetAlert';
@@ -143,7 +146,10 @@ export const ReelStudioView: React.FC<Props> = ({
   const [language, setLanguage] = useState<'en' | 'bn'>(settingsMap.default_language === 'bn' ? 'bn' : 'en');
   const [style, setStyle] = useState(settingsMap.default_visual_style || 'motion_cards');
   const [ctaKeyword, setCtaKeyword] = useState(settingsMap.default_cta_keyword || 'AGENT');
+  const [scheduledDate, setScheduledDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [scheduledTime, setScheduledTime] = useState(settingsMap.daily_publish_time || '19:00');
+  const [bgmMood, setBgmMood] = useState(settingsMap.bgm_default_mood || 'tech_pulse');
+  const [quickEditOpen, setQuickEditOpen] = useState(false);
   const [platforms, setPlatforms] = useState<string[]>(
     (settingsMap.default_platforms || 'instagram,tiktok,youtube_shorts')
       .split(',')
@@ -236,7 +242,9 @@ export const ReelStudioView: React.FC<Props> = ({
         style,
         cta_keyword: ctaKeyword.trim() || 'AGENT',
         platforms: platforms.length ? platforms : ['instagram'],
+        scheduled_date: scheduledDate,
         scheduled_time: scheduledTime,
+        bgm_mood: bgmMood,
         auto_send_telegram: autoTelegram,
       });
       setActiveReel(created);
@@ -305,6 +313,7 @@ export const ReelStudioView: React.FC<Props> = ({
       fd.append('title', uploadTitle.trim() || uploadFile.name.replace(/\.[^.]+$/, ''));
       fd.append('caption', uploadCaption.trim());
       fd.append('platforms', (platforms.length ? platforms : ['instagram']).join(','));
+      fd.append('scheduled_date', scheduledDate);
       fd.append('scheduled_time', scheduledTime);
       fd.append('publish_mode', uploadMode);
       fd.append('auto_send_telegram', autoTelegram ? 'true' : 'false');
@@ -549,18 +558,50 @@ export const ReelStudioView: React.FC<Props> = ({
                 );
               })}
             </div>
-            <div className="flex items-center justify-between gap-2">
+            {/* Background Music (Auto-Ducked BGM) Picker */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-[10px]">
+                <span className="inline-flex items-center gap-1 font-bold text-slate-400">
+                  <Music className="h-3 w-3 text-[#C8FF00]" />
+                  {langUI === 'bn' ? 'ব্যাকগ্রাউন্ড মিউজিক (অটো-ডাকিং)' : 'Background Music (Auto-Duck)'}
+                </span>
+                <span className="font-semibold text-emerald-400">Royalty-Free ✓</span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {BGM_OPTIONS.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setBgmMood(m.id)}
+                    className={`rounded-lg border px-2.5 py-1 text-[10px] font-bold transition cursor-pointer ${
+                      bgmMood === m.id
+                        ? 'border-[#C8FF00] bg-[#C8FF00] text-slate-950'
+                        : 'border-slate-800 bg-[#0A0D14] text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {langUI === 'bn' ? m.bn : m.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
                 <span className="text-[10px] font-bold text-slate-400">CTA:</span>
                 <input
                   value={ctaKeyword}
                   onChange={(e) => setCtaKeyword(e.target.value)}
-                  className="w-24 rounded-lg border border-slate-800 bg-[#0A0D14] px-2 py-1 font-mono text-[11px] text-[#C8FF00]"
+                  className="w-20 rounded-lg border border-slate-800 bg-[#0A0D14] px-2 py-1 font-mono text-[11px] text-[#C8FF00]"
                   title="Comment Keyword"
                 />
               </div>
               <div className="flex items-center gap-1.5">
-                <span className="text-[10px] font-bold text-slate-400">Post:</span>
+                <input
+                  type="date"
+                  value={scheduledDate}
+                  onChange={(e) => setScheduledDate(e.target.value)}
+                  className="rounded-lg border border-slate-800 bg-[#0A0D14] px-2 py-1 text-[11px] text-white"
+                />
                 <input
                   type="time"
                   value={scheduledTime}
@@ -757,24 +798,34 @@ export const ReelStudioView: React.FC<Props> = ({
                   </div>
                   <h2 className="mt-1 truncate text-base font-bold text-white">{activeReel.title}</h2>
                 </div>
-                {activeReel.status === 'ready_for_approval' && (
-                  <div className="flex gap-2">
-                    <button
-                      onClick={handleSendTelegram}
-                      className="rounded-xl border border-sky-500/40 bg-sky-500/10 p-2 text-sky-300 hover:bg-sky-500/20 cursor-pointer"
-                      title="Send to Telegram"
-                    >
-                      <Send className="h-4 w-4" />
-                    </button>
-                    <button
-                      onClick={handleApprove}
-                      className="glow-lime inline-flex items-center gap-1.5 rounded-xl bg-[#C8FF00] px-4 py-2 text-xs font-bold text-slate-950 hover:bg-[#d8ff40] cursor-pointer"
-                    >
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                      Approve · {activeReel.scheduled_time}
-                    </button>
-                  </div>
-                )}
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setQuickEditOpen(true)}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-bold text-[#C8FF00] hover:border-[#C8FF00]/60 cursor-pointer"
+                  >
+                    <Edit3 className="h-3.5 w-3.5" />
+                    {langUI === 'bn' ? 'এডিট করুন' : 'Quick Edit'}
+                  </button>
+                  {activeReel.status === 'ready_for_approval' && (
+                    <>
+                      <button
+                        onClick={handleSendTelegram}
+                        className="rounded-xl border border-sky-500/40 bg-sky-500/10 p-2 text-sky-300 hover:bg-sky-500/20 cursor-pointer"
+                        title="Send to Telegram"
+                      >
+                        <Send className="h-4 w-4" />
+                      </button>
+                      <button
+                        onClick={handleApprove}
+                        className="glow-lime inline-flex items-center gap-1.5 rounded-xl bg-[#C8FF00] px-4 py-2 text-xs font-bold text-slate-950 hover:bg-[#d8ff40] cursor-pointer"
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        Approve · {activeReel.scheduled_time}
+                      </button>
+                    </>
+                  )}
+                </div>
               </div>
 
               <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-8">
@@ -979,6 +1030,17 @@ export const ReelStudioView: React.FC<Props> = ({
           )}
         </div>
       </div>
+
+      {/* Quick Video, Caption, Schedule & Script Editor */}
+      <QuickEditReelModal
+        reel={quickEditOpen ? activeReel : null}
+        langUI={langUI}
+        onClose={() => setQuickEditOpen(false)}
+        onSaved={(updated) => {
+          setActiveReel(updated);
+          onRefreshAll();
+        }}
+      />
     </div>
   );
 };

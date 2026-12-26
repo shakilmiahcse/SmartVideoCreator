@@ -1,0 +1,23 @@
+# Automatic Free Let's Encrypt HTTPS Reverse Proxy for ReelForge Studio
+# Set DOMAIN=studio.yourdomain.com in .env before running `docker compose up -d`
+
+{$DOMAIN:localhost} {
+    encode gzip zstd
+
+    # Allow large direct video uploads (up to 500MB)
+    request_body {
+        max_size 500MB
+    }
+
+    reverse_proxy reelforge:8000 {
+        header_up X-Real-IP {remote_host}
+        header_up X-Forwarded-For {remote_host}
+        header_up X-Forwarded-Proto {scheme}
+    }
+
+    header {
+        X-Content-Type-Options nosniff
+        X-Frame-Options SAMEORIGIN
+        Referrer-Policy strict-origin-when-cross-origin
+    }
+}

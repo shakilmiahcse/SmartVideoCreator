@@ -10,10 +10,38 @@ from typing import Any, Dict, Optional
 
 from fastapi import Depends, HTTPException, Request, status
 
-from app.database import DATA_DIR, get_connection, provision_user_default_settings, utc_now
+from app.database import DATA_DIR, ensure_user_default_workspace, get_connection, provision_user_default_settings, utc_now
 
 SECRET_FILE = DATA_DIR / ".jwt_secret"
 TOKEN_TTL_SECONDS = 60 * 60 * 24 * 7  # 7 days
+
+# Production VPS Login Rate-Limiter (max 8 failed attempts per key per 5 minutes)
+_LOGIN_FAILURES: Dict[str, list[float]] = {}
+RATE_LIMIT_MAX_ATTEMPTS = 8
+RATE_LIMIT_WINDOW_SEC = 300
+
+
+def check_login_rate_limit(identifier: str) -> None:
+    now = time.time()
+    recent = [ts for ts in _LOGIN_FAILURES.get(identifier, []) if now - ts < RATE_LIMIT_WINDOW_SEC]
+    _LOGIN_FAILURES[identifier] = recent
+    if len(recent) >= RATE_LIMIT_MAX_ATTEMPTS:
+        wait_min = max(1, int((RATE_LIMIT_WINDOW_SEC - (now - recent[0])) / 60) + 1)
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Too many failed login attempts. Please wait ~{wait_min} minute(s) and try again.",
+        )
+
+
+def record_login_failure(identifier: str) -> None:
+    now = time.time()
+    recent = [ts for ts in _LOGIN_FAILURES.get(identifier, []) if now - ts < RATE_LIMIT_WINDOW_SEC]
+    recent.append(now)
+    _LOGIN_FAILURES[identifier] = recent
+
+
+def clear_login_failures(identifier: str) -> None:
+    _LOGIN_FAILURES.pop(identifier, None)
 
 
 def _get_secret() -> bytes:
@@ -151,3 +179,4 @@ def ensure_default_admin() -> None:
     conn.close()
     if admin_id is not None:
         provision_user_default_settings(admin_id)
+        ensure_user_default_workspace(admin_id)

@@ -9,10 +9,12 @@ from typing import Any, Dict, List, Optional
 BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = BASE_DIR / "data"
 MEDIA_DIR = DATA_DIR / "media"
+BACKUP_DIR = DATA_DIR / "backups"
 DB_PATH = DATA_DIR / "reelforge.db"
 
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 MEDIA_DIR.mkdir(parents=True, exist_ok=True)
+BACKUP_DIR.mkdir(parents=True, exist_ok=True)
 
 
 def utc_now() -> str:
@@ -60,6 +62,9 @@ DEFAULT_SETTINGS: Dict[str, Dict[str, Any]] = {
     "caption_position": {"value": "bottom", "category": "video", "secret": False, "label": "Caption Screen Position", "recommended": "bottom (Safe zone)"},
     "brand_handle": {"value": "@REELFORGE.AI", "category": "video", "secret": False, "label": "Brand Watermark Handle", "recommended": "@YOURBRAND"},
     "accent_color": {"value": "#C8FF00", "category": "video", "secret": False, "label": "Brand Accent Color", "recommended": "#C8FF00"},
+    "bgm_default_mood": {"value": "tech_pulse", "category": "video", "secret": False, "label": "Background Music Mood", "recommended": "tech_pulse (Auto-Ducked)"},
+    "bgm_volume": {"value": "0.14", "category": "video", "secret": False, "label": "Background Music Level", "recommended": "0.14 (Balanced)"},
+    "bgm_auto_duck": {"value": "true", "category": "video", "secret": False, "label": "Auto-Lower Music During Voice", "recommended": "Enabled"},
 
     # 4. Content Strategy, Brand Voice & AI Guardrails
     "default_niche": {"value": "AI Automation & Tech", "category": "strategy", "secret": False, "label": "Default Content Niche", "recommended": "AI Automation & Tech"},
@@ -98,6 +103,8 @@ DEFAULT_SETTINGS: Dict[str, Dict[str, Any]] = {
     "hit_threshold_views": {"value": "50000", "category": "automation", "secret": False, "label": "HIT Verdict Views Threshold (+3d)", "recommended": "50,000 views"},
     "hit_ab_hooks_count": {"value": "3", "category": "automation", "secret": False, "label": "A/B Hooks Generated on HIT", "recommended": "3 hooks"},
     "auto_inject_lessons_limit": {"value": "6", "category": "automation", "secret": False, "label": "Past Lessons Injected Into Prompt", "recommended": "6 latest lessons"},
+    "live_metrics_auto_sync": {"value": "true", "category": "automation", "secret": False, "label": "Auto-Sync Live Views & Shares", "recommended": "Enabled"},
+    "auto_backup_enabled": {"value": "true", "category": "automation", "secret": False, "label": "Daily Automatic Database Backup", "recommended": "Enabled"},
 
     # 7. Workspace UI Preferences
     "ui_language": {"value": "en", "category": "workspace", "secret": False, "label": "Default Interface Language", "recommended": "en / bn"},
@@ -267,8 +274,70 @@ def init_db() -> None:
             created_at TEXT NOT NULL,
             FOREIGN KEY (reel_id) REFERENCES reels(id) ON DELETE CASCADE
         );
+
+        CREATE TABLE IF NOT EXISTS workspaces (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            name TEXT NOT NULL,
+            niche TEXT NOT NULL DEFAULT 'AI Automation & Tech',
+            brand_handle TEXT NOT NULL DEFAULT '@REELFORGE.AI',
+            accent_color TEXT NOT NULL DEFAULT '#C8FF00',
+            is_default INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL,
+            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+        );
+
+        CREATE TABLE IF NOT EXISTS password_reset_codes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            email TEXT NOT NULL,
+            code TEXT NOT NULL,
+            expires_at TEXT NOT NULL,
+            used INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL,
+            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+        );
+
+        CREATE TABLE IF NOT EXISTS scheduler_runs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL DEFAULT 0,
+            job_name TEXT NOT NULL,
+            run_date TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'completed',
+            summary TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL
+        );
         """
     )
+
+    # Safe idempotent column migrations for existing databases
+    def _ensure_col(table: str, col: str, ddl: str) -> None:
+        existing_cols = {r[1] for r in cur.execute(f"PRAGMA table_info({table})").fetchall()}
+        if col not in existing_cols:
+            cur.execute(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}")
+
+    for tbl in ("reels", "hook_bank", "content_map", "lessons", "research_outliers"):
+        _ensure_col(tbl, "user_id", "INTEGER NOT NULL DEFAULT 1")
+        _ensure_col(tbl, "workspace_id", "INTEGER NOT NULL DEFAULT 1")
+
+    _ensure_col("reels", "scheduled_date", "TEXT NOT NULL DEFAULT ''")
+    _ensure_col("reels", "bgm_mood", "TEXT NOT NULL DEFAULT 'tech_pulse'")
+    _ensure_col("reels", "bgm_volume", "REAL NOT NULL DEFAULT 0.14")
+    _ensure_col("reels", "metrics_synced_at", "TEXT NOT NULL DEFAULT ''")
+
+    # Backfill empty scheduled_date values across upcoming/recent days so Content Calendar is populated cleanly
+    missing_dates = cur.execute("SELECT id, status, created_at FROM reels WHERE scheduled_date = '' ORDER BY id ASC").fetchall()
+    if missing_dates:
+        from datetime import timedelta
+        today = datetime.now(timezone.utc).date()
+        for idx, r in enumerate(missing_dates):
+            if r["status"] == "published":
+                dt = today - timedelta(days=max(0, 5 - (idx % 6)))
+            elif r["status"] == "ready_for_approval":
+                dt = today + timedelta(days=(idx % 4) + 1)
+            else:
+                dt = today + timedelta(days=(idx % 5))
+            cur.execute("UPDATE reels SET scheduled_date = ? WHERE id = ?", (dt.isoformat(), r["id"]))
 
     now = utc_now()
     # Keep legacy global defaults synced
@@ -462,3 +531,99 @@ def log_pipeline(reel_id: int, agent_name: str, status: str, message: str, meta:
     )
     conn.commit()
     conn.close()
+
+
+def ensure_user_default_workspace(user_id: int) -> Dict[str, Any]:
+    """Ensures every user has at least one default Brand Workspace."""
+    conn = get_connection()
+    row = conn.execute(
+        "SELECT * FROM workspaces WHERE user_id = ? ORDER BY is_default DESC, id ASC LIMIT 1",
+        (user_id,),
+    ).fetchone()
+    if row:
+        conn.close()
+        return dict(row)
+
+    now = utc_now()
+    cur = conn.execute(
+        """
+        INSERT INTO workspaces (user_id, name, niche, brand_handle, accent_color, is_default, created_at)
+        VALUES (?, ?, ?, ?, ?, 1, ?)
+        """,
+        (user_id, "Main Brand Studio", "AI Automation & Tech", "@REELFORGE.AI", "#C8FF00", now),
+    )
+    ws_id = cur.lastrowid
+    conn.commit()
+    row = conn.execute("SELECT * FROM workspaces WHERE id = ?", (ws_id,)).fetchone()
+    conn.close()
+    return dict(row)
+
+
+def list_user_workspaces(user_id: int) -> List[Dict[str, Any]]:
+    ensure_user_default_workspace(user_id)
+    conn = get_connection()
+    rows = conn.execute(
+        "SELECT * FROM workspaces WHERE user_id = ? ORDER BY is_default DESC, id ASC",
+        (user_id,),
+    ).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+def resolve_user_workspace_id(user_id: int, requested_ws_id: Optional[int]) -> int:
+    """Validates requested workspace belongs to user; falls back to user's default workspace."""
+    default_ws = ensure_user_default_workspace(user_id)
+    if not requested_ws_id:
+        return int(default_ws["id"])
+    conn = get_connection()
+    row = conn.execute(
+        "SELECT id FROM workspaces WHERE id = ? AND user_id = ?",
+        (requested_ws_id, user_id),
+    ).fetchone()
+    conn.close()
+    return int(row["id"]) if row else int(default_ws["id"])
+
+
+def create_db_backup(keep_last: int = 10) -> Dict[str, Any]:
+    """Creates a safe online SQLite backup snapshot and prunes older backups."""
+    BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+    dest = BACKUP_DIR / f"reelforge_backup_{stamp}.db"
+    src_conn = sqlite3.connect(str(DB_PATH))
+    dst_conn = sqlite3.connect(str(dest))
+    try:
+        src_conn.backup(dst_conn)
+    finally:
+        dst_conn.close()
+        src_conn.close()
+
+    backups = sorted(BACKUP_DIR.glob("reelforge_backup_*.db"), key=lambda p: p.stat().st_mtime, reverse=True)
+    for old in backups[keep_last:]:
+        try:
+            old.unlink()
+        except Exception:
+            pass
+
+    size_kb = round(dest.stat().st_size / 1024.0, 1)
+    return {
+        "filename": dest.name,
+        "size_kb": size_kb,
+        "created_at": utc_now(),
+        "total_backups": min(len(backups), keep_last),
+    }
+
+
+def list_db_backups() -> List[Dict[str, Any]]:
+    BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+    backups = sorted(BACKUP_DIR.glob("reelforge_backup_*.db"), key=lambda p: p.stat().st_mtime, reverse=True)
+    items: List[Dict[str, Any]] = []
+    for p in backups[:15]:
+        st = p.stat()
+        items.append(
+            {
+                "filename": p.name,
+                "size_kb": round(st.st_size / 1024.0, 1),
+                "created_at": datetime.fromtimestamp(st.st_mtime, tz=timezone.utc).isoformat(),
+            }
+        )
+    return items

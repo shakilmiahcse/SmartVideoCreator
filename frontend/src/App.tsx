@@ -1,5 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  Activity,
+  Briefcase,
+  CalendarDays,
   CheckCircle2,
   Clapperboard,
   Compass,
@@ -9,6 +12,7 @@ import {
   LogOut,
   Menu,
   Moon,
+  Plus,
   RefreshCw,
   ShieldCheck,
   Sliders,
@@ -16,17 +20,19 @@ import {
   TrendingUp,
   X,
 } from 'lucide-react';
-import { api, getStoredToken, setStoredToken } from './api';
+import { api, getStoredToken, getStoredWorkspaceId, setStoredToken, setStoredWorkspaceId } from './api';
 import { AdminUsersView } from './components/AdminUsersView';
 import { AnalyticsView } from './components/AnalyticsView';
 import { ApiVaultView } from './components/ApiVaultView';
 import { ApprovalsView } from './components/ApprovalsView';
 import { AuthGate } from './components/AuthGate';
+import { CalendarView } from './components/CalendarView';
 import { DashboardView } from './components/DashboardView';
 import { ReelStudioView } from './components/ReelStudioView';
 import { StrategyView } from './components/StrategyView';
 import { TechTourModal } from './components/TechTourModal';
 import { BrandLogo } from './components/ui/BrandLogo';
+import { DetailModal } from './components/ui/DetailModal';
 import { useSwal } from './components/ui/SweetAlert';
 import type {
   HealthData,
@@ -34,10 +40,12 @@ import type {
   LessonItem,
   ReelItem,
   ResearchOutlier,
+  SchedulerStatus,
   SettingItem,
   TabKey,
   TopicItem,
   UserProfile,
+  WorkspaceItem,
 } from './types';
 
 export default function App() {
@@ -66,6 +74,14 @@ export default function App() {
   const [topics, setTopics] = useState<TopicItem[]>([]);
   const [lessons, setLessons] = useState<LessonItem[]>([]);
   const [research, setResearch] = useState<ResearchOutlier[]>([]);
+  const [workspaces, setWorkspaces] = useState<WorkspaceItem[]>([]);
+  const [activeWorkspaceId, setActiveWorkspaceId] = useState<number | null>(() => getStoredWorkspaceId());
+  const [wsModalOpen, setWsModalOpen] = useState(false);
+  const [newWsName, setNewWsName] = useState('');
+  const [newWsNiche, setNewWsNiche] = useState('AI Automation & Tech');
+  const [newWsHandle, setNewWsHandle] = useState('@MYBRAND');
+  const [creatingWs, setCreatingWs] = useState(false);
+  const [schedulerStatus, setSchedulerStatus] = useState<SchedulerStatus | null>(null);
   const [selectedReelId, setSelectedReelId] = useState<number | null>(null);
   const [prefillTopic, setPrefillTopic] = useState<string | undefined>(undefined);
   const [loading, setLoading] = useState(false);
@@ -120,7 +136,8 @@ export default function App() {
     if (!user || user.status !== 'approved') return;
     setLoading(true);
     try {
-      const [h, s, r, hk, tp, ls, rs] = await Promise.all([
+      const [wsRes, h, s, r, hk, tp, ls, rs, sched] = await Promise.all([
+        api.getWorkspaces(),
         api.getHealth(),
         api.getSettings(),
         api.getReels(),
@@ -128,7 +145,13 @@ export default function App() {
         api.getTopics(),
         api.getLessons(),
         api.getResearch(),
+        api.getSchedulerStatus().catch(() => null),
       ]);
+      setWorkspaces(wsRes.items);
+      if (!getStoredWorkspaceId() && wsRes.items[0]) {
+        setStoredWorkspaceId(wsRes.items[0].id);
+        setActiveWorkspaceId(wsRes.items[0].id);
+      }
       setHealth(h);
       setPendingUsersCount(h.stats.pending_users || 0);
       setSettings(s.items);
@@ -137,6 +160,7 @@ export default function App() {
       setTopics(tp.items);
       setLessons(ls.items);
       setResearch(rs.items);
+      setSchedulerStatus(sched);
       setBackendError(null);
     } catch (err) {
       setBackendError(err instanceof Error ? err.message : 'Backend connection failed');
@@ -213,6 +237,7 @@ export default function App() {
   }> = [
     { key: 'dashboard', label: 'Home', bnLabel: 'হোম', icon: LayoutDashboard },
     { key: 'studio', label: 'Create Video', bnLabel: 'ভিডিও বানান', icon: Clapperboard, badge: reels.length || undefined },
+    { key: 'calendar', label: 'Calendar', bnLabel: 'কনটেন্ট ক্যালেন্ডার', icon: CalendarDays },
     { key: 'strategy', label: 'Trending Ideas', bnLabel: 'ট্রেন্ডিং আইডিয়া', icon: Flame },
     {
       key: 'approvals',
@@ -282,6 +307,50 @@ export default function App() {
           <button onClick={() => setMobileMenu(false)} className="lg:hidden text-slate-400">
             <X className="h-5 w-5" />
           </button>
+        </div>
+
+        {/* Brand Workspace Switcher */}
+        <div className="border-b border-slate-800/70 px-3 py-2.5">
+          <div className="flex items-center gap-1.5">
+            <div className="relative flex-1 min-w-0">
+              <Briefcase className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#C8FF00]" />
+              <select
+                value={activeWorkspaceId || workspaces[0]?.id || ''}
+                onChange={(e) => {
+                  const id = Number(e.target.value);
+                  setStoredWorkspaceId(id);
+                  setActiveWorkspaceId(id);
+                  setSelectedReelId(null);
+                  setTimeout(() => refreshAll(), 30);
+                }}
+                className="w-full truncate rounded-xl border border-slate-800 bg-[#0A0D14] py-1.5 pl-8 pr-2 text-xs font-bold text-white focus:border-[#C8FF00] focus:outline-none cursor-pointer"
+                title={langUI === 'bn' ? 'ব্র্যান্ড ওয়ার্কস্পেস পরিবর্তন করুন' : 'Switch Brand Workspace'}
+              >
+                {workspaces.map((ws) => (
+                  <option key={ws.id} value={ws.id}>
+                    {ws.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <button
+              type="button"
+              onClick={() => setWsModalOpen(true)}
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-slate-800 bg-[#0A0D14] text-[#C8FF00] hover:border-[#C8FF00]/60 cursor-pointer"
+              title={langUI === 'bn' ? 'নতুন ব্র্যান্ড ওয়ার্কস্পেস তৈরি করুন' : 'Create Brand Workspace'}
+            >
+              <Plus className="h-3.5 w-3.5" />
+            </button>
+          </div>
+          {schedulerStatus?.running && (
+            <div className="mt-2 flex items-center justify-between px-1 text-[10px] font-semibold text-emerald-400">
+              <span className="inline-flex items-center gap-1">
+                <Activity className="h-3 w-3 animate-pulse" />
+                {langUI === 'bn' ? '২৪/৭ অটো-ইঞ্জিন চালু' : '24/7 Engine Active'}
+              </span>
+              <span className="font-mono text-slate-500">TG: {schedulerStatus.telegram_polls}</span>
+            </div>
+          )}
         </div>
 
         <nav className="flex-1 space-y-1 overflow-y-auto p-3">
@@ -468,11 +537,21 @@ export default function App() {
               health={health}
               reels={reels}
               lessons={lessons}
+              schedulerStatus={schedulerStatus}
               settingsMap={settingsMap}
               theme={theme}
               langUI={langUI}
               onNavigate={setActiveTab}
               onOpenReel={openReelInStudio}
+              onRefreshAll={refreshAll}
+            />
+          )}
+
+          {activeTab === 'calendar' && (
+            <CalendarView
+              reels={reels}
+              langUI={langUI}
+              onNavigate={setActiveTab}
               onRefreshAll={refreshAll}
             />
           )}
@@ -533,6 +612,93 @@ export default function App() {
         onSwitchTab={setActiveTab}
         onOpenMobileMenu={setMobileMenu}
       />
+
+      {/* Create Brand Workspace Modal */}
+      <DetailModal
+        open={wsModalOpen}
+        onClose={() => setWsModalOpen(false)}
+        maxWidthClass="max-w-md"
+        badge="MULTI-BRAND WORKSPACE"
+        title={langUI === 'bn' ? 'নতুন ব্র্যান্ড ওয়ার্কস্পেস তৈরি করুন' : 'Create Brand Workspace'}
+        subtitle={
+          langUI === 'bn'
+            ? 'প্রতিটি ব্র্যান্ড বা ক্লায়েন্ট পেজের ভিডিও, হুক ও অ্যানালিটিক্স সম্পূর্ণ আলাদা থাকবে।'
+            : 'Keep videos, hooks, topics & lessons cleanly isolated per brand or client.'
+        }
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setWsModalOpen(false)}
+              className="rounded-xl border border-slate-700 bg-slate-900 px-4 py-2 text-xs font-bold text-slate-300 cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={creatingWs || !newWsName.trim()}
+              onClick={async () => {
+                setCreatingWs(true);
+                try {
+                  const created = await api.createWorkspace({
+                    name: newWsName.trim(),
+                    niche: newWsNiche.trim() || 'Creator Brand',
+                    brand_handle: newWsHandle.trim() || '@BRAND',
+                    accent_color: '#C8FF00',
+                  });
+                  setStoredWorkspaceId(created.id);
+                  setActiveWorkspaceId(created.id);
+                  setNewWsName('');
+                  setWsModalOpen(false);
+                  swal.toast(`Workspace "${created.name}" created ✓`, 'success');
+                  setTimeout(() => refreshAll(), 40);
+                } catch (err) {
+                  swal.toast(err instanceof Error ? err.message : 'Failed to create workspace', 'danger');
+                } finally {
+                  setCreatingWs(false);
+                }
+              }}
+              className="glow-lime rounded-xl bg-[#C8FF00] px-5 py-2 text-xs font-extrabold text-slate-950 disabled:opacity-50 cursor-pointer"
+            >
+              {creatingWs ? 'Creating...' : langUI === 'bn' ? 'তৈরি করুন' : 'Create Workspace'}
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-300">
+              {langUI === 'bn' ? 'ব্র্যান্ডের নাম' : 'Brand / Workspace Name'}
+            </label>
+            <input
+              value={newWsName}
+              onChange={(e) => setNewWsName(e.target.value)}
+              placeholder="e.g. Bangla Tech Page / Client Fitness"
+              className="w-full rounded-xl border border-slate-800 bg-[#0A0D14] px-3.5 py-2 text-xs text-white focus:border-[#C8FF00] focus:outline-none"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-300">
+              {langUI === 'bn' ? 'মূল বিষয় (Niche)' : 'Main Niche'}
+            </label>
+            <input
+              value={newWsNiche}
+              onChange={(e) => setNewWsNiche(e.target.value)}
+              className="w-full rounded-xl border border-slate-800 bg-[#0A0D14] px-3.5 py-2 text-xs text-white focus:border-[#C8FF00] focus:outline-none"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-300">
+              {langUI === 'bn' ? 'ব্র্যান্ড হ্যান্ডেল' : 'Brand Handle'}
+            </label>
+            <input
+              value={newWsHandle}
+              onChange={(e) => setNewWsHandle(e.target.value)}
+              className="w-full rounded-xl border border-slate-800 bg-[#0A0D14] px-3.5 py-2 font-mono text-xs text-[#C8FF00] focus:border-[#C8FF00] focus:outline-none"
+            />
+          </div>
+        </div>
+      </DetailModal>
     </div>
   );
 }

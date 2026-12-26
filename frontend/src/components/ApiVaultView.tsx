@@ -1125,6 +1125,45 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
                 </select>
               </div>
             </div>
+
+            {/* Background Music (BGM + Auto-Ducking) Defaults */}
+            <div className="grid grid-cols-1 gap-4 border-t border-slate-800 pt-4 sm:grid-cols-3">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-300">Default Background Music</label>
+                <select
+                  value={form.bgm_default_mood || 'tech_pulse'}
+                  onChange={(e) => setVal('bgm_default_mood', e.target.value)}
+                  className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3 py-2.5 text-xs text-white"
+                >
+                  <option value="none">No Music (Voice Only)</option>
+                  <option value="tech_pulse">Tech Pulse (Recommended)</option>
+                  <option value="lo_fi">Chill Lo-Fi</option>
+                  <option value="cinematic">Cinematic Story</option>
+                  <option value="upbeat">Upbeat Creator</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-300">Music Volume Level</label>
+                <select
+                  value={form.bgm_volume || '0.14'}
+                  onChange={(e) => setVal('bgm_volume', e.target.value)}
+                  className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3 py-2.5 text-xs text-white"
+                >
+                  <option value="0.08">Subtle (8%)</option>
+                  <option value="0.14">Balanced (14% · Rec)</option>
+                  <option value="0.22">Present (22%)</option>
+                </select>
+              </div>
+              <label className="flex items-center justify-between self-end rounded-xl border border-slate-800 bg-[#0A0D14] px-3.5 py-2.5 text-xs font-semibold text-slate-200 cursor-pointer">
+                <span>Auto-Lower Music Under Voice</span>
+                <input
+                  type="checkbox"
+                  checked={(form.bgm_auto_duck || 'true') === 'true'}
+                  onChange={(e) => setVal('bgm_auto_duck', e.target.checked ? 'true' : 'false')}
+                  className="accent-[#C8FF00]"
+                />
+              </label>
+            </div>
           </div>
         </div>
       )}

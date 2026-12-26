@@ -41,9 +41,14 @@ async def execute_reel_pipeline(
         return
     reel_dict = dict(reel)
     lessons_rows = conn.execute(
-        "SELECT lesson_text FROM lessons ORDER BY id DESC LIMIT ?",
-        (lessons_limit,),
+        "SELECT lesson_text FROM lessons WHERE user_id = ? AND workspace_id = ? ORDER BY id DESC LIMIT ?",
+        (reel_dict.get("user_id") or 1, reel_dict.get("workspace_id") or 1, lessons_limit),
     ).fetchall()
+    if not lessons_rows:
+        lessons_rows = conn.execute(
+            "SELECT lesson_text FROM lessons ORDER BY id DESC LIMIT ?",
+            (lessons_limit,),
+        ).fetchall()
     lessons = [r["lesson_text"] for r in lessons_rows]
     conn.close()
 
@@ -200,6 +205,11 @@ async def execute_reel_pipeline(
         final_video = work_dir / "final_reel.mp4"
         final_audio = work_dir / "full_voiceover.m4a"
         accent_hex = settings.get("accent_color", "#C8FF00")
+        render_settings = dict(settings)
+        if reel_dict.get("bgm_mood"):
+            render_settings["bgm_mood_override"] = str(reel_dict["bgm_mood"])
+        if reel_dict.get("bgm_volume") is not None:
+            render_settings["bgm_volume_override"] = str(reel_dict["bgm_volume"])
 
         total_dur = await asyncio.to_thread(
             compose_vertical_reel,
@@ -210,18 +220,19 @@ async def execute_reel_pipeline(
             work_dir,
             final_video,
             final_audio,
-            settings,
+            render_settings,
         )
 
         rel_video = f"/media/reel_{reel_id}/final_reel.mp4"
         rel_cover = f"/media/reel_{reel_id}/cover.png"
         rel_audio = f"/media/reel_{reel_id}/full_voiceover.m4a"
 
+        bgm_label = render_settings.get("bgm_mood_override") or settings.get("bgm_default_mood", "tech_pulse")
         log_pipeline(
             reel_id,
             "FFmpeg Compositor",
             "completed",
-            f"Exported {settings.get('video_resolution', '1080x1920')} @ {settings.get('video_fps', '30')}fps MP4 ({total_dur}s) with CRF {settings.get('video_crf', '21')}.",
+            f"Exported {settings.get('video_resolution', '1080x1920')} @ {settings.get('video_fps', '30')}fps MP4 ({total_dur}s) with BGM '{bgm_label}' (auto-ducked).",
         )
 
         # STEP 8: Telegram Approval Notification
@@ -263,3 +274,117 @@ async def execute_reel_pipeline(
         err = str(exc)
         log_pipeline(reel_id, "Pipeline Error", "failed", err[:300])
         _update_reel(reel_id, status="failed", error_message=err[:400])
+
+
+async def rerender_reel_from_saved_script(reel_id: int, user_id: Optional[int] = None) -> None:
+    """Re-synthesizes voiceover, visuals, auto-ducked BGM, and MP4 from the user's edited script scenes."""
+    settings = get_all_settings(raw=True, user_id=user_id)
+    conn = get_connection()
+    reel = conn.execute("SELECT * FROM reels WHERE id = ?", (reel_id,)).fetchone()
+    conn.close()
+    if not reel:
+        return
+    reel_dict = dict(reel)
+    work_dir = MEDIA_DIR / f"reel_{reel_id}"
+    work_dir.mkdir(parents=True, exist_ok=True)
+
+    try:
+        script_data = json.loads(reel_dict.get("script_json") or "{}")
+    except Exception:
+        script_data = {}
+    scenes = script_data.get("scenes") or []
+    if not scenes:
+        log_pipeline(reel_id, "Quick Re-Render", "skipped", "No editable scenes found on this video.")
+        return
+
+    try:
+        _update_reel(reel_id, status="running", current_step="voiceover_agent", progress=40)
+        scene_items: List[Dict[str, Any]] = []
+        all_words: List[Dict[str, Any]] = []
+        time_cursor = 0.0
+        for idx, sc in enumerate(scenes):
+            audio_file = work_dir / f"scene_{idx + 1}.mp3"
+            narration = sc.get("narration", sc.get("headline", ""))
+            dur, w_timings, _ = await synthesize_scene_audio(
+                text=narration,
+                language=reel_dict["language"],
+                settings=settings,
+                out_path=audio_file,
+            )
+            for wt in w_timings:
+                all_words.append(
+                    {
+                        "word": wt["word"],
+                        "start": round(wt["start"] + time_cursor, 3),
+                        "end": round(wt["end"] + time_cursor, 3),
+                    }
+                )
+            time_cursor += dur
+            scene_items.append({"scene": sc, "audio_path": str(audio_file), "duration": dur})
+
+        _update_reel(reel_id, current_step="visual_agent", progress=68)
+        for idx, item in enumerate(scene_items):
+            frame_path = work_dir / f"frame_{idx + 1}.png"
+            await render_scene_frame(
+                scene=item["scene"],
+                scene_idx=idx,
+                total_scenes=len(scene_items),
+                reel_title=reel_dict["title"],
+                style=reel_dict["style"],
+                language=reel_dict["language"],
+                settings=settings,
+                out_path=frame_path,
+            )
+            item["frame_path"] = str(frame_path)
+
+        _update_reel(reel_id, current_step="ffmpeg_render", progress=84)
+        cover_path = work_dir / "cover.png"
+        render_cover_thumbnail(
+            cover_headline=script_data.get("cover_headline") or reel_dict["title"],
+            topic=reel_dict["topic"],
+            style=reel_dict["style"],
+            language=reel_dict["language"],
+            settings=settings,
+            out_path=cover_path,
+        )
+
+        final_video = work_dir / "final_reel.mp4"
+        final_audio = work_dir / "full_voiceover.m4a"
+        render_settings = dict(settings)
+        if reel_dict.get("bgm_mood"):
+            render_settings["bgm_mood_override"] = str(reel_dict["bgm_mood"])
+        if reel_dict.get("bgm_volume") is not None:
+            render_settings["bgm_volume_override"] = str(reel_dict["bgm_volume"])
+
+        total_dur = await asyncio.to_thread(
+            compose_vertical_reel,
+            scene_items,
+            all_words,
+            reel_dict["language"],
+            settings.get("accent_color", "#C8FF00"),
+            work_dir,
+            final_video,
+            final_audio,
+            render_settings,
+        )
+
+        log_pipeline(
+            reel_id,
+            "Quick Re-Render",
+            "completed",
+            f"Re-rendered updated script & BGM '{reel_dict.get('bgm_mood', 'tech_pulse')}' ({total_dur}s) ✓",
+        )
+        next_status = "published" if reel_dict.get("approval_status") == "approved" else "ready_for_approval"
+        _update_reel(
+            reel_id,
+            status=next_status,
+            current_step="awaiting_approval" if next_status == "ready_for_approval" else "published",
+            progress=100,
+            duration_sec=total_dur,
+            video_path=f"/media/reel_{reel_id}/final_reel.mp4",
+            cover_path=f"/media/reel_{reel_id}/cover.png",
+            audio_path=f"/media/reel_{reel_id}/full_voiceover.m4a",
+        )
+    except Exception as exc:
+        log_pipeline(reel_id, "Quick Re-Render", "failed", str(exc)[:300])
+        _update_reel(reel_id, status="ready_for_approval", error_message=str(exc)[:300])

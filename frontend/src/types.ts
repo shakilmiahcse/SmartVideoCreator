@@ -1,3 +1,44 @@
+export interface WorkspaceItem {
+  id: number;
+  user_id: number;
+  name: string;
+  niche: string;
+  brand_handle: string;
+  accent_color: string;
+  is_default: number;
+  created_at: string;
+}
+
+export interface SchedulerRunItem {
+  id: number;
+  user_id: number;
+  job_name: string;
+  run_date: string;
+  status: string;
+  summary: string;
+  created_at: string;
+}
+
+export interface SchedulerStatus {
+  running: boolean;
+  started_at: string;
+  last_tick_at: string;
+  telegram_polls: number;
+  autopilot_runs: number;
+  auto_publishes: number;
+  metrics_syncs: number;
+  backups_created: number;
+  last_event: string;
+  backups_count: number;
+  recent_runs: SchedulerRunItem[];
+}
+
+export interface BackupItem {
+  filename: string;
+  size_kb: number;
+  created_at: string;
+}
+
 export interface UserProfile {
   id: number;
   full_name: string;
@@ -143,7 +184,11 @@ export interface ReelItem {
   audio_path: string;
   duration_sec: number;
   platforms: string[];
+  scheduled_date?: string;
   scheduled_time: string;
+  bgm_mood?: string;
+  bgm_volume?: number;
+  metrics_synced_at?: string;
   approval_status: string;
   telegram_sent: number;
   publish_result: Record<string, unknown>;
@@ -159,4 +204,4 @@ export interface ReelItem {
   logs?: PipelineLog[];
 }
 
-export type TabKey = 'dashboard' | 'studio' | 'strategy' | 'approvals' | 'analytics' | 'settings' | 'admin';
+export type TabKey = 'dashboard' | 'studio' | 'calendar' | 'strategy' | 'approvals' | 'analytics' | 'settings' | 'admin';

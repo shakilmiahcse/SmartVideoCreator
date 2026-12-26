@@ -1,0 +1,335 @@
+import React, { useEffect, useState } from 'react';
+import { Calendar, Clock, FileText, Loader2, Music, RefreshCw, Save } from 'lucide-react';
+import { api } from '../../api';
+import type { ReelItem, ReelScene } from '../../types';
+import { DetailModal } from './DetailModal';
+import { PLATFORM_META, SocialBadgeIcon } from './SocialIcons';
+import { useSwal } from './SweetAlert';
+
+export const BGM_OPTIONS = [
+  { id: 'none', label: 'No Music', bn: 'মিউজিক ছাড়া' },
+  { id: 'tech_pulse', label: 'Tech Pulse', bn: 'টেক পালস' },
+  { id: 'lo_fi', label: 'Chill Lo-Fi', bn: 'চিল লো-ফাই' },
+  { id: 'cinematic', label: 'Cinematic', bn: 'সিনেম্যাটিক' },
+  { id: 'upbeat', label: 'Upbeat', bn: 'আপবিট' },
+];
+
+interface Props {
+  reel: ReelItem | null;
+  langUI: 'en' | 'bn';
+  onClose: () => void;
+  onSaved: (updated: ReelItem) => void;
+}
+
+export const QuickEditReelModal: React.FC<Props> = ({ reel, langUI, onClose, onSaved }) => {
+  const swal = useSwal();
+  const [title, setTitle] = useState('');
+  const [caption, setCaption] = useState('');
+  const [hookUsed, setHookUsed] = useState('');
+  const [ctaKeyword, setCtaKeyword] = useState('');
+  const [scheduledDate, setScheduledDate] = useState('');
+  const [scheduledTime, setScheduledTime] = useState('19:00');
+  const [platforms, setPlatforms] = useState<string[]>([]);
+  const [bgmMood, setBgmMood] = useState('tech_pulse');
+  const [scenes, setScenes] = useState<ReelScene[]>([]);
+  const [tab, setTab] = useState<'details' | 'script'>('details');
+  const [saving, setSaving] = useState(false);
+  const [rerendering, setRerendering] = useState(false);
+
+  useEffect(() => {
+    if (!reel) return;
+    setTitle(reel.title || '');
+    setCaption(reel.caption || '');
+    setHookUsed(reel.hook_used || '');
+    setCtaKeyword(reel.cta_keyword || '');
+    setScheduledDate(reel.scheduled_date || new Date().toISOString().slice(0, 10));
+    setScheduledTime(reel.scheduled_time || '19:00');
+    setPlatforms(reel.platforms || ['instagram', 'facebook_reels']);
+    setBgmMood(reel.bgm_mood || 'tech_pulse');
+    setScenes(reel.script?.scenes ? reel.script.scenes.map((s) => ({ ...s })) : []);
+    setTab('details');
+  }, [reel]);
+
+  if (!reel) return null;
+
+  const togglePlatform = (id: string) => {
+    setPlatforms((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  const updateScene = (idx: number, field: 'headline' | 'narration', val: string) => {
+    setScenes((prev) => prev.map((sc, i) => (i === idx ? { ...sc, [field]: val } : sc)));
+  };
+
+  const handleSave = async (triggerRerender: boolean) => {
+    if (triggerRerender) setRerendering(true);
+    else setSaving(true);
+    try {
+      const updated = await api.editReel(reel.id, {
+        title: title.trim() || reel.title,
+        caption,
+        hook_used: hookUsed,
+        cta_keyword: ctaKeyword,
+        scheduled_date: scheduledDate,
+        scheduled_time: scheduledTime,
+        platforms: platforms.length ? platforms : ['instagram'],
+        bgm_mood: bgmMood,
+        scenes: scenes.length ? scenes : undefined,
+      });
+
+      if (triggerRerender && scenes.length > 0) {
+        await api.rerenderReel(reel.id);
+        swal.toast(
+          langUI === 'bn'
+            ? 'সেভ হয়েছে! নতুন স্ক্রিপ্ট ও মিউজিকসহ ভিডিও রি-রেন্ডার হচ্ছে...'
+            : 'Saved! Re-rendering video with updated script & music...',
+          'success'
+        );
+      } else {
+        swal.toast(langUI === 'bn' ? 'পরিবর্তনগুলো সেভ হয়েছে ✓' : 'Changes saved ✓', 'success');
+      }
+      onSaved(updated);
+      onClose();
+    } catch (err) {
+      swal.toast(err instanceof Error ? err.message : 'Save failed', 'danger');
+    } finally {
+      setSaving(false);
+      setRerendering(false);
+    }
+  };
+
+  return (
+    <DetailModal
+      open={!!reel}
+      onClose={onClose}
+      maxWidthClass="max-w-3xl"
+      badge={`QUICK EDITOR · VIDEO #${reel.id}`}
+      title={langUI === 'bn' ? 'ভিডিও, ক্যাপশন ও শিডিউল এডিট করুন' : 'Quick Edit Video, Caption & Schedule'}
+      footer={
+        <>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-xl border border-slate-700 bg-slate-900 px-4 py-2 text-xs font-bold text-slate-300 hover:text-white cursor-pointer"
+          >
+            {langUI === 'bn' ? 'বাতিল' : 'Cancel'}
+          </button>
+          {scenes.length > 0 && (
+            <button
+              type="button"
+              disabled={saving || rerendering}
+              onClick={() => handleSave(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-sky-500/40 bg-sky-500/15 px-4 py-2 text-xs font-bold text-sky-400 hover:bg-sky-500/25 disabled:opacity-60 cursor-pointer"
+            >
+              {rerendering ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+              {langUI === 'bn' ? 'সেভ ও রি-রেন্ডার' : 'Save & Re-Render MP4'}
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={saving || rerendering}
+            onClick={() => handleSave(false)}
+            className="glow-lime inline-flex items-center gap-1.5 rounded-xl bg-[#C8FF00] px-5 py-2 text-xs font-extrabold text-slate-950 hover:bg-[#d8ff40] disabled:opacity-60 cursor-pointer"
+          >
+            {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+            {langUI === 'bn' ? 'সেভ করুন' : 'Save Changes'}
+          </button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        {/* Tabs: Post Details vs Scene Script */}
+        {scenes.length > 0 && (
+          <div className="flex gap-1.5 rounded-xl border border-slate-800 bg-[#0A0D14] p-1 w-fit">
+            <button
+              type="button"
+              onClick={() => setTab('details')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold cursor-pointer ${
+                tab === 'details' ? 'bg-[#C8FF00] text-slate-950' : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <Calendar className="h-3.5 w-3.5" />
+              {langUI === 'bn' ? 'ক্যাপশন, সময় ও মিউজিক' : 'Caption, Schedule & Music'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('script')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold cursor-pointer ${
+                tab === 'script' ? 'bg-[#C8FF00] text-slate-950' : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <FileText className="h-3.5 w-3.5" />
+              {langUI === 'bn' ? `স্ক্রিপ্ট এডিট (${scenes.length} সিন)` : `Edit Script (${scenes.length} Scenes)`}
+            </button>
+          </div>
+        )}
+
+        {tab === 'details' ? (
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-300">
+                  {langUI === 'bn' ? 'ভিডিও শিরোনাম' : 'Video Title'}
+                </label>
+                <input
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  className="w-full rounded-xl border border-slate-800 bg-[#0A0D14] px-3.5 py-2 text-xs text-white focus:border-[#C8FF00] focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-300">
+                  {langUI === 'bn' ? 'কমেন্ট অটো-DM শব্দ (CTA)' : 'Comment CTA Keyword'}
+                </label>
+                <input
+                  value={ctaKeyword}
+                  onChange={(e) => setCtaKeyword(e.target.value)}
+                  className="w-full rounded-xl border border-slate-800 bg-[#0A0D14] px-3.5 py-2 font-mono text-xs text-[#C8FF00] focus:border-[#C8FF00] focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-300">
+                {langUI === 'bn' ? 'ওপেনিং হুক লাইন' : 'Opening Hook'}
+              </label>
+              <input
+                value={hookUsed}
+                onChange={(e) => setHookUsed(e.target.value)}
+                className="w-full rounded-xl border border-slate-800 bg-[#0A0D14] px-3.5 py-2 text-xs text-white focus:border-[#C8FF00] focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-300">
+                {langUI === 'bn' ? 'ক্যাপশন ও হ্যাশট্যাগ' : 'Caption & Hashtags'}
+              </label>
+              <textarea
+                rows={4}
+                value={caption}
+                onChange={(e) => setCaption(e.target.value)}
+                className="w-full rounded-xl border border-slate-800 bg-[#0A0D14] px-3.5 py-2.5 text-xs text-white focus:border-[#C8FF00] focus:outline-none"
+              />
+            </div>
+
+            {/* Schedule Date & Time */}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-slate-300">
+                  <Calendar className="h-3.5 w-3.5 text-[#C8FF00]" />
+                  {langUI === 'bn' ? 'পোস্টের তারিখ' : 'Scheduled Date'}
+                </label>
+                <input
+                  type="date"
+                  value={scheduledDate}
+                  onChange={(e) => setScheduledDate(e.target.value)}
+                  className="w-full rounded-xl border border-slate-800 bg-[#0A0D14] px-3.5 py-2 text-xs text-white focus:border-[#C8FF00] focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-slate-300">
+                  <Clock className="h-3.5 w-3.5 text-[#C8FF00]" />
+                  {langUI === 'bn' ? 'পোস্টের সময়' : 'Scheduled Time'}
+                </label>
+                <input
+                  type="time"
+                  value={scheduledTime}
+                  onChange={(e) => setScheduledTime(e.target.value)}
+                  className="w-full rounded-xl border border-slate-800 bg-[#0A0D14] px-3.5 py-2 text-xs text-white focus:border-[#C8FF00] focus:outline-none"
+                />
+              </div>
+            </div>
+
+            {/* Target Channels */}
+            <div>
+              <label className="mb-1.5 block text-xs font-semibold text-slate-300">
+                {langUI === 'bn' ? 'পোস্টিং চ্যানেল' : 'Target Social Channels'}
+              </label>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {PLATFORM_META.map((ch) => {
+                  const on = platforms.includes(ch.id);
+                  return (
+                    <button
+                      key={ch.id}
+                      type="button"
+                      onClick={() => togglePlatform(ch.id)}
+                      className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-bold transition cursor-pointer ${
+                        on
+                          ? 'border-[#C8FF00]/70 bg-[#C8FF00]/12 text-white'
+                          : 'border-slate-800 bg-[#0A0D14] text-slate-400'
+                      }`}
+                    >
+                      <SocialBadgeIcon platform={ch.id} size="sm" />
+                      <span className="truncate">{langUI === 'bn' ? ch.bnName : ch.shortName}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Background Music Mood (with Auto-Ducking) */}
+            <div>
+              <div className="mb-1.5 flex items-center justify-between">
+                <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-300">
+                  <Music className="h-3.5 w-3.5 text-[#C8FF00]" />
+                  {langUI === 'bn' ? 'ব্যাকগ্রাউন্ড মিউজিক (অটো-ডাকিং)' : 'Background Music (Auto-Ducked)'}
+                </label>
+                <span className="text-[10px] font-semibold text-emerald-400">
+                  {langUI === 'bn' ? 'কথার সময় সাউন্ড অটো কমবে ✓' : 'Auto-lowers under voice ✓'}
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {BGM_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setBgmMood(opt.id)}
+                    className={`rounded-xl border px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
+                      bgmMood === opt.id
+                        ? 'border-[#C8FF00] bg-[#C8FF00] text-slate-950'
+                        : 'border-slate-800 bg-[#0A0D14] text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {langUI === 'bn' ? opt.bn : opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            <div className="rounded-xl border border-sky-500/30 bg-sky-500/10 px-3.5 py-2.5 text-[11px] font-medium text-sky-400">
+              {langUI === 'bn'
+                ? 'টিপস: স্ক্রিপ্টের লেখা বা মিউজিক বদলানোর পর নিচের "সেভ ও রি-রেন্ডার" বাটনে চাপলে নতুন ভয়েস ও ক্যাপশনসহ MP4 তৈরি হবে।'
+                : 'Tip: After editing scene lines or music, click "Save & Re-Render MP4" to rebuild voiceover, visuals & captions automatically.'}
+            </div>
+            {scenes.map((sc, idx) => (
+              <div key={idx} className="rounded-2xl border border-slate-800 bg-[#0A0D14] p-3.5 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-mono text-[11px] font-extrabold text-[#C8FF00]">
+                    SCENE {idx + 1} · {sc.step_label}
+                  </span>
+                  <span className="rounded bg-[#10141F] px-2 py-0.5 text-[10px] font-semibold text-slate-400">
+                    {sc.metric_badge}
+                  </span>
+                </div>
+                <input
+                  value={sc.headline}
+                  onChange={(e) => updateScene(idx, 'headline', e.target.value)}
+                  placeholder="On-screen headline..."
+                  className="w-full rounded-lg border border-slate-800 bg-[#10141F] px-3 py-1.5 text-xs font-bold text-white focus:border-[#C8FF00] focus:outline-none"
+                />
+                <textarea
+                  rows={2}
+                  value={sc.narration}
+                  onChange={(e) => updateScene(idx, 'narration', e.target.value)}
+                  placeholder="Spoken narration..."
+                  className="w-full rounded-lg border border-slate-800 bg-[#10141F] px-3 py-1.5 text-xs text-slate-200 focus:border-[#C8FF00] focus:outline-none"
+                />
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </DetailModal>
+  );
+};
