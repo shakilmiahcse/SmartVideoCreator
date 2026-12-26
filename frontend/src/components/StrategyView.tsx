@@ -9,6 +9,7 @@ import {
   Plus,
   Radar,
   Search,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
 } from 'lucide-react';
@@ -53,10 +54,16 @@ export const StrategyView: React.FC<Props> = ({
   const [scanning, setScanning] = useState(false);
 
   // Search, Select2 Filter & Pagination per sub-tab
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [platformFilter, setPlatformFilter] = useState('');
   const [langFilter, setLangFilter] = useState('');
   const [catFilter, setCatFilter] = useState('');
+  const activeFilterCount =
+    (search.trim() ? 1 : 0) +
+    (subTab === 'outliers' ? (platformFilter ? 1 : 0) : 0) +
+    (subTab !== 'outliers' ? (langFilter ? 1 : 0) : 0) +
+    (subTab === 'hooks' ? (catFilter ? 1 : 0) : 0);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(6);
 
@@ -223,27 +230,48 @@ export const StrategyView: React.FC<Props> = ({
           })}
         </div>
 
-        {subTab === 'outliers' && (
-          <form onSubmit={handleScanYouTube} className="flex items-center gap-2">
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
-              <input
-                value={ytQuery}
-                onChange={(e) => setYtQuery(e.target.value)}
-                placeholder="Scan YouTube Shorts..."
-                className="rounded-xl border border-slate-800 bg-[#10141F] py-2 pl-8 pr-3 text-xs text-white focus:border-[#C8FF00] focus:outline-none"
-              />
-            </div>
-            <button
-              type="submit"
-              disabled={scanning}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#C8FF00] px-3.5 py-2 text-xs font-bold text-slate-950 cursor-pointer"
-            >
-              {scanning ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Radar className="h-3.5 w-3.5" />}
-              Scan
-            </button>
-          </form>
-        )}
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setFiltersOpen((o) => !o)}
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition cursor-pointer ${
+              filtersOpen || activeFilterCount > 0
+                ? 'border-[#C8FF00] bg-[#C8FF00]/15 text-[#C8FF00]'
+                : 'border-slate-800 bg-[#10141F] text-slate-300 hover:border-slate-700'
+            }`}
+            title="Toggle Search & Filters"
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" />
+            <span>{langUI === 'bn' ? 'ফিল্টার' : 'Filter'}</span>
+            {activeFilterCount > 0 && (
+              <span className="rounded-full bg-[#C8FF00] px-1.5 py-0.5 font-mono text-[10px] font-black text-slate-950">
+                {activeFilterCount}
+              </span>
+            )}
+          </button>
+
+          {subTab === 'outliers' && (
+            <form onSubmit={handleScanYouTube} className="flex items-center gap-2">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
+                <input
+                  value={ytQuery}
+                  onChange={(e) => setYtQuery(e.target.value)}
+                  placeholder="Scan YouTube Shorts..."
+                  className="rounded-xl border border-slate-800 bg-[#10141F] py-2 pl-8 pr-3 text-xs text-white focus:border-[#C8FF00] focus:outline-none"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={scanning}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#C8FF00] px-3.5 py-2 text-xs font-bold text-slate-950 cursor-pointer"
+              >
+                {scanning ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Radar className="h-3.5 w-3.5" />}
+                Scan
+              </button>
+            </form>
+          )}
+        </div>
       </div>
 
       {/* OUTLIER RADAR */}
@@ -286,36 +314,38 @@ export const StrategyView: React.FC<Props> = ({
             </div>
           </div>
 
-          {/* Search + Select2 Platform Filter */}
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="relative flex-1 min-w-[200px]">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-              <input
-                value={search}
-                onChange={(e) => {
-                  setSearch(e.target.value);
+          {/* Collapsible Search + Select2 Platform Filter */}
+          {filtersOpen && (
+            <div className="animate-fade-up flex flex-wrap items-center gap-2.5 rounded-2xl border border-slate-800 bg-[#10141F] p-3">
+              <div className="relative flex-1 min-w-[200px]">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                <input
+                  value={search}
+                  onChange={(e) => {
+                    setSearch(e.target.value);
+                    setPage(1);
+                  }}
+                  placeholder="Search outliers by handle, title or hook..."
+                  className="w-full rounded-xl border border-slate-800 bg-[#0A0D14] py-2 pl-8 pr-3 text-xs text-white focus:border-[#C8FF00] focus:outline-none"
+                />
+              </div>
+              <Select2
+                className="w-48"
+                value={platformFilter}
+                onChange={(v) => {
+                  setPlatformFilter(v);
                   setPage(1);
                 }}
-                placeholder="Search outliers by handle, title or hook..."
-                className="w-full rounded-xl border border-slate-800 bg-[#10141F] py-2 pl-8 pr-3 text-xs text-white focus:border-[#C8FF00] focus:outline-none"
+                placeholder="All Platforms"
+                searchPlaceholder="Filter platform..."
+                options={[
+                  { value: 'Instagram', label: 'Instagram', badge: 'IG' },
+                  { value: 'YouTube', label: 'YouTube Shorts', badge: 'YT' },
+                  { value: 'TikTok', label: 'TikTok', badge: 'TT' },
+                ]}
               />
             </div>
-            <Select2
-              className="w-48"
-              value={platformFilter}
-              onChange={(v) => {
-                setPlatformFilter(v);
-                setPage(1);
-              }}
-              placeholder="All Platforms"
-              searchPlaceholder="Filter platform..."
-              options={[
-                { value: 'Instagram', label: 'Instagram', badge: 'IG' },
-                { value: 'YouTube', label: 'YouTube Shorts', badge: 'YT' },
-                { value: 'TikTok', label: 'TikTok', badge: 'TT' },
-              ]}
-            />
-          </div>
+          )}
 
           <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-3">
             {pagedOutliers.map((item) => (
@@ -376,49 +406,51 @@ export const StrategyView: React.FC<Props> = ({
       {/* HOOK BANK */}
       {subTab === 'hooks' && (
         <div className="space-y-4">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="relative flex-1 min-w-[200px]">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-              <input
-                value={search}
-                onChange={(e) => {
-                  setSearch(e.target.value);
+          {filtersOpen && (
+            <div className="animate-fade-up flex flex-wrap items-center gap-2.5 rounded-2xl border border-slate-800 bg-[#10141F] p-3">
+              <div className="relative flex-1 min-w-[200px]">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                <input
+                  value={search}
+                  onChange={(e) => {
+                    setSearch(e.target.value);
+                    setPage(1);
+                  }}
+                  placeholder="Search hooks..."
+                  className="w-full rounded-xl border border-slate-800 bg-[#0A0D14] py-2 pl-8 pr-3 text-xs text-white focus:border-[#C8FF00] focus:outline-none"
+                />
+              </div>
+              <Select2
+                className="w-36"
+                value={langFilter}
+                onChange={(v) => {
+                  setLangFilter(v);
                   setPage(1);
                 }}
-                placeholder="Search hooks..."
-                className="w-full rounded-xl border border-slate-800 bg-[#10141F] py-2 pl-8 pr-3 text-xs text-white focus:border-[#C8FF00] focus:outline-none"
+                placeholder="All Languages"
+                options={[
+                  { value: 'en', label: 'English', badge: 'EN' },
+                  { value: 'bn', label: 'বাংলা', badge: 'BN' },
+                ]}
+              />
+              <Select2
+                className="w-44"
+                value={catFilter}
+                onChange={(v) => {
+                  setCatFilter(v);
+                  setPage(1);
+                }}
+                placeholder="All Categories"
+                options={[
+                  { value: 'Question Hook', label: 'Question Hook' },
+                  { value: 'Story / Experiment', label: 'Story / Experiment' },
+                  { value: 'Contrarian / Stop', label: 'Contrarian / Stop' },
+                  { value: 'Curiosity Gap', label: 'Curiosity Gap' },
+                  { value: 'Listicle / Value', label: 'Listicle / Value' },
+                ]}
               />
             </div>
-            <Select2
-              className="w-36"
-              value={langFilter}
-              onChange={(v) => {
-                setLangFilter(v);
-                setPage(1);
-              }}
-              placeholder="All Languages"
-              options={[
-                { value: 'en', label: 'English', badge: 'EN' },
-                { value: 'bn', label: 'বাংলা', badge: 'BN' },
-              ]}
-            />
-            <Select2
-              className="w-44"
-              value={catFilter}
-              onChange={(v) => {
-                setCatFilter(v);
-                setPage(1);
-              }}
-              placeholder="All Categories"
-              options={[
-                { value: 'Question Hook', label: 'Question Hook' },
-                { value: 'Story / Experiment', label: 'Story / Experiment' },
-                { value: 'Contrarian / Stop', label: 'Contrarian / Stop' },
-                { value: 'Curiosity Gap', label: 'Curiosity Gap' },
-                { value: 'Listicle / Value', label: 'Listicle / Value' },
-              ]}
-            />
-          </div>
+          )}
 
           <form onSubmit={handleAddHook} className="flex flex-wrap gap-2 rounded-2xl border border-slate-800 bg-[#10141F] p-3.5">
             <input
@@ -495,33 +527,35 @@ export const StrategyView: React.FC<Props> = ({
       {/* CONTENT MAP */}
       {subTab === 'topics' && (
         <div className="space-y-4">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="relative flex-1 min-w-[200px]">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-              <input
-                value={search}
-                onChange={(e) => {
-                  setSearch(e.target.value);
+          {filtersOpen && (
+            <div className="animate-fade-up flex flex-wrap items-center gap-2.5 rounded-2xl border border-slate-800 bg-[#10141F] p-3">
+              <div className="relative flex-1 min-w-[200px]">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                <input
+                  value={search}
+                  onChange={(e) => {
+                    setSearch(e.target.value);
+                    setPage(1);
+                  }}
+                  placeholder="Search content map topics..."
+                  className="w-full rounded-xl border border-slate-800 bg-[#0A0D14] py-2 pl-8 pr-3 text-xs text-white focus:border-[#C8FF00] focus:outline-none"
+                />
+              </div>
+              <Select2
+                className="w-36"
+                value={langFilter}
+                onChange={(v) => {
+                  setLangFilter(v);
                   setPage(1);
                 }}
-                placeholder="Search content map topics..."
-                className="w-full rounded-xl border border-slate-800 bg-[#10141F] py-2 pl-8 pr-3 text-xs text-white focus:border-[#C8FF00] focus:outline-none"
+                placeholder="All Languages"
+                options={[
+                  { value: 'en', label: 'English', badge: 'EN' },
+                  { value: 'bn', label: 'বাংলা', badge: 'BN' },
+                ]}
               />
             </div>
-            <Select2
-              className="w-36"
-              value={langFilter}
-              onChange={(v) => {
-                setLangFilter(v);
-                setPage(1);
-              }}
-              placeholder="All Languages"
-              options={[
-                { value: 'en', label: 'English', badge: 'EN' },
-                { value: 'bn', label: 'বাংলা', badge: 'BN' },
-              ]}
-            />
-          </div>
+          )}
 
           <form onSubmit={handleAddTopic} className="flex flex-wrap gap-2 rounded-2xl border border-slate-800 bg-[#10141F] p-3.5">
             <input

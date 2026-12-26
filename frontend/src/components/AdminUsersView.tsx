@@ -6,6 +6,7 @@ import {
   Search,
   Shield,
   ShieldCheck,
+  SlidersHorizontal,
   Trash2,
   UserCheck,
   Users,
@@ -28,8 +29,10 @@ export const AdminUsersView: React.FC<Props> = ({ currentUser, langUI, onRefresh
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  const activeFilterCount = (search.trim() ? 1 : 0) + (statusFilter ? 1 : 0);
 
   // Change password state
   const [currentPwd, setCurrentPwd] = useState('');
@@ -183,18 +186,37 @@ export const AdminUsersView: React.FC<Props> = ({ currentUser, langUI, onRefresh
           <h3 className="flex items-center gap-2 text-sm font-bold text-white">
             <Users className="h-4 w-4 text-[#C8FF00]" /> All Accounts ({filteredUsers.length})
           </h3>
-          <div className="flex items-center gap-2">
-            <div className="relative">
+          <button
+            type="button"
+            onClick={() => setFiltersOpen((o) => !o)}
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
+              filtersOpen || activeFilterCount > 0
+                ? 'border-[#C8FF00] bg-[#C8FF00]/15 text-[#C8FF00]'
+                : 'border-slate-800 bg-[#0A0D14] text-slate-300 hover:border-slate-700'
+            }`}
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" />
+            <span>{langUI === 'bn' ? 'ফিল্টার' : 'Filter'}</span>
+            {activeFilterCount > 0 && (
+              <span className="rounded-full bg-[#C8FF00] px-1.5 py-0.5 font-mono text-[10px] font-black text-slate-950">
+                {activeFilterCount}
+              </span>
+            )}
+          </button>
+        </div>
+        {filtersOpen && (
+          <div className="animate-fade-up flex flex-wrap items-center gap-2.5 border-b border-slate-800 bg-[#0B0E17] px-5 py-3">
+            <div className="relative flex-1 min-w-[180px]">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
               <input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search user..."
-                className="w-40 rounded-xl border border-slate-800 bg-[#0A0D14] py-1.5 pl-8 pr-2.5 text-xs text-white focus:border-[#C8FF00] focus:outline-none"
+                className="w-full rounded-xl border border-slate-800 bg-[#0A0D14] py-1.5 pl-8 pr-2.5 text-xs text-white focus:border-[#C8FF00] focus:outline-none"
               />
             </div>
             <Select2
-              className="w-36"
+              className="w-40"
               value={statusFilter}
               onChange={setStatusFilter}
               placeholder="All Status"
@@ -205,7 +227,7 @@ export const AdminUsersView: React.FC<Props> = ({ currentUser, langUI, onRefresh
               ]}
             />
           </div>
-        </div>
+        )}
         {loading ? (
           <div className="flex items-center justify-center py-10">
             <Loader2 className="h-6 w-6 animate-spin text-[#C8FF00]" />

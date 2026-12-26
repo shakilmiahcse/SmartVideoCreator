@@ -155,10 +155,10 @@ export const Select2: React.FC<Props> = ({
                     }}
                     className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition cursor-pointer ${
                       isSel
-                        ? 'bg-[#C8FF00]/15 text-[#C8FF00]'
+                        ? 'bg-[#C8FF00]/20 text-[#3F6212] dark:bg-[#C8FF00]/15 dark:text-[#C8FF00]'
                         : isHi
-                        ? 'bg-slate-800/80 text-white'
-                        : 'text-slate-300 hover:bg-slate-900'
+                        ? 'bg-slate-100 text-slate-950 dark:bg-slate-800 dark:text-white'
+                        : 'text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800/70'
                     }`}
                   >
                     <div className="min-w-0">

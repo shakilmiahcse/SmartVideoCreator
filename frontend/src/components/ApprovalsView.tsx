@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { CheckCircle2, Clock, Eye, Search, Send, ThumbsDown, Video } from 'lucide-react';
+import { CheckCircle2, Clock, Eye, Search, Send, SlidersHorizontal, ThumbsDown, Video } from 'lucide-react';
 import { Bar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis } from 'recharts';
 import { api } from '../api';
 import type { ReelItem } from '../types';
@@ -35,8 +35,10 @@ export const ApprovalsView: React.FC<Props> = ({ reels, settingsMap, theme, lang
   const swal = useSwal();
   const isLight = theme === 'light';
   const [busyId, setBusyId] = useState<number | null>(null);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [langFilter, setLangFilter] = useState('');
+  const activeFilterCount = (search.trim() ? 1 : 0) + (langFilter ? 1 : 0);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(4);
   const [inspectReel, setInspectReel] = useState<ReelItem | null>(null);
@@ -159,33 +161,60 @@ export const ApprovalsView: React.FC<Props> = ({ reels, settingsMap, theme, lang
         </div>
       </div>
 
-      {/* Search + Select2 Language Filter */}
-      <div className="flex flex-wrap items-center gap-2.5">
-        <div className="relative flex-1 min-w-[200px]">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-          <input
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value);
-              setPage(1);
-            }}
-            placeholder="Search pending approvals..."
-            className="w-full rounded-xl border border-slate-800 bg-[#10141F] py-2 pl-8 pr-3 text-xs text-white focus:border-[#C8FF00] focus:outline-none"
-          />
+      {/* Header + Collapsible Filter Toggle */}
+      <div className="space-y-3">
+        <div className="flex items-center justify-between">
+          <h3 className="text-sm font-bold text-white">
+            {langUI === 'bn' ? 'অ্যাপ্রুভাল কিউ' : 'Pending Review'} ({filteredPending.length})
+          </h3>
+          <button
+            type="button"
+            onClick={() => setFiltersOpen((o) => !o)}
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition cursor-pointer ${
+              filtersOpen || activeFilterCount > 0
+                ? 'border-[#C8FF00] bg-[#C8FF00]/15 text-[#C8FF00]'
+                : 'border-slate-800 bg-[#10141F] text-slate-300 hover:border-slate-700'
+            }`}
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" />
+            <span>{langUI === 'bn' ? 'ফিল্টার' : 'Filter'}</span>
+            {activeFilterCount > 0 && (
+              <span className="rounded-full bg-[#C8FF00] px-1.5 py-0.5 font-mono text-[10px] font-black text-slate-950">
+                {activeFilterCount}
+              </span>
+            )}
+          </button>
         </div>
-        <Select2
-          className="w-40"
-          value={langFilter}
-          onChange={(v) => {
-            setLangFilter(v);
-            setPage(1);
-          }}
-          placeholder="All Languages"
-          options={[
-            { value: 'en', label: 'English', badge: 'EN' },
-            { value: 'bn', label: 'বাংলা', badge: 'BN' },
-          ]}
-        />
+
+        {filtersOpen && (
+          <div className="animate-fade-up flex flex-wrap items-center gap-2.5 rounded-2xl border border-slate-800 bg-[#10141F] p-3">
+            <div className="relative flex-1 min-w-[200px]">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <input
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setPage(1);
+                }}
+                placeholder="Search pending approvals..."
+                className="w-full rounded-xl border border-slate-800 bg-[#0A0D14] py-2 pl-8 pr-3 text-xs text-white focus:border-[#C8FF00] focus:outline-none"
+              />
+            </div>
+            <Select2
+              className="w-40"
+              value={langFilter}
+              onChange={(v) => {
+                setLangFilter(v);
+                setPage(1);
+              }}
+              placeholder="All Languages"
+              options={[
+                { value: 'en', label: 'English', badge: 'EN' },
+                { value: 'bn', label: 'বাংলা', badge: 'BN' },
+              ]}
+            />
+          </div>
+        )}
       </div>
 
       {/* Visual 9:16 Review Deck */}

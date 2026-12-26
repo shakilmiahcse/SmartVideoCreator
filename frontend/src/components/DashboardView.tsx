@@ -12,8 +12,10 @@ import {
   Play,
   Search,
   Sliders,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
+  X,
 } from 'lucide-react';
 import { Area, AreaChart, ResponsiveContainer } from 'recharts';
 import { api } from '../api';
@@ -59,9 +61,11 @@ export const DashboardView: React.FC<Props> = ({
   const resolution = settingsMap.video_resolution || '1080x1920';
 
   // Server-side Paginated + Filtered Gallery state
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [styleFilter, setStyleFilter] = useState('');
+  const activeFilterCount = (search.trim() ? 1 : 0) + (statusFilter ? 1 : 0) + (styleFilter ? 1 : 0);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(6);
   const [pagedReels, setPagedReels] = useState<ReelItem[]>(reels.slice(0, 6));
@@ -371,9 +375,9 @@ export const DashboardView: React.FC<Props> = ({
       </div>
 
       {/* Filterable + Paginated Reel Gallery with Quick-View Detail Modal */}
-      <div className="space-y-4">
+      <div className="space-y-3.5">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2.5">
             <h2 className="text-sm font-bold text-white">
               {langUI === 'bn' ? 'স্টুডিও রিল গ্যালারি' : 'Reel Gallery'} ({totalReels})
             </h2>
@@ -386,9 +390,44 @@ export const DashboardView: React.FC<Props> = ({
             </button>
           </div>
 
-          {/* Search + Select2 Filter Bar */}
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative">
+          <div className="flex items-center gap-2">
+            {activeFilterCount > 0 && (
+              <button
+                onClick={() => {
+                  setSearch('');
+                  setStatusFilter('');
+                  setStyleFilter('');
+                  setPage(1);
+                }}
+                className="inline-flex items-center gap-1 rounded-xl border border-slate-800 bg-[#10141F] px-2.5 py-1.5 text-[11px] font-semibold text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X className="h-3 w-3" /> Reset
+              </button>
+            )}
+            <button
+              onClick={() => setFiltersOpen((o) => !o)}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition cursor-pointer ${
+                filtersOpen || activeFilterCount > 0
+                  ? 'border-[#C8FF00] bg-[#C8FF00]/15 text-[#C8FF00]'
+                  : 'border-slate-800 bg-[#10141F] text-slate-300 hover:border-slate-700'
+              }`}
+              title="Toggle Search & Filters"
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              <span>{langUI === 'bn' ? 'ফিল্টার' : 'Filter'}</span>
+              {activeFilterCount > 0 && (
+                <span className="rounded-full bg-[#C8FF00] px-1.5 py-0.5 font-mono text-[10px] font-black text-slate-950">
+                  {activeFilterCount}
+                </span>
+              )}
+            </button>
+          </div>
+        </div>
+
+        {/* Collapsible Search + Select2 Filter Bar */}
+        {filtersOpen && (
+          <div className="animate-fade-up flex flex-wrap items-center gap-2.5 rounded-2xl border border-slate-800 bg-[#10141F] p-3">
+            <div className="relative flex-1 min-w-[200px]">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
               <input
                 value={search}
@@ -397,12 +436,12 @@ export const DashboardView: React.FC<Props> = ({
                   setPage(1);
                 }}
                 placeholder={langUI === 'bn' ? 'রিল খুঁজুন...' : 'Search reels...'}
-                className="w-44 rounded-xl border border-slate-800 bg-[#10141F] py-2 pl-8 pr-3 text-xs text-white placeholder-slate-500 focus:border-[#C8FF00] focus:outline-none"
+                className="w-full rounded-xl border border-slate-800 bg-[#0A0D14] py-2 pl-8 pr-3 text-xs text-white placeholder-slate-500 focus:border-[#C8FF00] focus:outline-none"
               />
             </div>
 
             <Select2
-              className="w-40"
+              className="w-44"
               value={statusFilter}
               onChange={(v) => {
                 setStatusFilter(v);
@@ -419,7 +458,7 @@ export const DashboardView: React.FC<Props> = ({
             />
 
             <Select2
-              className="w-40"
+              className="w-44"
               value={styleFilter}
               onChange={(v) => {
                 setStyleFilter(v);
@@ -436,7 +475,7 @@ export const DashboardView: React.FC<Props> = ({
               ]}
             />
           </div>
-        </div>
+        )}
 
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
           {pagedReels.map((reel) => (

@@ -162,8 +162,9 @@ html.light .bg-slate-950 {
   background-color: #f1f5f9 !important;
 }
 
-html.light .bg-slate-800 {
-  background-color: #e2e8f0 !important;
+html.light .bg-slate-800,
+html.light .bg-slate-800\/80 {
+  background-color: #e8eef6 !important;
 }
 
 html.light .border-slate-800,
