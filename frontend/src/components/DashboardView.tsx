@@ -7,21 +7,20 @@ import {
   Download,
   ExternalLink,
   Eye,
+  Film,
   Flame,
-  KeyRound,
   Play,
   Search,
   Sliders,
-  SlidersHorizontal,
-  Sparkles,
   Trash2,
-  X,
 } from 'lucide-react';
 import { Area, AreaChart, ResponsiveContainer } from 'recharts';
 import { api } from '../api';
 import type { HealthData, ReelItem, TabKey } from '../types';
+import { BrandLogo } from './ui/BrandLogo';
 import { DetailModal } from './ui/DetailModal';
 import { PaginationBar } from './ui/PaginationBar';
+import { SectionBlock } from './ui/SectionBlock';
 import { Select2 } from './ui/Select2';
 import { useSwal } from './ui/SweetAlert';
 
@@ -118,12 +117,12 @@ export const DashboardView: React.FC<Props> = ({
     lightTint: string;
     tab: TabKey;
   }> = [
-    { id: '01', x: 30, y: 28, label: 'Research', bn: 'রিসার্চ', chip: `${researchTime} · ${outlierMult}×`, color: isLight ? '#0284C7' : '#38BDF8', lightTint: '#F0F9FF', tab: 'strategy' },
-    { id: '02', x: 215, y: 28, label: 'Claude Script', bn: 'ক্লড স্ক্রিপ্ট', chip: 'Hook + QA', color: isLight ? '#65A30D' : '#A3E635', lightTint: '#F7FEE7', tab: 'studio' },
-    { id: '03', x: 400, y: 28, label: 'FFmpeg Render', bn: 'ভিডিও রেন্ডার', chip: resolution, color: isLight ? '#7C3AED' : '#A855F7', lightTint: '#FAF5FF', tab: 'studio' },
-    { id: '04', x: 585, y: 28, label: '1-Tap Yes', bn: 'অ্যাপ্রুভাল', chip: 'Telegram', color: isLight ? '#0891B2' : '#06B6D4', lightTint: '#ECFEFF', tab: 'approvals' },
-    { id: '05', x: 400, y: 122, label: 'Multi-Post', bn: 'মাল্টি-পোস্ট', chip: `${publishTime} Peak`, color: isLight ? '#059669' : '#10B981', lightTint: '#ECFDF5', tab: 'approvals' },
-    { id: '06', x: 140, y: 122, label: '+3d Smart Loop', bn: 'সেলফ-লার্নিং', chip: 'Hit A/B · Lesson', color: isLight ? '#D97706' : '#F59E0B', lightTint: '#FFFBEB', tab: 'analytics' },
+    { id: '01', x: 30, y: 28, label: 'Trending Ideas', bn: 'ট্রেন্ডিং আইডিয়া', chip: `${researchTime} · ${outlierMult}×`, color: isLight ? '#0284C7' : '#38BDF8', lightTint: '#F0F9FF', tab: 'strategy' },
+    { id: '02', x: 215, y: 28, label: 'Smart Script', bn: 'স্মার্ট স্ক্রিপ্ট', chip: 'Auto Check', color: isLight ? '#65A30D' : '#A3E635', lightTint: '#F7FEE7', tab: 'studio' },
+    { id: '03', x: 400, y: 28, label: 'Auto Video', bn: 'অটো ভিডিও', chip: 'HD Vertical', color: isLight ? '#7C3AED' : '#A855F7', lightTint: '#FAF5FF', tab: 'studio' },
+    { id: '04', x: 585, y: 28, label: '1-Tap Approve', bn: '১-ট্যাপ অ্যাপ্রুভ', chip: 'Phone & Web', color: isLight ? '#0891B2' : '#06B6D4', lightTint: '#ECFEFF', tab: 'approvals' },
+    { id: '05', x: 400, y: 122, label: 'Auto Publish', bn: 'অটো পাবলিশ', chip: `${publishTime} Peak`, color: isLight ? '#059669' : '#10B981', lightTint: '#ECFDF5', tab: 'approvals' },
+    { id: '06', x: 140, y: 122, label: 'Smart Growth', bn: 'স্মার্ট গ্রোথ', chip: 'Learn & Scale', color: isLight ? '#D97706' : '#F59E0B', lightTint: '#FFFBEB', tab: 'analytics' },
   ];
 
   const handleModalApprove = async (reel: ReelItem) => {
@@ -159,22 +158,20 @@ export const DashboardView: React.FC<Props> = ({
       {/* Compact Visual Header */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          <div className="animate-pulse-glow flex h-11 w-11 items-center justify-center rounded-2xl bg-[#C8FF00] text-slate-950">
-            <Sparkles className="h-5 w-5" />
-          </div>
+          <BrandLogo size="lg" animated />
           <div>
             <h1 className="text-xl font-extrabold tracking-tight text-white sm:text-2xl">
-              {langUI === 'bn' ? 'অটোনোমাস রিল স্টুডিও' : 'Autonomous Reel Studio'}
+              {langUI === 'bn' ? 'স্মার্ট রিল ক্রিয়েটর স্টুডিও' : 'Smart Reel Creator Studio'}
             </h1>
             <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
               <span className="inline-flex items-center gap-1 font-semibold text-emerald-400">
                 <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-                FFmpeg {health?.ffmpeg_available ? 'Ready' : 'Off'}
+                {langUI === 'bn' ? 'ভিডিও ইঞ্জিন প্রস্তুত' : 'Video Studio Ready'}
               </span>
               <span>·</span>
-              <span className="font-mono">{resolution}</span>
+              <span>HD {resolution === '1080x1920' ? 'Vertical' : resolution}</span>
               <span>·</span>
-              <span>{health?.tts_provider || 'edge_tts'}</span>
+              <span>{langUI === 'bn' ? 'ফ্রি ভয়েস সক্রিয়' : 'Natural Voice Active'}</span>
             </div>
           </div>
         </div>
@@ -228,10 +225,10 @@ export const DashboardView: React.FC<Props> = ({
             tab: 'approvals' as TabKey,
           },
           {
-            label: langUI === 'bn' ? 'API ভল্ট' : 'Connected APIs',
+            label: langUI === 'bn' ? 'কানেক্টেড অ্যাপস' : 'Connected Apps',
             val: `${health?.configured_api_count ?? 0}/9`,
-            chip: `${stats?.hooks_count ?? 0} Hooks`,
-            icon: KeyRound,
+            chip: `${stats?.hooks_count ?? 0} Openers`,
+            icon: Sliders,
             color: isLight ? '#7C3AED' : '#A855F7',
             data: SPARK_HOOKS,
             tab: 'settings' as TabKey,
@@ -374,59 +371,32 @@ export const DashboardView: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* Filterable + Paginated Reel Gallery with Quick-View Detail Modal */}
-      <div className="space-y-3.5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <h2 className="text-sm font-bold text-white">
-              {langUI === 'bn' ? 'স্টুডিও রিল গ্যালারি' : 'Reel Gallery'} ({totalReels})
-            </h2>
-            <button
-              onClick={() => onNavigate('studio')}
-              className="inline-flex items-center gap-1 text-xs font-bold text-[#C8FF00] hover:underline cursor-pointer"
-            >
-              {langUI === 'bn' ? 'স্টুডিও' : 'Studio'}
-              <ArrowUpRight className="h-3.5 w-3.5" />
-            </button>
-          </div>
-
-          <div className="flex items-center gap-2">
-            {activeFilterCount > 0 && (
-              <button
-                onClick={() => {
-                  setSearch('');
-                  setStatusFilter('');
-                  setStyleFilter('');
-                  setPage(1);
-                }}
-                className="inline-flex items-center gap-1 rounded-xl border border-slate-800 bg-[#10141F] px-2.5 py-1.5 text-[11px] font-semibold text-slate-400 hover:text-white cursor-pointer"
-              >
-                <X className="h-3 w-3" /> Reset
-              </button>
-            )}
-            <button
-              onClick={() => setFiltersOpen((o) => !o)}
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition cursor-pointer ${
-                filtersOpen || activeFilterCount > 0
-                  ? 'border-[#C8FF00] bg-[#C8FF00]/15 text-[#C8FF00]'
-                  : 'border-slate-800 bg-[#10141F] text-slate-300 hover:border-slate-700'
-              }`}
-              title="Toggle Search & Filters"
-            >
-              <SlidersHorizontal className="h-3.5 w-3.5" />
-              <span>{langUI === 'bn' ? 'ফিল্টার' : 'Filter'}</span>
-              {activeFilterCount > 0 && (
-                <span className="rounded-full bg-[#C8FF00] px-1.5 py-0.5 font-mono text-[10px] font-black text-slate-950">
-                  {activeFilterCount}
-                </span>
-              )}
-            </button>
-          </div>
-        </div>
-
-        {/* Collapsible Search + Select2 Filter Bar */}
-        {filtersOpen && (
-          <div className="animate-fade-up flex flex-wrap items-center gap-2.5 rounded-2xl border border-slate-800 bg-[#10141F] p-3">
+      {/* BLOCK: Self-Contained Reel Gallery with Inline Filter Drawer */}
+      <SectionBlock
+        title={langUI === 'bn' ? 'আপনার তৈরি ভিডিও গ্যালারি' : 'Your Video Gallery'}
+        count={totalReels}
+        icon={<Film className="h-4 w-4" />}
+        filterLabel={langUI === 'bn' ? 'ফিল্টার' : 'Filter'}
+        filterOpen={filtersOpen}
+        onToggleFilter={() => setFiltersOpen((o) => !o)}
+        activeFilterCount={activeFilterCount}
+        onResetFilters={() => {
+          setSearch('');
+          setStatusFilter('');
+          setStyleFilter('');
+          setPage(1);
+        }}
+        headerRight={
+          <button
+            onClick={() => onNavigate('studio')}
+            className="inline-flex items-center gap-1 rounded-xl border border-slate-800 bg-[#0A0D14] px-3 py-1.5 text-xs font-bold text-[#C8FF00] hover:border-[#C8FF00]/50 cursor-pointer"
+          >
+            {langUI === 'bn' ? 'স্টুডিও' : 'Open Studio'}
+            <ArrowUpRight className="h-3.5 w-3.5" />
+          </button>
+        }
+        filterContent={
+          <div className="flex flex-wrap items-center gap-2.5">
             <div className="relative flex-1 min-w-[200px]">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
               <input
@@ -435,7 +405,7 @@ export const DashboardView: React.FC<Props> = ({
                   setSearch(e.target.value);
                   setPage(1);
                 }}
-                placeholder={langUI === 'bn' ? 'রিল খুঁজুন...' : 'Search reels...'}
+                placeholder={langUI === 'bn' ? 'ভিডিও খুঁজুন...' : 'Search videos...'}
                 className="w-full rounded-xl border border-slate-800 bg-[#0A0D14] py-2 pl-8 pr-3 text-xs text-white placeholder-slate-500 focus:border-[#C8FF00] focus:outline-none"
               />
             </div>
@@ -450,10 +420,10 @@ export const DashboardView: React.FC<Props> = ({
               placeholder="All Status"
               searchPlaceholder="Filter status..."
               options={[
-                { value: 'ready_for_approval', label: 'Ready to Approve', badge: '1-TAP' },
+                { value: 'ready_for_approval', label: 'Ready to Post', badge: '1-TAP' },
                 { value: 'published', label: 'Published', badge: 'LIVE' },
-                { value: 'running', label: 'Rendering', badge: 'RUN' },
-                { value: 'rejected', label: 'Rejected', badge: 'OFF' },
+                { value: 'running', label: 'Creating', badge: 'RUN' },
+                { value: 'rejected', label: 'Declined', badge: 'OFF' },
               ]}
             />
 
@@ -475,83 +445,84 @@ export const DashboardView: React.FC<Props> = ({
               ]}
             />
           </div>
-        )}
+        }
+      >
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
+            {pagedReels.map((reel) => (
+              <div
+                key={reel.id}
+                onClick={() => setModalReel(reel)}
+                className="group relative aspect-[9/16] overflow-hidden rounded-2xl border border-slate-800 bg-[#0D111A] shadow-lg transition duration-300 hover:-translate-y-1 hover:border-[#C8FF00]/70 cursor-pointer"
+              >
+                {reel.cover_path ? (
+                  <img
+                    src={reel.cover_path}
+                    alt={reel.title}
+                    className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
+                  />
+                ) : (
+                  <div className="flex h-full w-full items-center justify-center bg-slate-900 text-slate-600">
+                    <Clapperboard className="h-8 w-8" />
+                  </div>
+                )}
 
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
-          {pagedReels.map((reel) => (
-            <div
-              key={reel.id}
-              onClick={() => setModalReel(reel)}
-              className="group relative aspect-[9/16] overflow-hidden rounded-2xl border border-slate-800 bg-[#0D111A] shadow-lg transition duration-300 hover:-translate-y-1 hover:border-[#C8FF00]/70 cursor-pointer"
-            >
-              {reel.cover_path ? (
-                <img
-                  src={reel.cover_path}
-                  alt={reel.title}
-                  className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
-                />
-              ) : (
-                <div className="flex h-full w-full items-center justify-center bg-slate-900 text-slate-600">
-                  <Clapperboard className="h-8 w-8" />
-                </div>
-              )}
+                <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/90 via-black/15 to-black/35" />
 
-              <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/90 via-black/15 to-black/35" />
-
-              <div className="absolute inset-x-2.5 top-2.5 flex items-center justify-between gap-1">
-                <span className="rounded-md bg-black/70 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white backdrop-blur-sm">
-                  {reel.duration_sec ? `${Math.round(reel.duration_sec)}s` : `${reel.progress}%`}
-                </span>
-                {reel.verdict === 'hit' ? (
-                  <span className="rounded-md bg-[#C8FF00] px-1.5 py-0.5 text-[10px] font-black text-slate-950">
-                    HIT 🔥
+                <div className="absolute inset-x-2.5 top-2.5 flex items-center justify-between gap-1">
+                  <span className="rounded-md bg-black/70 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white backdrop-blur-sm">
+                    {reel.duration_sec ? `${Math.round(reel.duration_sec)}s` : `${reel.progress}%`}
                   </span>
-                ) : reel.verdict === 'flop' ? (
-                  <span className="rounded-md bg-rose-500/90 px-1.5 py-0.5 text-[10px] font-bold text-white">
-                    FLOP
-                  </span>
-                ) : reel.status === 'ready_for_approval' ? (
-                  <span className="rounded-md bg-amber-400 px-1.5 py-0.5 text-[10px] font-black text-slate-950">
-                    APPROVE
-                  </span>
-                ) : null}
-              </div>
-
-              <div className="absolute inset-0 flex items-center justify-center opacity-0 transition group-hover:opacity-100">
-                <div className="flex h-11 w-11 items-center justify-center rounded-full bg-[#C8FF00] text-slate-950 shadow-xl">
-                  <Eye className="h-5 w-5" />
-                </div>
-              </div>
-
-              <div className="absolute inset-x-2.5 bottom-2.5">
-                <p className="line-clamp-2 text-xs font-bold leading-snug text-white drop-shadow">
-                  {reel.title}
-                </p>
-                <div className="mt-1 flex items-center justify-between text-[10px] text-slate-300">
-                  <span className="uppercase">{reel.language === 'bn' ? 'বাংলা' : 'EN'}</span>
-                  {reel.views > 0 ? (
-                    <span className="font-mono font-bold text-[#C8FF00]">
-                      {formatCompact(reel.views)}
+                  {reel.verdict === 'hit' ? (
+                    <span className="rounded-md bg-[#C8FF00] px-1.5 py-0.5 text-[10px] font-black text-slate-950">
+                      HIT 🔥
                     </span>
-                  ) : (
-                    <span className="font-mono text-slate-300">{reel.scheduled_time}</span>
-                  )}
+                  ) : reel.verdict === 'flop' ? (
+                    <span className="rounded-md bg-rose-500/90 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                      LOW
+                    </span>
+                  ) : reel.status === 'ready_for_approval' ? (
+                    <span className="rounded-md bg-amber-400 px-1.5 py-0.5 text-[10px] font-black text-slate-950">
+                      READY
+                    </span>
+                  ) : null}
+                </div>
+
+                <div className="absolute inset-0 flex items-center justify-center opacity-0 transition group-hover:opacity-100">
+                  <div className="flex h-11 w-11 items-center justify-center rounded-full bg-[#C8FF00] text-slate-950 shadow-xl">
+                    <Eye className="h-5 w-5" />
+                  </div>
+                </div>
+
+                <div className="absolute inset-x-2.5 bottom-2.5">
+                  <p className="line-clamp-2 text-xs font-bold leading-snug text-white drop-shadow">
+                    {reel.title}
+                  </p>
+                  <div className="mt-1 flex items-center justify-between text-[10px] text-slate-300">
+                    <span className="uppercase">{reel.language === 'bn' ? 'বাংলা' : 'EN'}</span>
+                    {reel.views > 0 ? (
+                      <span className="font-mono font-bold text-[#C8FF00]">
+                        {formatCompact(reel.views)}
+                      </span>
+                    ) : (
+                      <span className="font-mono text-slate-300">{reel.scheduled_time}</span>
+                    )}
+                  </div>
                 </div>
               </div>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
 
-        {/* Server-Side Pagination Bar */}
-        <PaginationBar
-          page={page}
-          pageSize={pageSize}
-          total={totalReels}
-          onPageChange={setPage}
-          onPageSizeChange={setPageSize}
-          pageSizeOptions={[6, 12, 18]}
-        />
-      </div>
+          <PaginationBar
+            page={page}
+            pageSize={pageSize}
+            total={totalReels}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+            pageSizeOptions={[6, 12, 18]}
+          />
+        </div>
+      </SectionBlock>
 
       {/* Reel Quick-View Detail Modal */}
       <DetailModal

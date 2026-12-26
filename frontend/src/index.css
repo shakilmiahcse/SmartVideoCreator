@@ -118,6 +118,36 @@ html.light .glow-lime {
   animation: pulseGlow 2.4s ease-in-out infinite;
 }
 
+@keyframes shimmerSlide {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+@keyframes popIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.95) translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.animate-pop-in {
+  animation: popIn 0.25s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-shimmer {
+  background: linear-gradient(90deg, transparent, rgba(200, 255, 0, 0.22), transparent);
+  background-size: 200% 100%;
+  animation: shimmerSlide 2.6s ease-in-out infinite;
+}
+
 /* ================================================================
    Business-Grade Light Mode Surface & Contrast Harmonizer
    Ensures all dark-authored studio panels render with crisp SaaS

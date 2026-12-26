@@ -16,7 +16,7 @@ import {
   Share2,
   ShieldCheck,
   Sliders,
-  Sparkles,
+  Wand2,
   XCircle,
   Zap,
 } from 'lucide-react';
@@ -227,10 +227,10 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
           </div>
           <div>
             <h1 className="text-base font-bold text-white">
-              {langUI === 'bn' ? 'সেটিংস ও API ভল্ট' : 'Settings & API Vault'}
+              {langUI === 'bn' ? 'সেটিংস ও কানেক্টেড অ্যাপস' : 'Settings & Connected Apps'}
             </h1>
             <div className="text-[11px] text-emerald-400 font-semibold">
-              {langUI === 'bn' ? 'রেকমেন্ডেড ডিফল্ট অটো-সেভড ✓' : 'Recommended defaults auto-saved ✓'}
+              {langUI === 'bn' ? 'রেকমেন্ডেড ডিফল্ট চালু আছে ✓' : 'Recommended defaults active ✓'}
             </div>
           </div>
         </div>
@@ -267,10 +267,10 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap rounded-xl border border-slate-800 bg-[#0E121C] p-1 gap-1">
           {[
-            { id: 'api', label: langUI === 'bn' ? 'API কী ও ইন্টিগ্রেশন' : 'API Keys & Integrations', icon: KeyRound },
+            { id: 'api', label: langUI === 'bn' ? 'কানেক্টেড অ্যাপস' : 'Connected Apps', icon: KeyRound },
             { id: 'video', label: langUI === 'bn' ? 'ভিডিও, ভয়েস ও ক্যাপশন' : 'Video, Voice & Captions', icon: Clapperboard },
-            { id: 'strategy', label: langUI === 'bn' ? 'AI ব্রেইন ও ব্র্যান্ড স্ট্র্যাটেজি' : 'AI Brain & Brand Strategy', icon: Sparkles },
-            { id: 'automation', label: langUI === 'bn' ? 'অটোমেশন ও অ্যানালিটিক্স রুলস' : 'Automation & Analytics Rules', icon: Clock },
+            { id: 'strategy', label: langUI === 'bn' ? 'ব্র্যান্ড স্টাইল ও লেখা' : 'Brand Style & Writing', icon: Wand2 },
+            { id: 'automation', label: langUI === 'bn' ? 'সময় ও অটো-গ্রোথ' : 'Schedule & Auto-Growth', icon: Clock },
           ].map((t) => {
             const Icon = t.icon;
             return (
@@ -290,7 +290,7 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
 
         <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-[11px] font-semibold text-emerald-300">
           <ShieldCheck className="h-3.5 w-3.5" />
-          {langUI === 'bn' ? 'পার-ইউজার রেকমেন্ডেড ডিফল্ট সক্রিয় ✓' : 'Per-User Recommended Profile Active ✓'}
+          {langUI === 'bn' ? 'রেকমেন্ডেড প্রোফাইল সক্রিয় ✓' : 'Recommended Profile Active ✓'}
         </div>
       </div>
 
@@ -411,8 +411,8 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
                 <Clapperboard className="h-5 w-5" />
               </div>
               <div>
-                <h2 className="text-sm font-bold text-white">FFmpeg Video Output Engine</h2>
-                <p className="text-[11px] text-slate-400">Dynamically controls every exported MP4 resolution, FPS, quality & motion</p>
+                <h2 className="text-sm font-bold text-white">Video Output & Format</h2>
+                <p className="text-[11px] text-slate-400">Pick your video shape, smoothness, and visual quality</p>
               </div>
             </div>
 
@@ -474,16 +474,16 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
 
               <div>
                 <div className="mb-1 flex items-center justify-between">
-                  <label className="text-xs font-semibold text-slate-300">Quality (CRF)</label>
+                  <label className="text-xs font-semibold text-slate-300">Video Quality</label>
                 </div>
                 <select
                   value={form.video_crf || '21'}
                   onChange={(e) => setVal('video_crf', e.target.value)}
                   className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3 py-2.5 text-xs text-white"
                 >
-                  <option value="18">CRF 18 (Master)</option>
-                  <option value="21">CRF 21 (Rec)</option>
-                  <option value="25">CRF 25 (Fast)</option>
+                  <option value="18">Ultra HD (Master)</option>
+                  <option value="21">Balanced HD (Rec)</option>
+                  <option value="25">Light & Fast</option>
                 </select>
               </div>
 
@@ -780,7 +780,7 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
           <div className="rounded-2xl border border-slate-800 bg-[#10141F] p-5 space-y-4">
             <div className="flex items-center gap-2.5 border-b border-slate-800 pb-3">
               <div className="rounded-xl bg-emerald-500/15 p-2 text-emerald-400">
-                <Sparkles className="h-5 w-5" />
+                <Wand2 className="h-5 w-5" />
               </div>
               <div>
                 <h2 className="text-sm font-bold text-white">Brand Persona & Prompt Guardrails</h2>

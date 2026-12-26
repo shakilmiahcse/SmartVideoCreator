@@ -9,7 +9,6 @@ import {
   Play,
   Send,
   ShieldCheck,
-  Sparkles,
   Terminal,
   Trash2,
   Wand2,
@@ -109,13 +108,13 @@ const renderStyleCards = (isLight: boolean) => {
 };
 
 const PIPELINE_STEPS = [
-  { key: 'strategy_hook', label: 'Strategy' },
+  { key: 'strategy_hook', label: 'Idea' },
   { key: 'script_agent', label: 'Script' },
-  { key: 'fact_check', label: 'Fact QA' },
+  { key: 'fact_check', label: 'Check' },
   { key: 'voiceover_agent', label: 'Voice' },
-  { key: 'visual_agent', label: 'Frames' },
-  { key: 'frame_check', label: 'Vision' },
-  { key: 'ffmpeg_render', label: 'FFmpeg' },
+  { key: 'visual_agent', label: 'Visuals' },
+  { key: 'frame_check', label: 'Review' },
+  { key: 'ffmpeg_render', label: 'Export' },
   { key: 'awaiting_approval', label: 'Ready' },
 ];
 
@@ -380,7 +379,7 @@ export const ReelStudioView: React.FC<Props> = ({
             <Select2
               value={topicOptions.some((o) => o.value === topic) ? topic : ''}
               onChange={(v) => setTopic(v)}
-              placeholder={langUI === 'bn' ? 'কনটেন্ট ম্যাপ থেকে টপিক খুঁজুন...' : 'Pick topic from Content Map (Select2)...'}
+              placeholder={langUI === 'bn' ? 'টপিক প্ল্যানার থেকে বেছে নিন...' : 'Choose a topic from your planner...'}
               searchPlaceholder="Search topics..."
               options={topicOptions}
             />
@@ -397,8 +396,8 @@ export const ReelStudioView: React.FC<Props> = ({
             <Select2
               value={hookOptions.some((o) => o.value === customHook) ? customHook : ''}
               onChange={(v) => setCustomHook(v)}
-              placeholder={langUI === 'bn' ? 'হুক ব্যাংক থেকে সেরা হুক খুঁজুন...' : 'Pick winning hook from Bank (Select2)...'}
-              searchPlaceholder="Search viral hooks..."
+              placeholder={langUI === 'bn' ? 'সেরা ওপেনিং লাইন বেছে নিন...' : 'Choose a winning opening line...'}
+              searchPlaceholder="Search opening lines..."
               options={hookOptions}
             />
             <input
@@ -475,8 +474,8 @@ export const ReelStudioView: React.FC<Props> = ({
             disabled={launching}
             className="glow-lime flex w-full items-center justify-center gap-2 rounded-xl bg-[#C8FF00] py-3 text-sm font-bold text-slate-950 transition hover:-translate-y-0.5 hover:bg-[#d8ff40] disabled:opacity-60 cursor-pointer"
           >
-            {launching ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
-            {launching ? 'Rendering...' : langUI === 'bn' ? '৯:১৬ রিল তৈরি করুন' : 'Generate 9:16 Reel'}
+            {launching ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4 fill-slate-950" />}
+            {launching ? 'Creating Video...' : langUI === 'bn' ? 'ভিডিও তৈরি করুন' : 'Create Short Video'}
           </button>
         </form>
 

@@ -115,12 +115,12 @@ export const AdminUsersView: React.FC<Props> = ({ currentUser, langUI, onRefresh
         <div>
           <h1 className="flex items-center gap-2 text-lg font-bold text-white">
             <ShieldCheck className="h-5 w-5 text-[#C8FF00]" />
-            {langUI === 'bn' ? 'অ্যাডমিন ইউজার অ্যাপ্রুভাল ও VPS সিকিউরিটি' : 'Admin Access Control & User Approvals'}
+            {langUI === 'bn' ? 'টিম মেম্বার ও অ্যাক্সেস অনুমোদন' : 'Team Members & Access Approvals'}
           </h1>
           <p className="mt-1 text-xs text-slate-400">
             {langUI === 'bn'
-              ? 'নতুন কেউ রেজিস্ট্রেশন করলে এখানে আসবে—আপনি Approve না করা পর্যন্ত সে কিছুই ব্যবহার করতে পারবে না।'
-              : 'Every newly registered user is locked by default until you approve them below.'}
+              ? 'নতুন কেউ সাইন আপ করলে এখানে দেখাবে—আপনি Approve না করা পর্যন্ত সে স্টুডিও ব্যবহার করতে পারবে না।'
+              : 'New signups stay locked until you approve them below.'}
           </p>
         </div>
         <div className="flex items-center gap-3 text-xs">
@@ -355,7 +355,7 @@ export const AdminUsersView: React.FC<Props> = ({ currentUser, langUI, onRefresh
       <div className="rounded-2xl border border-slate-800 bg-[#10141F] p-5">
         <h3 className="flex items-center gap-2 text-sm font-bold text-white">
           <KeyRound className="h-4 w-4 text-[#C8FF00]" />
-          {langUI === 'bn' ? 'অ্যাডমিন পাসওয়ার্ড পরিবর্তন করুন (VPS-এর জন্য জরুরি)' : 'Change Your Account Password (Recommended for VPS)'}
+          {langUI === 'bn' ? 'আপনার পাসওয়ার্ড পরিবর্তন করুন' : 'Update Your Account Password'}
         </h3>
         <form onSubmit={handleChangePassword} className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
           <input

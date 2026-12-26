@@ -2,8 +2,8 @@ import React, { useEffect, useLayoutEffect, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
+  CheckCircle2,
   Compass,
-  Sparkles,
   X,
 } from 'lucide-react';
 import type { TabKey } from '../types';
@@ -75,20 +75,20 @@ export const TechTourModal: React.FC<Props> = ({
       target: 'nav-dashboard',
       tab: 'dashboard',
       needsSidebar: true,
-      badge: 'MENU 01 · COMMAND CENTER',
-      titleEn: 'Command Center & Live Agent Map',
-      titleBn: 'কমান্ড সেন্টার ও ১০-এজেন্ট লাইভ ম্যাপ',
+      badge: '01 · HOME',
+      titleEn: 'Home & Live Workflow Map',
+      titleBn: 'হোম ও অটোমেশন ম্যাপ',
       descEn:
-        'Your executive home screen. Monitor total reels produced, pending approvals, connected APIs, and click any node in the 10-agent flowchart.',
+        'See your total views, videos ready to post, and your step-by-step video workflow at a glance. Click any card to jump straight there.',
       descBn:
-        'এটি আপনার মূল ড্যাশবোর্ড। মোট তৈরি রিল, পেন্ডিং অ্যাপ্রুভাল, কানেক্টেড API এবং ১০-এজেন্ট ফ্লোচার্ট ম্যাপ এখান থেকেই একনজরে নিয়ন্ত্রণ করতে পারবেন।',
+        'একনজরে আপনার মোট ভিউ, পোস্টের জন্য তৈরি ভিডিও এবং পুরো কাজের ধাপগুলো দেখুন। যেকোনো কার্ডে ক্লিক করলেই সরাসরি সেখানে চলে যাবে।',
       pointsEn: [
-        'Real-time FFmpeg & AI engine health badges',
-        'Interactive 10-agent map — click any stage to jump in',
+        'Track views, hits & pending reviews visually',
+        'Click any workflow step to open that section',
       ],
       pointsBn: [
-        'লাইভ FFmpeg ও AI ইঞ্জিন স্ট্যাটাস ইন্ডিকেটর',
-        '১০-এজেন্ট ফ্লোচার্ট — যেকোনো নোডে ক্লিক করে সরাসরি সেই ধাপে যান',
+        'ভিজ্যুয়াল চার্টে মোট ভিউ ও তৈরি ভিডিও দেখুন',
+        'যেকোনো ধাপে ক্লিক করে সরাসরি সেই পেজে যান',
       ],
       renderGraphic: (l) => {
         const p = palette(l);
@@ -119,20 +119,20 @@ export const TechTourModal: React.FC<Props> = ({
       target: 'nav-studio',
       tab: 'studio',
       needsSidebar: true,
-      badge: 'MENU 02 · REEL STUDIO',
-      titleEn: 'Reel Studio — Script to 1080×1920 MP4',
-      titleBn: 'রিল স্টুডিও — স্ক্রিপ্ট থেকে ১০৮০×১৯২০ MP4',
+      badge: '02 · CREATE VIDEO',
+      titleEn: 'Create HD Short Videos Automatically',
+      titleBn: 'অটোমেটিক HD শর্ট ভিডিও বানান',
       descEn:
-        'Generate full vertical reels in English or বাংলা. Pick 1 of 5 visual styles, watch live agent progress, inspect Fact-Check & Frame QA, and preview your MP4.',
+        'Pick a topic, language (English or বাংলা), and visual style. Your studio writes the script, checks facts, records natural voice, adds captions, and builds the video.',
       descBn:
-        'ইংরেজি বা বাংলায় পূর্ণাঙ্গ ৯:১৬ রিল বানান। ৫টি স্টাইলের একটি বেছে নিন, লাইভ প্রগ্রেস দেখুন, ফ্যাক্ট-চেক যাচাই করুন এবং এখানেই MP4 প্রিভিউ ও ডাউনলোড করুন।',
+        'টপিক, ভাষা (বাংলা/ইংরেজি) ও পছন্দের স্টাইল বেছে নিন। স্টুডিও নিজেই স্ক্রিপ্ট, ভয়েসওভার ও ক্যাপশনসহ রেডি ভিডিও বানিয়ে দেবে।',
       pointsEn: [
-        'Auto-writes script, runs Fact-Check & records Neural Voice',
-        'Burns kinetic word-synced captions + generates Cover PNG',
+        '5 visual styles — click the preview you like best',
+        'Watch, download & approve right from your screen',
       ],
       pointsBn: [
-        'ক্লড স্ক্রিপ্ট, অটো ফ্যাক্ট-চেক ও নিউরাল ভয়েসওভার তৈরি করে',
-        'ওয়ার্ড-বাই-ওয়ার্ড কাইনেটিক ক্যাপশন ও কভার থাম্বনেইল বানায়',
+        '৫টি ভিজ্যুয়াল স্টাইল — ছবি দেখেই পছন্দের স্টাইল বেছে নিন',
+        'এখানেই ভিডিও প্লে, ডাউনলোড ও অ্যাপ্রুভ করুন',
       ],
       renderGraphic: (l) => {
         const p = palette(l);
@@ -332,20 +332,20 @@ export const TechTourModal: React.FC<Props> = ({
             target: 'nav-admin',
             tab: 'admin' as TabKey,
             needsSidebar: true,
-            badge: 'MENU 07 · ADMIN APPROVALS',
-            titleEn: 'VPS Security & Admin User Approvals',
-            titleBn: 'VPS সিকিউরিটি ও অ্যাডমিন ইউজার অ্যাপ্রুভাল',
+            badge: '07 · TEAM & ACCESS',
+            titleEn: 'Team Access & Admin Approvals',
+            titleBn: 'টিম অ্যাক্সেস ও অ্যাডমিন অনুমোদন',
             descEn:
-              'Full access control for your VPS deployment. Newly registered users are locked on a Pending screen until you click Approve here. Change your admin password here too.',
+              'Keep your workspace private. New signups stay locked until you click Approve here. You can also update your password anytime.',
             descBn:
-              'VPS-এ নতুন কেউ রেজিস্ট্রেশন করলে এখানে পেন্ডিং হিসেবে দেখাবে—আপনি Approve না করা পর্যন্ত সে কিছুই করতে পারবে না। এখান থেকেই অ্যাডমিন পাসওয়ার্ডও বদলান।',
+              'নতুন কেউ সাইন আপ করলে এখানে অপেক্ষমাণ থাকবে—আপনি Approve না করা পর্যন্ত সে স্টুডিও ব্যবহার করতে পারবে না।',
             pointsEn: [
-              'Approve, Suspend, Promote to Admin, or Delete accounts',
-              'Built-in password changer for instant VPS hardening',
+              'Approve, pause, or remove team members in 1 click',
+              'Update your admin password safely from one place',
             ],
             pointsBn: [
-              '১ ক্লিকে ইউজার Approve, Suspend, Role পরিবর্তন বা Delete করুন',
-              'VPS ডিপ্লয়ের পর এখান থেকেই ডিফল্ট পাসওয়ার্ড পরিবর্তন করুন',
+              '১ ক্লিকে নতুন মেম্বার Approve বা Remove করুন',
+              'এখান থেকেই সহজে পাসওয়ার্ড পরিবর্তন করুন',
             ],
             renderGraphic: (l: boolean) => {
               const p = palette(l);
@@ -626,7 +626,7 @@ export const TechTourModal: React.FC<Props> = ({
             <div className="mt-2.5 space-y-1.5">
               {(langUI === 'bn' ? current.pointsBn : current.pointsEn).map((pt, i) => (
                 <div key={i} className="flex items-start gap-2 text-xs text-slate-200">
-                  <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#C8FF00]" />
+                  <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#C8FF00]" />
                   <span>{pt}</span>
                 </div>
               ))}

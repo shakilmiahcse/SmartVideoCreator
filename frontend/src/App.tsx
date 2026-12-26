@@ -3,16 +3,15 @@ import {
   CheckCircle2,
   Clapperboard,
   Compass,
-  KeyRound,
+  Flame,
   LayoutDashboard,
   Loader2,
   LogOut,
   Menu,
   Moon,
-  Radar,
   RefreshCw,
   ShieldCheck,
-  Sparkles,
+  Sliders,
   Sun,
   TrendingUp,
   X,
@@ -27,6 +26,7 @@ import { DashboardView } from './components/DashboardView';
 import { ReelStudioView } from './components/ReelStudioView';
 import { StrategyView } from './components/StrategyView';
 import { TechTourModal } from './components/TechTourModal';
+import { BrandLogo } from './components/ui/BrandLogo';
 import { useSwal } from './components/ui/SweetAlert';
 import type {
   HealthData,
@@ -182,7 +182,7 @@ export default function App() {
       <div className="flex min-h-screen items-center justify-center bg-[#080A0F]">
         <div className="flex flex-col items-center gap-3">
           <Loader2 className="h-8 w-8 animate-spin text-[#C8FF00]" />
-          <span className="text-xs font-semibold text-slate-400">Verifying VPS session...</span>
+          <span className="text-xs font-semibold text-slate-400">Opening your studio...</span>
         </div>
       </div>
     );
@@ -211,30 +211,30 @@ export default function App() {
     icon: React.FC<{ className?: string }>;
     badge?: number;
   }> = [
-    { key: 'dashboard', label: 'Command Center', bnLabel: 'কমান্ড সেন্টার', icon: LayoutDashboard },
-    { key: 'studio', label: 'Reel Studio', bnLabel: 'রিল স্টুডিও', icon: Clapperboard, badge: reels.length || undefined },
-    { key: 'strategy', label: 'Research & Strategy', bnLabel: 'রিসার্চ ও স্ট্র্যাটেজি', icon: Radar },
+    { key: 'dashboard', label: 'Home', bnLabel: 'হোম', icon: LayoutDashboard },
+    { key: 'studio', label: 'Create Video', bnLabel: 'ভিডিও বানান', icon: Clapperboard, badge: reels.length || undefined },
+    { key: 'strategy', label: 'Trending Ideas', bnLabel: 'ট্রেন্ডিং আইডিয়া', icon: Flame },
     {
       key: 'approvals',
-      label: 'Approval Queue',
-      bnLabel: 'অ্যাপ্রুভাল কিউ',
+      label: 'Ready to Post',
+      bnLabel: 'পোস্টের জন্য প্রস্তুত',
       icon: CheckCircle2,
       badge: health?.stats.ready_approval || undefined,
     },
-    { key: 'analytics', label: 'Analytics & Loop', bnLabel: 'অ্যানালিটিক্স লুপ', icon: TrendingUp },
+    { key: 'analytics', label: 'Growth & Insights', bnLabel: 'গ্রোথ ও ফলাফল', icon: TrendingUp },
     {
       key: 'settings',
-      label: 'Settings & API Vault',
-      bnLabel: 'সেটিংস ও API ভল্ট',
-      icon: KeyRound,
+      label: 'Settings & Apps',
+      bnLabel: 'সেটিংস ও অ্যাপস',
+      icon: Sliders,
       badge: health ? health.configured_api_count : undefined,
     },
     ...(user.role === 'admin'
       ? [
           {
             key: 'admin' as TabKey,
-            label: 'Admin Approvals',
-            bnLabel: 'অ্যাডমিন অ্যাপ্রুভাল',
+            label: 'Team & Access',
+            bnLabel: 'টিম ও অনুমোদন',
             icon: ShieldCheck,
             badge: pendingUsersCount || undefined,
           },
@@ -262,13 +262,11 @@ export default function App() {
       >
         <div className="flex items-center justify-between border-b border-slate-800/80 px-5 py-4">
           <div className="flex items-center gap-2.5">
-            <div className="glow-lime flex h-9 w-9 items-center justify-center rounded-xl bg-[#C8FF00] text-slate-950">
-              <Sparkles className="h-5 w-5" />
-            </div>
+            <BrandLogo size="md" />
             <div>
-              <div className="text-sm font-extrabold tracking-tight text-white">ReelForge AI</div>
+              <div className="text-sm font-extrabold tracking-tight text-white">ReelForge</div>
               <div className="text-[10px] font-semibold uppercase tracking-widest text-[#C8FF00]">
-                VPS Studio v2.0
+                Creator Studio
               </div>
             </div>
           </div>
@@ -321,17 +319,17 @@ export default function App() {
         <div className="border-t border-slate-800/80 p-3.5 space-y-2.5">
           <div className="rounded-xl border border-slate-800 bg-[#0E1320] p-3 text-[11px]">
             <div className="flex items-center justify-between">
-              <span className="text-slate-400">Engine</span>
+              <span className="text-slate-400">Studio</span>
               <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-400">
                 <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-                {backendError ? 'Offline' : 'Online'}
+                {backendError ? 'Offline' : 'Ready'}
               </span>
             </div>
             <div className="mt-1.5 flex items-center justify-between text-slate-400">
-              <span>AI Brain</span>
+              <span>Mode</span>
               <span className="font-mono text-[10px] text-[#C8FF00]">
                 {health?.active_llm.provider === 'local_smart_demo'
-                  ? 'Free Preview'
+                  ? 'Built-in Smart'
                   : health?.active_llm.provider.toUpperCase() || '...'}
               </span>
             </div>
@@ -373,28 +371,30 @@ export default function App() {
                   : navItems.find((n) => n.key === activeTab)?.label}
               </h2>
               <p className="hidden text-[11px] text-slate-500 sm:block">
-                VPS Autonomous Reel Factory · FastAPI + FFmpeg + Multi-Agent AI
+                {langUI === 'bn'
+                  ? 'স্মার্ট ভিডিও ক্রিয়েটর ও অটো-পাবলিশার'
+                  : 'Smart Video Creator & Auto-Publisher'}
               </p>
             </div>
           </div>
 
           <div data-tour="topbar-controls" className="flex items-center gap-2">
-            {/* Graphical Tech Tour Button */}
+            {/* Quick Guide Tour Button */}
             <button
               onClick={() => setTourOpen(true)}
               className="inline-flex items-center gap-1.5 rounded-xl border border-[#C8FF00]/40 bg-[#C8FF00]/10 px-3 py-1.5 text-xs font-bold text-[#C8FF00] hover:bg-[#C8FF00]/20 cursor-pointer"
             >
               <Compass className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">{langUI === 'bn' ? 'টেক টোর' : 'Tech Tour'}</span>
+              <span className="hidden sm:inline">{langUI === 'bn' ? 'সহজ গাইড' : 'Quick Guide'}</span>
             </button>
 
-            {/* Quick API Vault shortcut */}
+            {/* Quick Settings shortcut */}
             <button
               onClick={() => setActiveTab('settings')}
               className="hidden items-center gap-1.5 rounded-xl border border-slate-800 bg-[#10141F] px-3 py-1.5 text-xs font-semibold text-slate-300 hover:border-[#C8FF00]/50 hover:text-[#C8FF00] md:inline-flex cursor-pointer"
             >
-              <KeyRound className="h-3.5 w-3.5 text-[#C8FF00]" />
-              API ({health?.configured_api_count ?? 0})
+              <Sliders className="h-3.5 w-3.5 text-[#C8FF00]" />
+              {langUI === 'bn' ? 'অ্যাপস' : 'Apps'} ({health?.configured_api_count ?? 0})
             </button>
 
             {/* Dark / Light Theme Toggle */}

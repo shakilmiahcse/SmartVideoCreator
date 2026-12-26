@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { CheckCircle2, Clock, Eye, Search, Send, SlidersHorizontal, ThumbsDown, Video } from 'lucide-react';
+import { CheckCircle2, Clock, Eye, Search, Send, ThumbsDown, Video } from 'lucide-react';
 import { Bar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis } from 'recharts';
 import { api } from '../api';
 import type { ReelItem } from '../types';
@@ -7,6 +7,7 @@ import { StatusPill } from './DashboardView';
 import { ChartTooltip } from './ui/ChartTooltip';
 import { DetailModal } from './ui/DetailModal';
 import { PaginationBar } from './ui/PaginationBar';
+import { SectionBlock } from './ui/SectionBlock';
 import { Select2 } from './ui/Select2';
 import { useSwal } from './ui/SweetAlert';
 
@@ -161,33 +162,22 @@ export const ApprovalsView: React.FC<Props> = ({ reels, settingsMap, theme, lang
         </div>
       </div>
 
-      {/* Header + Collapsible Filter Toggle */}
-      <div className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h3 className="text-sm font-bold text-white">
-            {langUI === 'bn' ? 'অ্যাপ্রুভাল কিউ' : 'Pending Review'} ({filteredPending.length})
-          </h3>
-          <button
-            type="button"
-            onClick={() => setFiltersOpen((o) => !o)}
-            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition cursor-pointer ${
-              filtersOpen || activeFilterCount > 0
-                ? 'border-[#C8FF00] bg-[#C8FF00]/15 text-[#C8FF00]'
-                : 'border-slate-800 bg-[#10141F] text-slate-300 hover:border-slate-700'
-            }`}
-          >
-            <SlidersHorizontal className="h-3.5 w-3.5" />
-            <span>{langUI === 'bn' ? 'ফিল্টার' : 'Filter'}</span>
-            {activeFilterCount > 0 && (
-              <span className="rounded-full bg-[#C8FF00] px-1.5 py-0.5 font-mono text-[10px] font-black text-slate-950">
-                {activeFilterCount}
-              </span>
-            )}
-          </button>
-        </div>
-
-        {filtersOpen && (
-          <div className="animate-fade-up flex flex-wrap items-center gap-2.5 rounded-2xl border border-slate-800 bg-[#10141F] p-3">
+      {/* Self-Contained Pending Approval Block with Inline Filter Drawer */}
+      <SectionBlock
+        title={langUI === 'bn' ? 'পোস্টের জন্য প্রস্তুত ভিডিও' : 'Videos Ready for Approval'}
+        count={filteredPending.length}
+        icon={<CheckCircle2 className="h-4 w-4" />}
+        filterLabel={langUI === 'bn' ? 'ফিল্টার' : 'Filter'}
+        filterOpen={filtersOpen}
+        onToggleFilter={() => setFiltersOpen((o) => !o)}
+        activeFilterCount={activeFilterCount}
+        onResetFilters={() => {
+          setSearch('');
+          setLangFilter('');
+          setPage(1);
+        }}
+        filterContent={
+          <div className="flex flex-wrap items-center gap-2.5">
             <div className="relative flex-1 min-w-[200px]">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
               <input
@@ -196,7 +186,7 @@ export const ApprovalsView: React.FC<Props> = ({ reels, settingsMap, theme, lang
                   setSearch(e.target.value);
                   setPage(1);
                 }}
-                placeholder="Search pending approvals..."
+                placeholder={langUI === 'bn' ? 'ভিডিও খুঁজুন...' : 'Search ready videos...'}
                 className="w-full rounded-xl border border-slate-800 bg-[#0A0D14] py-2 pl-8 pr-3 text-xs text-white focus:border-[#C8FF00] focus:outline-none"
               />
             </div>
@@ -207,103 +197,104 @@ export const ApprovalsView: React.FC<Props> = ({ reels, settingsMap, theme, lang
                 setLangFilter(v);
                 setPage(1);
               }}
-              placeholder="All Languages"
+              placeholder="Language"
               options={[
                 { value: 'en', label: 'English', badge: 'EN' },
                 { value: 'bn', label: 'বাংলা', badge: 'BN' },
               ]}
             />
           </div>
-        )}
-      </div>
-
-      {/* Visual 9:16 Review Deck */}
-      {pagedPending.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-slate-800 bg-[#0D111A] py-12 text-center">
-          <Video className="mx-auto h-9 w-9 text-slate-600" />
-          <p className="mt-2 text-xs font-semibold text-slate-400">Queue Clear ✓</p>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-          {pagedPending.map((reel) => (
-            <div
-              key={reel.id}
-              className="flex flex-col gap-4 rounded-2xl border border-slate-800 bg-[#10141F] p-4 sm:flex-row transition hover:border-[#C8FF00]/40"
-            >
-              <div className="aspect-[9/16] w-full shrink-0 overflow-hidden rounded-2xl border border-slate-800 bg-black sm:w-40">
-                {reel.video_path ? (
-                  <video src={reel.video_path} poster={reel.cover_path || undefined} controls playsInline className="h-full w-full object-cover" />
-                ) : reel.cover_path ? (
-                  <img src={reel.cover_path} alt={reel.title} className="h-full w-full object-cover" />
-                ) : null}
-              </div>
-              <div className="flex flex-1 flex-col justify-between space-y-3">
-                <div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-xs font-bold text-[#C8FF00]">#{reel.id} · {reel.duration_sec}s</span>
-                    <StatusPill status={reel.status} />
-                  </div>
-                  <h4 className="mt-1.5 text-base font-bold text-white">{reel.title}</h4>
-                  <p className="mt-1.5 line-clamp-3 text-xs text-slate-400">{reel.caption}</p>
-                  <div className="mt-3 flex flex-wrap gap-1.5">
-                    {reel.platforms.map((p) => (
-                      <span key={p} className="rounded-md bg-slate-900 px-2 py-0.5 text-[10px] font-bold uppercase text-slate-300 border border-slate-800">
-                        {p.replace('_shorts', '').replace('_reels', '')}
-                      </span>
-                    ))}
-                    <span className="rounded-md bg-[#C8FF00]/15 px-2 py-0.5 font-mono text-[10px] font-bold text-[#C8FF00]">
-                      ⏰ {reel.scheduled_time}
-                    </span>
-                  </div>
-                </div>
-                <div className="flex gap-2">
-                  <button
-                    disabled={busyId === reel.id}
-                    onClick={() => handleAction(reel, 'approve')}
-                    className="glow-lime flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#C8FF00] py-2.5 text-xs font-bold text-slate-950 hover:bg-[#d8ff40] cursor-pointer"
-                  >
-                    <CheckCircle2 className="h-3.5 w-3.5" /> Approve
-                  </button>
-                  <button
-                    onClick={() => setInspectReel(reel)}
-                    className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2.5 text-slate-300 hover:text-white cursor-pointer"
-                    title="Inspect details"
-                  >
-                    <Eye className="h-4 w-4" />
-                  </button>
-                  <button
-                    disabled={busyId === reel.id}
-                    onClick={() => handleResendTelegram(reel.id)}
-                    className="rounded-xl border border-sky-500/40 bg-sky-500/10 px-3 py-2.5 text-sky-300 hover:bg-sky-500/20 cursor-pointer"
-                    title="Send to Telegram"
-                  >
-                    <Send className="h-4 w-4" />
-                  </button>
-                  <button
-                    disabled={busyId === reel.id}
-                    onClick={() => handleAction(reel, 'reject')}
-                    className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2.5 text-rose-300 hover:bg-rose-500/20 cursor-pointer"
-                    title="Reject"
-                  >
-                    <ThumbsDown className="h-4 w-4" />
-                  </button>
-                </div>
-              </div>
+        }
+      >
+        <div className="space-y-4">
+          {pagedPending.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-slate-800 bg-[#0A0D14] py-12 text-center">
+              <Video className="mx-auto h-9 w-9 text-slate-600" />
+              <p className="mt-2 text-xs font-semibold text-slate-400">All Caught Up ✓</p>
             </div>
-          ))}
-        </div>
-      )}
+          ) : (
+            <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+              {pagedPending.map((reel) => (
+                <div
+                  key={reel.id}
+                  className="flex flex-col gap-4 rounded-2xl border border-slate-800 bg-[#0A0D14] p-4 sm:flex-row transition hover:border-[#C8FF00]/40"
+                >
+                  <div className="aspect-[9/16] w-full shrink-0 overflow-hidden rounded-2xl border border-slate-800 bg-black sm:w-40">
+                    {reel.video_path ? (
+                      <video src={reel.video_path} poster={reel.cover_path || undefined} controls playsInline className="h-full w-full object-cover" />
+                    ) : reel.cover_path ? (
+                      <img src={reel.cover_path} alt={reel.title} className="h-full w-full object-cover" />
+                    ) : null}
+                  </div>
+                  <div className="flex flex-1 flex-col justify-between space-y-3">
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono text-xs font-bold text-[#C8FF00]">#{reel.id} · {reel.duration_sec}s</span>
+                        <StatusPill status={reel.status} />
+                      </div>
+                      <h4 className="mt-1.5 text-base font-bold text-white">{reel.title}</h4>
+                      <p className="mt-1.5 line-clamp-3 text-xs text-slate-400">{reel.caption}</p>
+                      <div className="mt-3 flex flex-wrap gap-1.5">
+                        {reel.platforms.map((p) => (
+                          <span key={p} className="rounded-md bg-slate-900 px-2 py-0.5 text-[10px] font-bold uppercase text-slate-300 border border-slate-800">
+                            {p.replace('_shorts', '').replace('_reels', '')}
+                          </span>
+                        ))}
+                        <span className="rounded-md bg-[#C8FF00]/15 px-2 py-0.5 font-mono text-[10px] font-bold text-[#C8FF00]">
+                          ⏰ {reel.scheduled_time}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="flex gap-2">
+                      <button
+                        disabled={busyId === reel.id}
+                        onClick={() => handleAction(reel, 'approve')}
+                        className="glow-lime flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#C8FF00] py-2.5 text-xs font-bold text-slate-950 hover:bg-[#d8ff40] cursor-pointer"
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" /> Approve
+                      </button>
+                      <button
+                        onClick={() => setInspectReel(reel)}
+                        className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2.5 text-slate-300 hover:text-white cursor-pointer"
+                        title="View details"
+                      >
+                        <Eye className="h-4 w-4" />
+                      </button>
+                      <button
+                        disabled={busyId === reel.id}
+                        onClick={() => handleResendTelegram(reel.id)}
+                        className="rounded-xl border border-sky-500/40 bg-sky-500/10 px-3 py-2.5 text-sky-300 hover:bg-sky-500/20 cursor-pointer"
+                        title="Send to Telegram"
+                      >
+                        <Send className="h-4 w-4" />
+                      </button>
+                      <button
+                        disabled={busyId === reel.id}
+                        onClick={() => handleAction(reel, 'reject')}
+                        className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2.5 text-rose-300 hover:bg-rose-500/20 cursor-pointer"
+                        title="Decline"
+                      >
+                        <ThumbsDown className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
 
-      {filteredPending.length > pageSize && (
-        <PaginationBar
-          page={page}
-          pageSize={pageSize}
-          total={filteredPending.length}
-          onPageChange={setPage}
-          onPageSizeChange={setPageSize}
-          pageSizeOptions={[4, 8, 12]}
-        />
-      )}
+          {filteredPending.length > pageSize && (
+            <PaginationBar
+              page={page}
+              pageSize={pageSize}
+              total={filteredPending.length}
+              onPageChange={setPage}
+              onPageSizeChange={setPageSize}
+              pageSizeOptions={[4, 8, 12]}
+            />
+          )}
+        </div>
+      </SectionBlock>
 
       {/* Detail Inspection Modal */}
       <DetailModal
