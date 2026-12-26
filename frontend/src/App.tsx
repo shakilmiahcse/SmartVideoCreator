@@ -235,9 +235,9 @@ export default function App() {
 
   return (
     <div className="flex min-h-screen bg-[#080A0F] text-slate-100">
-      {/* Sidebar */}
+      {/* Sidebar — sticky full viewport height so top nav & bottom status/user stay pinned */}
       <aside
-        className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-slate-800/80 bg-[#0B0E16] transition-transform lg:static lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-40 flex h-screen w-64 shrink-0 flex-col border-r border-slate-800/80 bg-[#0B0E16] transition-transform lg:sticky lg:top-0 lg:translate-x-0 ${
           mobileMenu ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
@@ -258,7 +258,7 @@ export default function App() {
           </button>
         </div>
 
-        <nav className="flex-1 space-y-1 p-3">
+        <nav className="flex-1 space-y-1 overflow-y-auto p-3">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.key;
