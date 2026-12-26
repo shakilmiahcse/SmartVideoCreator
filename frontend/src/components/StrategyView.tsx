@@ -19,6 +19,7 @@ interface Props {
   research: ResearchOutlier[];
   hooks: HookItem[];
   topics: TopicItem[];
+  settingsMap: Record<string, string>;
   langUI: 'en' | 'bn';
   onRefreshAll: () => void;
   onGenerateFromTopic: (topic: string) => void;
@@ -28,27 +29,32 @@ export const StrategyView: React.FC<Props> = ({
   research,
   hooks,
   topics,
+  settingsMap,
   langUI,
   onRefreshAll,
   onGenerateFromTopic,
 }) => {
+  const outlierThreshold = parseFloat(settingsMap.outlier_multiplier_threshold || '10') || 10;
+  const defaultNiche = settingsMap.default_niche || 'AI Automation & Tech';
+  const defaultLang = settingsMap.default_language === 'bn' ? 'bn' : 'en';
+
   const [subTab, setSubTab] = useState<'outliers' | 'hooks' | 'topics'>('outliers');
 
   // YouTube scanner state
-  const [ytQuery, setYtQuery] = useState('AI automation workflow');
+  const [ytQuery, setYtQuery] = useState(defaultNiche);
   const [scanning, setScanning] = useState(false);
   const [scanMsg, setScanMsg] = useState<string | null>(null);
 
   // Add Hook form
   const [newHook, setNewHook] = useState('');
   const [hookCat, setHookCat] = useState('Question Hook');
-  const [hookLang, setHookLang] = useState('en');
-  const [hookMult, setHookMult] = useState('10.5');
+  const [hookLang, setHookLang] = useState<string>(defaultLang);
+  const [hookMult, setHookMult] = useState(String(outlierThreshold));
 
   // Add Topic form
   const [newTopic, setNewTopic] = useState('');
-  const [topicNiche, setTopicNiche] = useState('AI Automation & Tech');
-  const [topicLang, setTopicLang] = useState('en');
+  const [topicNiche, setTopicNiche] = useState(defaultNiche);
+  const [topicLang, setTopicLang] = useState<string>(defaultLang);
   const [topicNotes, setTopicNotes] = useState('');
 
   const handleScanYouTube = async (e: React.FormEvent) => {
@@ -177,7 +183,7 @@ export const StrategyView: React.FC<Props> = ({
               <div className="mb-3 flex items-center justify-between">
                 <h3 className="text-sm font-bold text-white">Outlier Multiplier Distribution</h3>
                 <span className="rounded-full bg-[#C8FF00]/15 px-2.5 py-0.5 text-[11px] font-bold text-[#C8FF00]">
-                  Threshold: 10× Normal Views
+                  Threshold: {outlierThreshold}× Normal Views
                 </span>
               </div>
               <div className="h-44 w-full">
@@ -190,7 +196,7 @@ export const StrategyView: React.FC<Props> = ({
                     />
                     <Bar dataKey="multiplier" radius={[6, 6, 0, 0]}>
                       {chartData.map((entry, idx) => (
-                        <Cell key={idx} fill={entry.multiplier >= 10 ? '#C8FF00' : '#334155'} />
+                        <Cell key={idx} fill={entry.multiplier >= outlierThreshold ? '#C8FF00' : '#334155'} />
                       ))}
                     </Bar>
                   </BarChart>

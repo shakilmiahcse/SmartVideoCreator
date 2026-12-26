@@ -50,10 +50,10 @@ def _estimate_word_timings(text: str, duration: float, offset: float = 0.0) -> L
     return timings
 
 
-async def _synthesize_edge_tts(text: str, voice: str, out_path: Path) -> Tuple[float, List[Dict[str, Any]]]:
+async def _synthesize_edge_tts(text: str, voice: str, out_path: Path, rate: str = "+4%") -> Tuple[float, List[Dict[str, Any]]]:
     import edge_tts
 
-    communicate = edge_tts.Communicate(text, voice=voice, rate="+4%")
+    communicate = edge_tts.Communicate(text, voice=voice, rate=rate or "+4%")
     word_timings: List[Dict[str, Any]] = []
     with open(out_path, "wb") as f:
         async for chunk in communicate.stream():
@@ -151,8 +151,9 @@ async def synthesize_scene_audio(
             if language == "bn"
             else settings.get("edge_voice_en") or "en-GB-RyanNeural"
         )
-        dur, words = await _synthesize_edge_tts(text, voice, out_path)
-        return dur, words, f"edge_tts:{voice}"
+        speech_rate = settings.get("tts_speech_rate") or "+4%"
+        dur, words = await _synthesize_edge_tts(text, voice, out_path, rate=speech_rate)
+        return dur, words, f"edge_tts:{voice} ({speech_rate})"
     except Exception as exc:
         dur, words = _generate_fallback_audio(text, out_path)
         return dur, words, f"fallback_silence:{str(exc)[:80]}"

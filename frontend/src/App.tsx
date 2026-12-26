@@ -69,6 +69,14 @@ export default function App() {
   const [loading, setLoading] = useState(false);
   const [backendError, setBackendError] = useState<string | null>(null);
 
+  const settingsMap = React.useMemo(() => {
+    const m: Record<string, string> = {};
+    settings.forEach((s) => {
+      m[s.key] = s.value;
+    });
+    return m;
+  }, [settings]);
+
   // Sync dark/light class on <html>
   useEffect(() => {
     const root = document.documentElement;
@@ -205,8 +213,8 @@ export default function App() {
     { key: 'analytics', label: 'Analytics & Loop', bnLabel: 'অ্যানালিটিক্স লুপ', icon: TrendingUp },
     {
       key: 'settings',
-      label: 'API Keys Vault',
-      bnLabel: 'API কী ভল্ট',
+      label: 'Settings & API Vault',
+      bnLabel: 'সেটিংস ও API ভল্ট',
       icon: KeyRound,
       badge: health ? health.configured_api_count : undefined,
     },
@@ -439,6 +447,7 @@ export default function App() {
             <DashboardView
               health={health}
               reels={reels}
+              settingsMap={settingsMap}
               langUI={langUI}
               onNavigate={setActiveTab}
               onOpenReel={openReelInStudio}
@@ -450,6 +459,7 @@ export default function App() {
               reels={reels}
               hooks={hooks}
               topics={topics}
+              settingsMap={settingsMap}
               selectedReelId={selectedReelId}
               prefillTopic={prefillTopic}
               langUI={langUI}
@@ -463,6 +473,7 @@ export default function App() {
               research={research}
               hooks={hooks}
               topics={topics}
+              settingsMap={settingsMap}
               langUI={langUI}
               onRefreshAll={refreshAll}
               onGenerateFromTopic={generateFromTopic}
@@ -470,11 +481,11 @@ export default function App() {
           )}
 
           {activeTab === 'approvals' && (
-            <ApprovalsView reels={reels} langUI={langUI} onRefreshAll={refreshAll} />
+            <ApprovalsView reels={reels} settingsMap={settingsMap} langUI={langUI} onRefreshAll={refreshAll} />
           )}
 
           {activeTab === 'analytics' && (
-            <AnalyticsView reels={reels} lessons={lessons} langUI={langUI} onRefreshAll={refreshAll} />
+            <AnalyticsView reels={reels} lessons={lessons} settingsMap={settingsMap} langUI={langUI} onRefreshAll={refreshAll} />
           )}
 
           {activeTab === 'settings' && (

@@ -16,6 +16,8 @@ from app.database import (
     get_connection,
     init_db,
     log_pipeline,
+    provision_user_default_settings,
+    reset_user_recommended_settings,
     update_settings,
     utc_now,
 )
@@ -149,12 +151,14 @@ async def register(req: RegisterRequest, response: Response) -> Dict[str, Any]:
     row = conn.execute("SELECT * FROM users WHERE id = ?", (cur.lastrowid,)).fetchone()
     conn.close()
     user = serialize_user(row)
+    # Auto-save all recommended business defaults for this new user immediately on registration!
+    provision_user_default_settings(user["id"])
     token = create_access_token(user["id"], user["email"], user["role"])
     _set_auth_cookie(response, token)
     return {
         "token": token,
         "user": user,
-        "message": "Registration submitted! Your account requires administrator approval before accessing the studio.",
+        "message": "Registration submitted! Recommended studio settings have been pre-configured. Access unlocks upon admin approval.",
     }
 
 
@@ -279,7 +283,7 @@ async def admin_delete_user(user_id: int, admin: Dict[str, Any] = Depends(requir
 # ---------------- STUDIO HEALTH (APPROVED USERS ONLY) ---------------- #
 @app.get("/api/health")
 async def health(user: Dict[str, Any] = Depends(require_approved_user)) -> Dict[str, Any]:
-    settings = get_all_settings(raw=True)
+    settings = get_all_settings(raw=True, user_id=user["id"])
     provider, _, model = resolve_active_llm(settings)
     ffmpeg_ok = bool(shutil.which("ffmpeg"))
     conn = get_connection()
@@ -327,26 +331,31 @@ async def health(user: Dict[str, Any] = Depends(require_approved_user)) -> Dict[
     }
 
 
-# ---------------- SETTINGS / API VAULT ---------------- #
+# ---------------- SETTINGS / API VAULT (PER-USER CONFIGURABLE) ---------------- #
 @app.get("/api/settings")
-async def get_settings(_: Dict[str, Any] = Depends(require_approved_user)) -> Dict[str, Any]:
-    return get_all_settings(raw=False)
+async def get_settings(user: Dict[str, Any] = Depends(require_approved_user)) -> Dict[str, Any]:
+    return get_all_settings(raw=False, user_id=user["id"])
 
 
 @app.put("/api/settings")
 async def put_settings(
     req: SettingsUpdateRequest,
-    _: Dict[str, Any] = Depends(require_approved_user),
+    user: Dict[str, Any] = Depends(require_approved_user),
 ) -> Dict[str, Any]:
-    return update_settings(req.updates)
+    return update_settings(req.updates, user_id=user["id"])
+
+
+@app.post("/api/settings/reset-defaults")
+async def reset_settings_defaults(user: Dict[str, Any] = Depends(require_approved_user)) -> Dict[str, Any]:
+    return reset_user_recommended_settings(user["id"], preserve_secrets=True)
 
 
 @app.post("/api/settings/test")
 async def test_connection(
     req: TestConnectionRequest,
-    _: Dict[str, Any] = Depends(require_approved_user),
+    user: Dict[str, Any] = Depends(require_approved_user),
 ) -> Dict[str, Any]:
-    settings = get_all_settings(raw=True)
+    settings = get_all_settings(raw=True, user_id=user["id"])
     p = req.provider.lower()
     if p in ("claude", "gemini", "openai"):
         return await test_llm_provider(p, settings)
@@ -518,9 +527,9 @@ async def add_research(
 @app.post("/api/research/youtube")
 async def scan_youtube_outliers(
     req: YouTubeResearchRequest,
-    _: Dict[str, Any] = Depends(require_approved_user),
+    user: Dict[str, Any] = Depends(require_approved_user),
 ) -> Dict[str, Any]:
-    settings = get_all_settings(raw=True)
+    settings = get_all_settings(raw=True, user_id=user["id"])
     res = await fetch_youtube_outliers(req.query, req.max_results, settings)
     if res.get("ok") and res.get("items"):
         conn = get_connection()
@@ -602,7 +611,7 @@ async def get_reel(reel_id: int, _: Dict[str, Any] = Depends(require_approved_us
 async def generate_reel(
     req: ReelCreateRequest,
     background_tasks: BackgroundTasks,
-    _: Dict[str, Any] = Depends(require_approved_user),
+    user: Dict[str, Any] = Depends(require_approved_user),
 ) -> Dict[str, Any]:
     conn = get_connection()
     topic = (req.topic or "").strip()
@@ -671,7 +680,7 @@ async def generate_reel(
     row = conn.execute("SELECT * FROM reels WHERE id = ?", (reel_id,)).fetchone()
     conn.close()
 
-    background_tasks.add_task(execute_reel_pipeline, reel_id, req.auto_send_telegram)
+    background_tasks.add_task(execute_reel_pipeline, reel_id, req.auto_send_telegram, user["id"])
     return _serialize_reel(row, include_logs=True)
 
 
@@ -679,7 +688,7 @@ async def generate_reel(
 async def approve_reel(
     reel_id: int,
     req: ReelApproveRequest,
-    _: Dict[str, Any] = Depends(require_approved_user),
+    user: Dict[str, Any] = Depends(require_approved_user),
 ) -> Dict[str, Any]:
     conn = get_connection()
     row = conn.execute("SELECT * FROM reels WHERE id = ?", (reel_id,)).fetchone()
@@ -698,7 +707,7 @@ async def approve_reel(
         log_pipeline(reel_id, "Human Approval", "rejected", "Reel rejected in Studio review.")
         return {"ok": True, "status": "rejected"}
 
-    settings = get_all_settings(raw=True)
+    settings = get_all_settings(raw=True, user_id=user["id"])
     platforms = req.platforms or json.loads(reel["platforms_json"] or '["instagram","tiktok","youtube_shorts"]')
     sched = req.scheduled_time or reel["scheduled_time"]
     pub_res = await dispatch_publish(reel, platforms, sched, settings)
@@ -734,14 +743,14 @@ async def approve_reel(
 @app.post("/api/reels/{reel_id}/telegram")
 async def resend_telegram(
     reel_id: int,
-    _: Dict[str, Any] = Depends(require_approved_user),
+    user: Dict[str, Any] = Depends(require_approved_user),
 ) -> Dict[str, Any]:
     conn = get_connection()
     row = conn.execute("SELECT * FROM reels WHERE id = ?", (reel_id,)).fetchone()
     conn.close()
     if not row:
         raise HTTPException(404, "Reel not found")
-    settings = get_all_settings(raw=True)
+    settings = get_all_settings(raw=True, user_id=user["id"])
     video_file = MEDIA_DIR / f"reel_{reel_id}" / "final_reel.mp4"
     res = await send_reel_for_approval(
         settings=settings,
@@ -763,7 +772,7 @@ async def resend_telegram(
 async def update_reel_analytics(
     reel_id: int,
     req: ReelAnalyticsUpdate,
-    _: Dict[str, Any] = Depends(require_approved_user),
+    user: Dict[str, Any] = Depends(require_approved_user),
 ) -> Dict[str, Any]:
     conn = get_connection()
     row = conn.execute("SELECT * FROM reels WHERE id = ?", (reel_id,)).fetchone()
@@ -771,8 +780,9 @@ async def update_reel_analytics(
         conn.close()
         raise HTTPException(404, "Reel not found")
 
+    settings = get_all_settings(raw=True, user_id=user["id"])
+    ab_limit = max(1, min(5, int(settings.get("hit_ab_hooks_count") or 3)))
     verdict = "hit" if req.views >= req.hit_threshold_views else "flop"
-    settings = get_all_settings(raw=True)
     fb, engine = await generate_analytics_feedback(
         settings=settings,
         reel_title=row["title"],
@@ -806,7 +816,7 @@ async def update_reel_analytics(
             (lesson_text, lesson_cat, reel_id, now),
         )
     if verdict == "hit" and ab_hooks:
-        for h in ab_hooks[:3]:
+        for h in ab_hooks[:ab_limit]:
             conn.execute(
                 """
                 INSERT INTO hook_bank (hook_text, category, language, outlier_multiplier, is_winner, created_at)

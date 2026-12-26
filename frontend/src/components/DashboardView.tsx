@@ -22,6 +22,7 @@ import type { HealthData, ReelItem, TabKey } from '../types';
 interface Props {
   health: HealthData | null;
   reels: ReelItem[];
+  settingsMap: Record<string, string>;
   langUI: 'en' | 'bn';
   onNavigate: (tab: TabKey) => void;
   onOpenReel: (reelId: number) => void;
@@ -48,9 +49,22 @@ const WORKFLOW_NODES: Array<{
   { step: '10', title: 'Analytics Loop', bnTitle: 'অ্যানালিটিক্স লুপ', subtitle: '+3d Hit A/B or Flop Lesson', icon: TrendingUp, tab: 'analytics' },
 ];
 
-export const DashboardView: React.FC<Props> = ({ health, reels, langUI, onNavigate, onOpenReel }) => {
+export const DashboardView: React.FC<Props> = ({ health, reels, settingsMap, langUI, onNavigate, onOpenReel }) => {
   const configured = new Set(health?.configured_apis || []);
   const stats = health?.stats;
+  const researchTime = settingsMap.daily_research_time || '06:00';
+  const publishTime = settingsMap.daily_publish_time || '19:00';
+  const outlierMult = settingsMap.outlier_multiplier_threshold || '10';
+  const resolution = settingsMap.video_resolution || '1080x1920';
+  const abCount = settingsMap.hit_ab_hooks_count || '3';
+
+  const dynamicSubtitle = (step: string, fallback: string) => {
+    if (step === '01') return `${researchTime} · ${outlierMult}× Outliers`;
+    if (step === '06') return `${resolution} · TTS + Captions`;
+    if (step === '09') return `${publishTime} · Multi-Channel`;
+    if (step === '10') return `+3d ${abCount}× A/B or Lesson`;
+    return fallback;
+  };
 
   const kpis = [
     {
@@ -203,7 +217,9 @@ export const DashboardView: React.FC<Props> = ({ health, reels, langUI, onNaviga
                     <div className="truncate text-sm font-semibold text-white">
                       {langUI === 'bn' ? node.bnTitle : node.title}
                     </div>
-                    <div className="truncate text-[11px] text-slate-400">{node.subtitle}</div>
+                    <div className="truncate text-[11px] text-slate-400">
+                      {dynamicSubtitle(node.step, node.subtitle)}
+                    </div>
                   </div>
                 </div>
               </button>

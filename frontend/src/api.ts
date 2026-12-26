@@ -89,6 +89,10 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify({ updates }),
     }),
+  resetSettingsDefaults: () =>
+    request<{ items: SettingItem[] }>('/api/settings/reset-defaults', {
+      method: 'POST',
+    }),
   testConnection: (provider: string) =>
     request<{ ok: boolean; message: string }>('/api/settings/test', {
       method: 'POST',

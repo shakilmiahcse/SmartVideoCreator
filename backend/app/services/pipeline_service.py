@@ -3,9 +3,9 @@ from __future__ import annotations
 import asyncio
 import json
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
-from app.database import MEDIA_DIR, get_connection, get_all_settings, log_pipeline, utc_now
+from app.database import MEDIA_DIR, get_all_settings, get_connection, log_pipeline, utc_now
 from app.services.llm_service import fact_check_script, generate_reel_script
 from app.services.telegram_service import send_reel_for_approval
 from app.services.tts_service import synthesize_scene_audio
@@ -25,16 +25,25 @@ def _update_reel(reel_id: int, **fields: Any) -> None:
     conn.close()
 
 
-async def execute_reel_pipeline(reel_id: int, auto_send_telegram: bool = True) -> None:
-    """Runs the complete autonomous multi-agent video generation pipeline for a reel."""
-    settings = get_all_settings(raw=True)
+async def execute_reel_pipeline(
+    reel_id: int,
+    auto_send_telegram: bool = True,
+    user_id: Optional[int] = None,
+) -> None:
+    """Runs the complete autonomous multi-agent video generation pipeline using the user's dynamic settings."""
+    settings = get_all_settings(raw=True, user_id=user_id)
+    lessons_limit = max(1, min(15, int(settings.get("auto_inject_lessons_limit") or 6)))
+
     conn = get_connection()
     reel = conn.execute("SELECT * FROM reels WHERE id = ?", (reel_id,)).fetchone()
     if not reel:
         conn.close()
         return
     reel_dict = dict(reel)
-    lessons_rows = conn.execute("SELECT lesson_text FROM lessons ORDER BY id DESC LIMIT 6").fetchall()
+    lessons_rows = conn.execute(
+        "SELECT lesson_text FROM lessons ORDER BY id DESC LIMIT ?",
+        (lessons_limit,),
+    ).fetchall()
     lessons = [r["lesson_text"] for r in lessons_rows]
     conn.close()
 
@@ -79,23 +88,28 @@ async def execute_reel_pipeline(reel_id: int, auto_send_telegram: bool = True) -
             {"engine": llm_used, "title": script_data.get("title")},
         )
 
-        # STEP 3: Fact-Check & Auto-Rewrite Agent
+        # STEP 3: Fact-Check & Auto-Rewrite Agent (honors enable_fact_check setting)
         _update_reel(reel_id, current_step="fact_check", progress=46)
-        checks, verified_script, fc_engine = await fact_check_script(settings, script_data, reel_dict["language"])
-        rewritten_cnt = sum(1 for c in checks if c.get("status") == "rewritten")
-        _update_reel(
-            reel_id,
-            script_json=json.dumps(verified_script, ensure_ascii=False),
-            fact_check_json=json.dumps(checks, ensure_ascii=False),
-            progress=54,
-        )
-        log_pipeline(
-            reel_id,
-            "Fact-Check Agent",
-            "completed",
-            f"Audited {len(checks)} claim(s) via {fc_engine} ({rewritten_cnt} rewritten for accuracy).",
-            {"total_claims": len(checks), "rewritten": rewritten_cnt},
-        )
+        if settings.get("enable_fact_check", "true").lower() == "true":
+            checks, verified_script, fc_engine = await fact_check_script(settings, script_data, reel_dict["language"])
+            rewritten_cnt = sum(1 for c in checks if c.get("status") == "rewritten")
+            _update_reel(
+                reel_id,
+                script_json=json.dumps(verified_script, ensure_ascii=False),
+                fact_check_json=json.dumps(checks, ensure_ascii=False),
+                progress=54,
+            )
+            log_pipeline(
+                reel_id,
+                "Fact-Check Agent",
+                "completed",
+                f"Audited {len(checks)} claim(s) via {fc_engine} ({rewritten_cnt} rewritten for accuracy).",
+                {"total_claims": len(checks), "rewritten": rewritten_cnt},
+            )
+        else:
+            verified_script = script_data
+            _update_reel(reel_id, fact_check_json="[]", progress=54)
+            log_pipeline(reel_id, "Fact-Check Agent", "skipped", "Fact-check disabled in user Settings.")
 
         # STEP 4: Voiceover & Word Timing Synthesis
         _update_reel(reel_id, current_step="voiceover_agent", progress=62)
@@ -157,7 +171,7 @@ async def execute_reel_pipeline(reel_id: int, auto_send_telegram: bool = True) -
             reel_id,
             "Visual Agent",
             "completed",
-            f"Rendered {len(frame_paths)} vertical 1080×1920 frames in '{reel_dict['style']}' style ({', '.join(sources_used)}).",
+            f"Rendered {len(frame_paths)} frames in '{reel_dict['style']}' style ({', '.join(sources_used)}).",
         )
 
         # STEP 6: Frame QA Check Agent
@@ -171,7 +185,7 @@ async def execute_reel_pipeline(reel_id: int, auto_send_telegram: bool = True) -
             f"Verified all {len(qa_results)} frames — passed quality inspection.",
         )
 
-        # STEP 7: Cover Thumbnail + FFmpeg 9:16 Video Compositor
+        # STEP 7: Cover Thumbnail + FFmpeg Video Compositor (honors resolution, FPS, CRF, captions!)
         _update_reel(reel_id, current_step="ffmpeg_render", progress=88)
         cover_path = work_dir / "cover.png"
         render_cover_thumbnail(
@@ -196,6 +210,7 @@ async def execute_reel_pipeline(reel_id: int, auto_send_telegram: bool = True) -
             work_dir,
             final_video,
             final_audio,
+            settings,
         )
 
         rel_video = f"/media/reel_{reel_id}/final_reel.mp4"
@@ -206,10 +221,10 @@ async def execute_reel_pipeline(reel_id: int, auto_send_telegram: bool = True) -
             reel_id,
             "FFmpeg Compositor",
             "completed",
-            f"Exported 1080×1920 H.264 MP4 ({total_dur}s) with kinetic word-synced captions & cover thumbnail.",
+            f"Exported {settings.get('video_resolution', '1080x1920')} @ {settings.get('video_fps', '30')}fps MP4 ({total_dur}s) with CRF {settings.get('video_crf', '21')}.",
         )
 
-        # STEP 8: Telegram Approval Notification (if configured)
+        # STEP 8: Telegram Approval Notification
         _update_reel(
             reel_id,
             current_step="awaiting_approval",

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import subprocess
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional, Tuple
 
 
 def _ass_time(seconds: float) -> str:
@@ -28,31 +28,58 @@ def _hex_to_ass_bgr(hex_color: str) -> str:
     return f"&H00{b}{g}{r}&"
 
 
+def _parse_resolution(res_str: str) -> Tuple[int, int]:
+    try:
+        parts = res_str.lower().split("x")
+        if len(parts) == 2:
+            w, h = int(parts[0]), int(parts[1])
+            if 360 <= w <= 3840 and 360 <= h <= 3840:
+                return w, h
+    except Exception:
+        pass
+    return 1080, 1920
+
+
 def build_kinetic_ass_subtitles(
     word_timings: List[Dict[str, Any]],
     language: str,
     accent_hex: str,
     out_path: Path,
+    play_res: Tuple[int, int] = (1080, 1920),
+    words_per_chunk: int = 4,
+    font_size: int = 62,
+    position: str = "bottom",
 ) -> Path:
-    """Creates styled ASS subtitle file with active-word neon highlight in chunks of 4 words."""
+    """Creates styled ASS subtitle file with active-word neon highlight using user settings."""
     font_name = "Nirmala UI" if language == "bn" else "Segoe UI"
     accent_bgr = _hex_to_ass_bgr(accent_hex)
+    w, h = play_res
+
+    # Alignment: 2 = bottom-center, 5 = middle-center, 8 = top-center
+    if position == "center":
+        alignment, margin_v = 5, 60
+    elif position == "top":
+        alignment, margin_v = 8, int(h * 0.14)
+    else:
+        alignment, margin_v = 2, int(h * 0.145)
+
+    scaled_font = max(28, int(font_size * (w / 1080.0)))
 
     header = f"""[Script Info]
 ScriptType: v4.00+
-PlayResX: 1080
-PlayResY: 1920
+PlayResX: {w}
+PlayResY: {h}
 WrapStyle: 0
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,{font_name},62,&H00FFFFFF&,{accent_bgr},&H000A0D14&,&H900A0D14&,1,0,0,0,100,100,0,0,1,5,2,2,70,70,280,1
+Style: Default,{font_name},{scaled_font},&H00FFFFFF&,{accent_bgr},&H000A0D14&,&H900A0D14&,1,0,0,0,100,100,0,0,1,5,2,{alignment},60,60,{margin_v},1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
     lines = [header]
-    chunk_size = 4
+    chunk_size = max(2, min(7, words_per_chunk))
     for i in range(0, len(word_timings), chunk_size):
         chunk = word_timings[i : i + chunk_size]
         if not chunk:
@@ -66,8 +93,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 end = start + 0.12
 
             parts = []
-            for j, w in enumerate(chunk):
-                safe = _escape_ass(w["word"])
+            for j, wd in enumerate(chunk):
+                safe = _escape_ass(wd["word"])
                 if j == active_idx:
                     parts.append(f"{{\\c{accent_bgr}\\fscx110\\fscy110}}{safe}{{\\r}}")
                 else:
@@ -87,9 +114,19 @@ def compose_vertical_reel(
     work_dir: Path,
     final_video_path: Path,
     final_audio_path: Path,
+    settings: Optional[Dict[str, str]] = None,
 ) -> float:
-    """Renders individual scene clips with smooth motion, concatenates audio & video, burns ASS captions."""
-    fps = 30
+    """Renders individual scene clips using dynamic user settings (resolution, FPS, CRF, motion & captions)."""
+    cfg = settings or {}
+    out_w, out_h = _parse_resolution(cfg.get("video_resolution", "1080x1920"))
+    fps = max(24, min(60, int(cfg.get("video_fps") or 30)))
+    crf = max(16, min(30, int(cfg.get("video_crf") or 21)))
+    ken_burns = cfg.get("ken_burns_motion", "true").lower() == "true"
+    caption_enabled = cfg.get("caption_enabled", "true").lower() == "true"
+    words_per_chunk = max(2, min(7, int(cfg.get("caption_words_per_chunk") or 4)))
+    caption_font_size = max(32, min(90, int(cfg.get("caption_font_size") or 62)))
+    caption_position = cfg.get("caption_position", "bottom")
+
     clip_paths: List[Path] = []
     audio_list_path = work_dir / "audio_list.txt"
     video_list_path = work_dir / "video_list.txt"
@@ -120,19 +157,27 @@ def compose_vertical_reel(
         check=True,
     )
 
-    # 2. Render each scene image with subtle Ken Burns zoom motion
+    # 2. Render each scene image with optional Ken Burns zoom motion
     total_duration = 0.0
+    overscan_w = int(round(out_w * 1.11))
+    overscan_h = int(round(out_h * 1.11))
     for idx, item in enumerate(scene_items):
         dur = max(1.2, float(item["duration"]))
         total_duration += dur
-        frames = max(36, int(round(dur * fps)))
+        frames = max(fps, int(round(dur * fps)))
         clip_path = work_dir / f"scene_clip_{idx + 1}.mp4"
-        zoom_expr = "min(zoom+0.0005,1.06)" if idx % 2 == 0 else "if(lte(zoom,1.0),1.05,max(1.001,zoom-0.0004))"
-        vf = (
-            f"scale=1200:2134:force_original_aspect_ratio=increase,crop=1200:2134,"
-            f"zoompan=z='{zoom_expr}':d={frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1080x1920:fps={fps},"
-            f"format=yuv420p"
-        )
+        if ken_burns:
+            zoom_expr = "min(zoom+0.0005,1.06)" if idx % 2 == 0 else "if(lte(zoom,1.0),1.05,max(1.001,zoom-0.0004))"
+            vf = (
+                f"scale={overscan_w}:{overscan_h}:force_original_aspect_ratio=increase,crop={overscan_w}:{overscan_h},"
+                f"zoompan=z='{zoom_expr}':d={frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s={out_w}x{out_h}:fps={fps},"
+                f"format=yuv420p"
+            )
+        else:
+            vf = (
+                f"scale={out_w}:{out_h}:force_original_aspect_ratio=increase,crop={out_w}:{out_h},"
+                f"fps={fps},format=yuv420p"
+            )
         subprocess.run(
             [
                 "ffmpeg",
@@ -183,29 +228,31 @@ def compose_vertical_reel(
         check=True,
     )
 
-    # 4. Build kinetic ASS subtitles and burn onto final MP4 with audio
-    ass_path = work_dir / "captions.ass"
-    build_kinetic_ass_subtitles(word_timings, language, accent_hex, ass_path)
+    # 4. Optionally burn kinetic ASS subtitles onto final MP4 with audio
+    cmd = ["ffmpeg", "-y", "-i", str(raw_video_path), "-i", str(final_audio_path)]
+    if caption_enabled and word_timings:
+        ass_path = work_dir / "captions.ass"
+        build_kinetic_ass_subtitles(
+            word_timings=word_timings,
+            language=language,
+            accent_hex=accent_hex,
+            out_path=ass_path,
+            play_res=(out_w, out_h),
+            words_per_chunk=words_per_chunk,
+            font_size=caption_font_size,
+            position=caption_position,
+        )
+        ass_escaped = str(ass_path.resolve()).replace("\\", "/").replace(":", "\\:")
+        cmd.extend(["-vf", f"ass='{ass_escaped}'"])
 
-    # Windows FFmpeg ass filter path escaping (forward slashes + escaped colon)
-    ass_escaped = str(ass_path.resolve()).replace("\\", "/").replace(":", "\\:")
-
-    subprocess.run(
+    cmd.extend(
         [
-            "ffmpeg",
-            "-y",
-            "-i",
-            str(raw_video_path),
-            "-i",
-            str(final_audio_path),
-            "-vf",
-            f"ass='{ass_escaped}'",
             "-c:v",
             "libx264",
             "-preset",
             "fast",
             "-crf",
-            "21",
+            str(crf),
             "-pix_fmt",
             "yuv420p",
             "-c:a",
@@ -216,8 +263,7 @@ def compose_vertical_reel(
             "+faststart",
             "-shortest",
             str(final_video_path),
-        ],
-        capture_output=True,
-        check=True,
+        ]
     )
+    subprocess.run(cmd, capture_output=True, check=True)
     return round(total_duration, 2)

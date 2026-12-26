@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import os
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
@@ -28,43 +27,76 @@ def get_connection() -> sqlite3.Connection:
     return conn
 
 
+# Complete business-grade configurable settings with Recommended Defaults.
+# Auto-provisioned for every user immediately upon registration!
 DEFAULT_SETTINGS: Dict[str, Dict[str, Any]] = {
-    # AI Brain Providers
-    "anthropic_api_key": {"value": "", "category": "ai", "secret": True, "label": "Claude (Anthropic) API Key"},
-    "claude_model": {"value": "claude-sonnet-4-20250514", "category": "ai", "secret": False, "label": "Claude Model"},
-    "gemini_api_key": {"value": "", "category": "ai", "secret": True, "label": "Google Gemini API Key"},
-    "gemini_model": {"value": "gemini-2.5-flash", "category": "ai", "secret": False, "label": "Gemini Model"},
-    "openai_api_key": {"value": "", "category": "ai", "secret": True, "label": "OpenAI API Key"},
-    "openai_model": {"value": "gpt-4o-mini", "category": "ai", "secret": False, "label": "OpenAI Model"},
-    "primary_llm": {"value": "claude", "category": "ai", "secret": False, "label": "Primary Script & Agent Brain"},
-    # Voiceover / TTS
-    "tts_provider": {"value": "edge_tts", "category": "voice", "secret": False, "label": "Voiceover Engine"},
-    "elevenlabs_api_key": {"value": "", "category": "voice", "secret": True, "label": "ElevenLabs API Key"},
-    "elevenlabs_voice_id": {"value": "pNInz6obpgDQGcFmaJgB", "category": "voice", "secret": False, "label": "ElevenLabs Voice ID"},
-    "edge_voice_en": {"value": "en-GB-RyanNeural", "category": "voice", "secret": False, "label": "Edge-TTS Voice (English)"},
-    "edge_voice_bn": {"value": "bn-BD-PradeepNeural", "category": "voice", "secret": False, "label": "Edge-TTS Voice (Bengali)"},
-    # Visual & Image Generation
-    "image_provider": {"value": "motion_cards", "category": "visual", "secret": False, "label": "Visual Rendering Engine"},
-    "enable_frame_check": {"value": "true", "category": "visual", "secret": False, "label": "AI Vision Frame QA Check"},
-    "brand_handle": {"value": "@REELFORGE.AI", "category": "visual", "secret": False, "label": "Brand Watermark Handle"},
-    "accent_color": {"value": "#C8FF00", "category": "visual", "secret": False, "label": "Brand Accent Color"},
-    # Approval (Telegram)
-    "telegram_bot_token": {"value": "", "category": "approval", "secret": True, "label": "Telegram Bot Token"},
-    "telegram_chat_id": {"value": "", "category": "approval", "secret": False, "label": "Telegram Chat ID"},
-    "auto_send_telegram": {"value": "true", "category": "approval", "secret": False, "label": "Auto-send rendered reel to Telegram"},
-    # Social Publishing & Research
-    "youtube_api_key": {"value": "", "category": "publishing", "secret": True, "label": "YouTube Data API v3 Key"},
-    "postiz_api_key": {"value": "", "category": "publishing", "secret": True, "label": "Postiz / Scheduler API Key"},
-    "postiz_endpoint": {"value": "https://api.postiz.com/public/v1/posts", "category": "publishing", "secret": False, "label": "Postiz / Webhook Publish URL"},
-    "meta_access_token": {"value": "", "category": "publishing", "secret": True, "label": "Meta Graph API Access Token"},
-    "meta_ig_account_id": {"value": "", "category": "publishing", "secret": False, "label": "Instagram Business Account ID"},
-    "tiktok_access_token": {"value": "", "category": "publishing", "secret": True, "label": "TikTok Content API Token"},
-    "manychat_api_key": {"value": "", "category": "publishing", "secret": True, "label": "ManyChat API Key (Safe Auto-DM)"},
-    # Schedule
-    "daily_research_time": {"value": "06:00", "category": "schedule", "secret": False, "label": "Daily Research Trigger"},
-    "daily_publish_time": {"value": "19:00", "category": "schedule", "secret": False, "label": "Optimal Publish Window"},
-    "default_niche": {"value": "AI Automation & Tech", "category": "schedule", "secret": False, "label": "Default Content Niche"},
-    "default_language": {"value": "en", "category": "schedule", "secret": False, "label": "Default Reel Language"},
+    # 1. AI Brain Providers & API Keys
+    "anthropic_api_key": {"value": "", "category": "api_ai", "secret": True, "label": "Claude (Anthropic) API Key", "recommended": "Optional — unlocks live Claude"},
+    "claude_model": {"value": "claude-sonnet-4-20250514", "category": "api_ai", "secret": False, "label": "Claude Model", "recommended": "claude-sonnet-4-20250514"},
+    "gemini_api_key": {"value": "", "category": "api_ai", "secret": True, "label": "Google Gemini API Key", "recommended": "Optional — fallback LLM & Imagen"},
+    "gemini_model": {"value": "gemini-2.5-flash", "category": "api_ai", "secret": False, "label": "Gemini Model", "recommended": "gemini-2.5-flash"},
+    "openai_api_key": {"value": "", "category": "api_ai", "secret": True, "label": "OpenAI API Key", "recommended": "Optional — GPT & Image fallback"},
+    "openai_model": {"value": "gpt-4o-mini", "category": "api_ai", "secret": False, "label": "OpenAI Model", "recommended": "gpt-4o-mini"},
+    "primary_llm": {"value": "claude", "category": "api_ai", "secret": False, "label": "Primary Script & Agent Brain", "recommended": "claude"},
+
+    # 2. Voiceover / TTS
+    "tts_provider": {"value": "edge_tts", "category": "voice", "secret": False, "label": "Voiceover Engine", "recommended": "edge_tts (Free EN + বাংলা)"},
+    "elevenlabs_api_key": {"value": "", "category": "voice", "secret": True, "label": "ElevenLabs API Key", "recommended": "Optional — studio voice"},
+    "elevenlabs_voice_id": {"value": "pNInz6obpgDQGcFmaJgB", "category": "voice", "secret": False, "label": "ElevenLabs Voice ID", "recommended": "pNInz6obpgDQGcFmaJgB"},
+    "edge_voice_en": {"value": "en-GB-RyanNeural", "category": "voice", "secret": False, "label": "Edge-TTS Voice (English)", "recommended": "en-GB-RyanNeural"},
+    "edge_voice_bn": {"value": "bn-BD-PradeepNeural", "category": "voice", "secret": False, "label": "Edge-TTS Voice (Bengali)", "recommended": "bn-BD-PradeepNeural"},
+    "tts_speech_rate": {"value": "+4%", "category": "voice", "secret": False, "label": "Voiceover Pacing Rate", "recommended": "+4% (Crisp retention speed)"},
+
+    # 3. Video, Visuals & Kinetic Captions Engine
+    "image_provider": {"value": "motion_cards", "category": "video", "secret": False, "label": "Visual Rendering Engine", "recommended": "motion_cards"},
+    "default_visual_style": {"value": "motion_cards", "category": "video", "secret": False, "label": "Default Visual Style Preset", "recommended": "motion_cards"},
+    "video_resolution": {"value": "1080x1920", "category": "video", "secret": False, "label": "Export Resolution & Aspect Ratio", "recommended": "1080x1920 (9:16 Vertical HD)"},
+    "video_fps": {"value": "30", "category": "video", "secret": False, "label": "Frame Rate (FPS)", "recommended": "30 FPS"},
+    "video_crf": {"value": "21", "category": "video", "secret": False, "label": "Encoding Quality (CRF)", "recommended": "21 (Balanced HD)"},
+    "ken_burns_motion": {"value": "true", "category": "video", "secret": False, "label": "Smooth Ken Burns Zoom Motion", "recommended": "Enabled"},
+    "caption_enabled": {"value": "true", "category": "video", "secret": False, "label": "Burn Kinetic Word-Synced Captions", "recommended": "Enabled"},
+    "caption_words_per_chunk": {"value": "4", "category": "video", "secret": False, "label": "Words Per Caption Chunk", "recommended": "4 words"},
+    "caption_font_size": {"value": "62", "category": "video", "secret": False, "label": "Caption Font Size (px)", "recommended": "62 px"},
+    "caption_position": {"value": "bottom", "category": "video", "secret": False, "label": "Caption Screen Position", "recommended": "bottom (Safe zone)"},
+    "brand_handle": {"value": "@REELFORGE.AI", "category": "video", "secret": False, "label": "Brand Watermark Handle", "recommended": "@YOURBRAND"},
+    "accent_color": {"value": "#C8FF00", "category": "video", "secret": False, "label": "Brand Accent Color", "recommended": "#C8FF00"},
+
+    # 4. Content Strategy, Brand Voice & AI Guardrails
+    "default_niche": {"value": "AI Automation & Tech", "category": "strategy", "secret": False, "label": "Default Content Niche", "recommended": "AI Automation & Tech"},
+    "default_language": {"value": "en", "category": "strategy", "secret": False, "label": "Default Reel Language", "recommended": "en"},
+    "default_cta_keyword": {"value": "AGENT", "category": "strategy", "secret": False, "label": "Default Comment CTA Keyword", "recommended": "AGENT"},
+    "scene_count": {"value": "5", "category": "strategy", "secret": False, "label": "Scenes Per Reel", "recommended": "5 scenes (30-45s)"},
+    "brand_tone": {"value": "Punchy, high-retention creator educator — clear, practical, zero fluff", "category": "strategy", "secret": False, "label": "Brand Voice & Tone", "recommended": "Punchy creator educator"},
+    "target_audience": {"value": "Creators, founders, marketers & AI automation builders", "category": "strategy", "secret": False, "label": "Target Audience Persona", "recommended": "Creators & founders"},
+    "custom_system_instructions": {"value": "Open with a pattern-interrupt hook in the first 2 seconds. Keep every sentence short and spoken naturally.", "category": "strategy", "secret": False, "label": "Custom AI Prompt Guardrails", "recommended": "2s hook + short sentences"},
+    "enable_fact_check": {"value": "true", "category": "strategy", "secret": False, "label": "Auto Fact-Check & Claim Rewrite", "recommended": "Enabled"},
+    "enable_frame_check": {"value": "true", "category": "strategy", "secret": False, "label": "AI Vision Frame QA Check", "recommended": "Enabled"},
+
+    # 5. Approval & Telegram
+    "telegram_bot_token": {"value": "", "category": "approval", "secret": True, "label": "Telegram Bot Token", "recommended": "From @BotFather"},
+    "telegram_chat_id": {"value": "", "category": "approval", "secret": False, "label": "Telegram Chat ID", "recommended": "Your Telegram ID"},
+    "auto_send_telegram": {"value": "true", "category": "approval", "secret": False, "label": "Auto-Send Rendered Reel to Telegram", "recommended": "Enabled"},
+    "require_human_approval": {"value": "true", "category": "approval", "secret": False, "label": "Require 1-Tap Human Approval Gate", "recommended": "Enabled (Safest)"},
+
+    # 6. Social Publishing, Research & Analytics Automation Rules
+    "youtube_api_key": {"value": "", "category": "publishing", "secret": True, "label": "YouTube Data API v3 Key", "recommended": "Safe official Shorts scanner"},
+    "postiz_api_key": {"value": "", "category": "publishing", "secret": True, "label": "Postiz / Scheduler API Key", "recommended": "Unified multi-platform publish"},
+    "postiz_endpoint": {"value": "https://api.postiz.com/public/v1/posts", "category": "publishing", "secret": False, "label": "Postiz / Webhook Publish URL", "recommended": "Postiz v1 endpoint"},
+    "meta_access_token": {"value": "", "category": "publishing", "secret": True, "label": "Meta Graph API Access Token", "recommended": "Optional IG Business"},
+    "meta_ig_account_id": {"value": "", "category": "publishing", "secret": False, "label": "Instagram Business Account ID", "recommended": "Numeric IG Business ID"},
+    "tiktok_access_token": {"value": "", "category": "publishing", "secret": True, "label": "TikTok Content API Token", "recommended": "Optional TikTok"},
+    "manychat_api_key": {"value": "", "category": "publishing", "secret": True, "label": "ManyChat API Key (Safe Auto-DM)", "recommended": "Meta-approved Auto-DM"},
+    "default_platforms": {"value": "instagram,tiktok,youtube_shorts", "category": "automation", "secret": False, "label": "Default Publishing Channels", "recommended": "IG + TikTok + YT Shorts"},
+    "daily_research_time": {"value": "06:00", "category": "automation", "secret": False, "label": "Daily Research Trigger Time", "recommended": "06:00"},
+    "daily_publish_time": {"value": "19:00", "category": "automation", "secret": False, "label": "Optimal Peak Publish Time", "recommended": "19:00 (7:00 PM)"},
+    "outlier_multiplier_threshold": {"value": "10.0", "category": "automation", "secret": False, "label": "Outlier Multiplier Threshold (×)", "recommended": "10.0× normal views"},
+    "hit_threshold_views": {"value": "50000", "category": "automation", "secret": False, "label": "HIT Verdict Views Threshold (+3d)", "recommended": "50,000 views"},
+    "hit_ab_hooks_count": {"value": "3", "category": "automation", "secret": False, "label": "A/B Hooks Generated on HIT", "recommended": "3 hooks"},
+    "auto_inject_lessons_limit": {"value": "6", "category": "automation", "secret": False, "label": "Past Lessons Injected Into Prompt", "recommended": "6 latest lessons"},
+
+    # 7. Workspace UI Preferences
+    "ui_language": {"value": "en", "category": "workspace", "secret": False, "label": "Default Interface Language", "recommended": "en / bn"},
+    "ui_theme": {"value": "dark", "category": "workspace", "secret": False, "label": "Default Interface Theme", "recommended": "dark / light"},
 }
 
 
@@ -126,6 +158,18 @@ def init_db() -> None:
             secret INTEGER NOT NULL DEFAULT 0,
             label TEXT NOT NULL,
             updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS user_settings (
+            user_id INTEGER NOT NULL,
+            key TEXT NOT NULL,
+            value TEXT NOT NULL,
+            category TEXT NOT NULL,
+            secret INTEGER NOT NULL DEFAULT 0,
+            label TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (user_id, key),
+            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
         );
 
         CREATE TABLE IF NOT EXISTS hook_bank (
@@ -222,6 +266,7 @@ def init_db() -> None:
     )
 
     now = utc_now()
+    # Keep legacy global defaults synced
     for key, meta in DEFAULT_SETTINGS.items():
         cur.execute(
             """
@@ -231,7 +276,7 @@ def init_db() -> None:
             (key, str(meta["value"]), meta["category"], 1 if meta["secret"] else 0, meta["label"], now),
         )
 
-    # Seed starter data only if empty
+    # Seed starter workspace data only if empty
     if cur.execute("SELECT COUNT(*) FROM hook_bank").fetchone()[0] == 0:
         for h in SEED_HOOKS:
             cur.execute(
@@ -277,6 +322,54 @@ def init_db() -> None:
     conn.close()
 
 
+def provision_user_default_settings(user_id: int) -> None:
+    """Auto-saves all recommended business-grade settings for a user upon registration."""
+    conn = get_connection()
+    now = utc_now()
+    # Migrate any previously configured global API keys for the first admin user if present
+    global_rows = {
+        r["key"]: r["value"]
+        for r in conn.execute("SELECT key, value FROM settings").fetchall()
+    }
+    is_admin = conn.execute("SELECT role FROM users WHERE id = ?", (user_id,)).fetchone()
+    inherit_global = bool(is_admin and is_admin["role"] == "admin")
+
+    for key, meta in DEFAULT_SETTINGS.items():
+        default_val = str(meta["value"])
+        if inherit_global and global_rows.get(key, "").strip():
+            default_val = global_rows[key]
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO user_settings (user_id, key, value, category, secret, label, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (user_id, key, default_val, meta["category"], 1 if meta["secret"] else 0, meta["label"], now),
+        )
+    conn.commit()
+    conn.close()
+
+
+def reset_user_recommended_settings(user_id: int, preserve_secrets: bool = True) -> Dict[str, Any]:
+    """Restores all non-secret studio settings back to Recommended Business Defaults."""
+    provision_user_default_settings(user_id)
+    conn = get_connection()
+    now = utc_now()
+    for key, meta in DEFAULT_SETTINGS.items():
+        if preserve_secrets and meta["secret"]:
+            continue
+        conn.execute(
+            """
+            UPDATE user_settings
+            SET value = ?, category = ?, label = ?, updated_at = ?
+            WHERE user_id = ? AND key = ?
+            """,
+            (str(meta["value"]), meta["category"], meta["label"], now, user_id, key),
+        )
+    conn.commit()
+    conn.close()
+    return get_all_settings(raw=False, user_id=user_id)
+
+
 def mask_secret(val: str) -> str:
     if not val:
         return ""
@@ -285,47 +378,72 @@ def mask_secret(val: str) -> str:
     return f"{val[:4]}{'•' * max(6, len(val) - 8)}{val[-4:]}"
 
 
-def get_all_settings(raw: bool = False) -> Dict[str, Any]:
-    conn = get_connection()
-    rows = conn.execute("SELECT * FROM settings ORDER BY category, key").fetchall()
-    conn.close()
+def get_all_settings(raw: bool = False, user_id: Optional[int] = None) -> Dict[str, Any]:
+    if user_id is not None:
+        provision_user_default_settings(user_id)
+        conn = get_connection()
+        rows = conn.execute(
+            "SELECT * FROM user_settings WHERE user_id = ? ORDER BY category, key",
+            (user_id,),
+        ).fetchall()
+        conn.close()
+    else:
+        conn = get_connection()
+        rows = conn.execute("SELECT * FROM settings ORDER BY category, key").fetchall()
+        conn.close()
+
     if raw:
-        return {row["key"]: row["value"] for row in rows}
+        merged = {k: str(m["value"]) for k, m in DEFAULT_SETTINGS.items()}
+        for row in rows:
+            merged[row["key"]] = row["value"]
+        return merged
+
     result: List[Dict[str, Any]] = []
     for row in rows:
         is_secret = bool(row["secret"])
         val = row["value"]
+        meta = DEFAULT_SETTINGS.get(row["key"], {})
         result.append(
             {
                 "key": row["key"],
                 "value": mask_secret(val) if is_secret else val,
                 "configured": bool(val.strip()),
-                "category": row["category"],
+                "category": meta.get("category", row["category"]),
                 "secret": is_secret,
-                "label": row["label"],
+                "label": meta.get("label", row["label"]),
+                "recommended": meta.get("recommended", str(meta.get("value", ""))),
+                "default_value": "" if is_secret else str(meta.get("value", "")),
                 "updated_at": row["updated_at"],
             }
         )
     return {"items": result}
 
 
-def update_settings(updates: Dict[str, str]) -> Dict[str, Any]:
+def update_settings(updates: Dict[str, str], user_id: Optional[int] = None) -> Dict[str, Any]:
+    if user_id is not None:
+        provision_user_default_settings(user_id)
     conn = get_connection()
     now = utc_now()
     for key, value in updates.items():
-        row = conn.execute("SELECT secret FROM settings WHERE key = ?", (key,)).fetchone()
-        if not row:
+        if key not in DEFAULT_SETTINGS:
             continue
-        # Avoid overwriting secret with masked placeholder
-        if bool(row["secret"]) and "•" in value:
+        is_secret = bool(DEFAULT_SETTINGS[key]["secret"])
+        if is_secret and "•" in value:
             continue
-        conn.execute(
-            "UPDATE settings SET value = ?, updated_at = ? WHERE key = ?",
-            (value.strip(), now, key),
-        )
+        clean_val = value.strip()
+        if user_id is not None:
+            conn.execute(
+                "UPDATE user_settings SET value = ?, updated_at = ? WHERE user_id = ? AND key = ?",
+                (clean_val, now, user_id, key),
+            )
+        else:
+            conn.execute(
+                "UPDATE settings SET value = ?, updated_at = ? WHERE key = ?",
+                (clean_val, now, key),
+            )
     conn.commit()
     conn.close()
-    return get_all_settings(raw=False)
+    return get_all_settings(raw=False, user_id=user_id)
 
 
 def log_pipeline(reel_id: int, agent_name: str, status: str, message: str, meta: Optional[Dict[str, Any]] = None) -> None:

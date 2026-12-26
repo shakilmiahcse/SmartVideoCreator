@@ -22,6 +22,7 @@ interface Props {
   reels: ReelItem[];
   hooks: HookItem[];
   topics: TopicItem[];
+  settingsMap: Record<string, string>;
   selectedReelId: number | null;
   prefillTopic?: string;
   langUI: 'en' | 'bn';
@@ -52,6 +53,7 @@ export const ReelStudioView: React.FC<Props> = ({
   reels,
   hooks,
   topics,
+  settingsMap,
   selectedReelId,
   prefillTopic,
   langUI,
@@ -60,13 +62,39 @@ export const ReelStudioView: React.FC<Props> = ({
 }) => {
   const [topic, setTopic] = useState(prefillTopic || '');
   const [customHook, setCustomHook] = useState('');
-  const [niche, setNiche] = useState('AI Automation & Tech');
-  const [language, setLanguage] = useState<'en' | 'bn'>('en');
-  const [style, setStyle] = useState('motion_cards');
-  const [ctaKeyword, setCtaKeyword] = useState('AGENT');
-  const [scheduledTime, setScheduledTime] = useState('19:00');
-  const [platforms, setPlatforms] = useState<string[]>(['instagram', 'tiktok', 'youtube_shorts']);
-  const [autoTelegram, setAutoTelegram] = useState(true);
+  const [niche, setNiche] = useState(settingsMap.default_niche || 'AI Automation & Tech');
+  const [language, setLanguage] = useState<'en' | 'bn'>(settingsMap.default_language === 'bn' ? 'bn' : 'en');
+  const [style, setStyle] = useState(settingsMap.default_visual_style || 'motion_cards');
+  const [ctaKeyword, setCtaKeyword] = useState(settingsMap.default_cta_keyword || 'AGENT');
+  const [scheduledTime, setScheduledTime] = useState(settingsMap.daily_publish_time || '19:00');
+  const [platforms, setPlatforms] = useState<string[]>(
+    (settingsMap.default_platforms || 'instagram,tiktok,youtube_shorts')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+  );
+  const [autoTelegram, setAutoTelegram] = useState((settingsMap.auto_send_telegram || 'true') === 'true');
+  const [settingsSynced, setSettingsSynced] = useState(false);
+
+  // Hydrate composer defaults dynamically once user settings load
+  useEffect(() => {
+    if (settingsSynced || !Object.keys(settingsMap).length) return;
+    if (settingsMap.default_niche) setNiche(settingsMap.default_niche);
+    if (settingsMap.default_language === 'bn' || settingsMap.default_language === 'en') {
+      setLanguage(settingsMap.default_language);
+    }
+    if (settingsMap.default_visual_style) setStyle(settingsMap.default_visual_style);
+    if (settingsMap.default_cta_keyword) setCtaKeyword(settingsMap.default_cta_keyword);
+    if (settingsMap.daily_publish_time) setScheduledTime(settingsMap.daily_publish_time);
+    if (settingsMap.default_platforms) {
+      const pList = settingsMap.default_platforms.split(',').map((s) => s.trim()).filter(Boolean);
+      if (pList.length) setPlatforms(pList);
+    }
+    if (settingsMap.auto_send_telegram) {
+      setAutoTelegram(settingsMap.auto_send_telegram === 'true');
+    }
+    setSettingsSynced(true);
+  }, [settingsMap, settingsSynced]);
 
   const [launching, setLaunching] = useState(false);
   const [activeReel, setActiveReel] = useState<ReelItem | null>(null);
@@ -339,6 +367,7 @@ export const ReelStudioView: React.FC<Props> = ({
                 { id: 'instagram', label: 'Instagram' },
                 { id: 'tiktok', label: 'TikTok' },
                 { id: 'youtube_shorts', label: 'YT Shorts' },
+                { id: 'facebook_reels', label: 'FB Reels' },
               ].map((p) => {
                 const active = platforms.includes(p.id);
                 return (

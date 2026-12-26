@@ -114,19 +114,26 @@ async def generate_reel_script(
     cta_keyword: str,
 ) -> Tuple[Dict[str, Any], str]:
     lang_label = "Bengali (natural conversational Bangla)" if language == "bn" else "English (punchy short-form creator tone)"
-    lessons_block = "\n".join(f"- {l}" for l in lessons[:5]) or "- Keep pacing fast and clear."
+    lessons_block = "\n".join(f"- {l}" for l in lessons[:12]) or "- Keep pacing fast and clear."
+    scene_count = max(3, min(8, int(settings.get("scene_count") or 5)))
+    brand_tone = settings.get("brand_tone") or "Punchy, high-retention creator educator"
+    target_audience = settings.get("target_audience") or "Creators, founders & AI automation builders"
+    custom_rules = settings.get("custom_system_instructions") or ""
 
     system_prompt = (
-        "You are an elite viral short-form video scriptwriter and AI automation strategist. "
-        "Return ONLY valid JSON with no markdown commentary."
+        f"You are an elite viral short-form video scriptwriter and AI automation strategist. "
+        f"Brand Tone: {brand_tone}. Target Audience: {target_audience}. "
+        f"{custom_rules} Return ONLY valid JSON with no markdown commentary."
     )
-    user_prompt = f"""Create a high-retention 30-45 second vertical reel script (5 scenes).
+    user_prompt = f"""Create a high-retention vertical reel script ({scene_count} scenes).
 Topic: {topic}
 Niche: {niche}
 Opening Hook to use: {hook}
 Language: {lang_label}
 Visual Style: {style}
 CTA Keyword: {cta_keyword}
+Brand Tone: {brand_tone}
+Target Audience: {target_audience}
 Lessons learned from past reels (MUST apply):
 {lessons_block}
 
@@ -150,7 +157,7 @@ Return strictly this JSON structure:
     }}
   ]
 }}
-Generate exactly 5 scenes: Hook, Problem/Discovery, Core System/Steps, Proof/Automation Loop, and CTA."""
+Generate exactly {scene_count} scenes flowing from Hook -> Problem/Discovery -> Core System -> Proof -> CTA."""
 
     parsed, provider_used = await call_llm_json(settings, system_prompt, user_prompt)
     if isinstance(parsed, dict) and parsed.get("scenes"):

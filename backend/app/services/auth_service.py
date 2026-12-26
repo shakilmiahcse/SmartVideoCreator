@@ -10,7 +10,7 @@ from typing import Any, Dict, Optional
 
 from fastapi import Depends, HTTPException, Request, status
 
-from app.database import DATA_DIR, get_connection, utc_now
+from app.database import DATA_DIR, get_connection, provision_user_default_settings, utc_now
 
 SECRET_FILE = DATA_DIR / ".jwt_secret"
 TOKEN_TTL_SECONDS = 60 * 60 * 24 * 7  # 7 days
@@ -132,14 +132,22 @@ def require_admin_user(user: Dict[str, Any] = Depends(require_approved_user)) ->
 def ensure_default_admin() -> None:
     conn = get_connection()
     count = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+    admin_id: Optional[int] = None
     if count == 0:
         now = utc_now()
-        conn.execute(
+        cur = conn.execute(
             """
             INSERT INTO users (full_name, email, password_hash, role, status, created_at, last_login_at)
             VALUES (?, ?, ?, 'admin', 'approved', ?, '')
             """,
             ("Super Admin", "admin@reelforge.ai", hash_password("Admin@1234"), now),
         )
+        admin_id = cur.lastrowid
         conn.commit()
+    else:
+        row = conn.execute("SELECT id FROM users ORDER BY id ASC LIMIT 1").fetchone()
+        if row:
+            admin_id = row["id"]
     conn.close()
+    if admin_id is not None:
+        provision_user_default_settings(admin_id)

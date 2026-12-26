@@ -7,26 +7,29 @@ import { StatusPill } from './DashboardView';
 
 interface Props {
   reels: ReelItem[];
+  settingsMap: Record<string, string>;
   langUI: 'en' | 'bn';
   onRefreshAll: () => void;
 }
 
 const PEAK_HOURS = [
-  { hour: '12p', active: 28 },
-  { hour: '1p', active: 34 },
-  { hour: '2p', active: 30 },
-  { hour: '3p', active: 36 },
-  { hour: '4p', active: 44 },
-  { hour: '5p', active: 58 },
-  { hour: '6p', active: 76 },
-  { hour: '7p', active: 98 },
-  { hour: '8p', active: 84 },
-  { hour: '9p', active: 62 },
+  { hour: '12p', hr24: 12, active: 28 },
+  { hour: '1p', hr24: 13, active: 34 },
+  { hour: '2p', hr24: 14, active: 30 },
+  { hour: '3p', hr24: 15, active: 36 },
+  { hour: '4p', hr24: 16, active: 44 },
+  { hour: '5p', hr24: 17, active: 58 },
+  { hour: '6p', hr24: 18, active: 76 },
+  { hour: '7p', hr24: 19, active: 98 },
+  { hour: '8p', hr24: 20, active: 84 },
+  { hour: '9p', hr24: 21, active: 62 },
 ];
 
-export const ApprovalsView: React.FC<Props> = ({ reels, langUI, onRefreshAll }) => {
+export const ApprovalsView: React.FC<Props> = ({ reels, settingsMap, langUI, onRefreshAll }) => {
   const [busyId, setBusyId] = useState<number | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const configuredPublish = settingsMap.daily_publish_time || '19:00';
+  const configuredHour = parseInt(configuredPublish.split(':')[0] || '19', 10);
 
   const pendingReels = reels.filter((r) => r.status === 'ready_for_approval');
   const publishedReels = reels.filter((r) => r.status === 'published');
@@ -90,7 +93,7 @@ export const ApprovalsView: React.FC<Props> = ({ reels, langUI, onRefreshAll }) 
               Audience Peak Activity Window
             </h3>
             <span className="rounded-full bg-[#C8FF00] px-2.5 py-0.5 text-[11px] font-bold text-slate-950">
-              Peak: 7:00 PM
+              Configured Window: {configuredPublish}
             </span>
           </div>
           <div className="h-36 w-full">
@@ -102,7 +105,7 @@ export const ApprovalsView: React.FC<Props> = ({ reels, langUI, onRefreshAll }) 
                 />
                 <Bar dataKey="active" radius={[5, 5, 0, 0]}>
                   {PEAK_HOURS.map((entry, idx) => (
-                    <Cell key={idx} fill={entry.hour === '7p' ? '#C8FF00' : '#293449'} />
+                    <Cell key={idx} fill={entry.hr24 === configuredHour ? '#C8FF00' : '#293449'} />
                   ))}
                 </Bar>
               </BarChart>

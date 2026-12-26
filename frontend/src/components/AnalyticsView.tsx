@@ -6,19 +6,29 @@ import type { LessonItem, ReelItem } from '../types';
 interface Props {
   reels: ReelItem[];
   lessons: LessonItem[];
+  settingsMap: Record<string, string>;
   langUI: 'en' | 'bn';
   onRefreshAll: () => void;
 }
 
-export const AnalyticsView: React.FC<Props> = ({ reels, lessons, langUI, onRefreshAll }) => {
+export const AnalyticsView: React.FC<Props> = ({ reels, lessons, settingsMap, langUI, onRefreshAll }) => {
+  const configuredHit = settingsMap.hit_threshold_views || '50000';
+  const configuredAbCount = settingsMap.hit_ab_hooks_count || '3';
+
   const [selectedId, setSelectedId] = useState<number>(reels[0]?.id || 0);
   const [views, setViews] = useState('182000');
   const [shares, setShares] = useState('1900');
   const [saves, setSaves] = useState('3300');
   const [follows, setFollows] = useState('367');
-  const [threshold, setThreshold] = useState('50000');
+  const [threshold, setThreshold] = useState(configuredHit);
   const [saving, setSaving] = useState(false);
   const [resultReel, setResultReel] = useState<ReelItem | null>(null);
+
+  React.useEffect(() => {
+    if (settingsMap.hit_threshold_views) {
+      setThreshold(settingsMap.hit_threshold_views);
+    }
+  }, [settingsMap.hit_threshold_views]);
 
   const [newLesson, setNewLesson] = useState('');
   const [lessonCat, setLessonCat] = useState('hook');
@@ -63,7 +73,7 @@ export const AnalyticsView: React.FC<Props> = ({ reels, lessons, langUI, onRefre
                 {langUI === 'bn' ? '+৩ দিন অ্যানালিটিক্স ও হিট/ফ্লপ লুপ' : '+3 Day Analytics & Hit/Flop Evaluator'}
               </h2>
               <p className="mt-1 text-xs text-slate-400">
-                Hits automatically spawn 3 fresh A/B hooks into your Hook Bank. Flops log a concrete lesson into tomorrow’s prompt.
+                Hits automatically spawn {configuredAbCount} fresh A/B hooks into your Hook Bank. Flops log a concrete lesson into tomorrow’s prompt.
               </p>
             </div>
           </div>

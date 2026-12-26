@@ -35,6 +35,8 @@ export interface SettingItem {
   category: string;
   secret: boolean;
   label: string;
+  recommended?: string;
+  default_value?: string;
   updated_at: string;
 }
 
