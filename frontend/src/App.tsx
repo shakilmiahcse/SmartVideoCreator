@@ -261,7 +261,16 @@ export default function App() {
         }`}
       >
         <div className="flex items-center justify-between border-b border-slate-800/80 px-5 py-4">
-          <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('dashboard');
+              setMobileMenu(false);
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            className="flex items-center gap-2.5 text-left transition hover:opacity-85 cursor-pointer"
+            title={langUI === 'bn' ? 'হোম ড্যাশবোর্ডে যান' : 'Go to Home Dashboard'}
+          >
             <BrandLogo size="md" />
             <div>
               <div className="text-sm font-extrabold tracking-tight text-white">ReelForge</div>
@@ -269,7 +278,7 @@ export default function App() {
                 Creator Studio
               </div>
             </div>
-          </div>
+          </button>
           <button onClick={() => setMobileMenu(false)} className="lg:hidden text-slate-400">
             <X className="h-5 w-5" />
           </button>

@@ -17,6 +17,7 @@ import { api } from '../api';
 import type { HookItem, ReelItem, TopicItem } from '../types';
 import { StatusPill } from './DashboardView';
 import { Select2 } from './ui/Select2';
+import { PLATFORM_META, SocialBadgeIcon } from './ui/SocialIcons';
 import { useSwal } from './ui/SweetAlert';
 
 interface Props {
@@ -427,45 +428,47 @@ export const ReelStudioView: React.FC<Props> = ({
             ))}
           </div>
 
-          {/* Compact Channels & Schedule Row */}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap gap-1.5">
-              {[
-                { id: 'instagram', label: 'IG' },
-                { id: 'tiktok', label: 'TT' },
-                { id: 'youtube_shorts', label: 'YT' },
-                { id: 'facebook_reels', label: 'FB' },
-              ].map((p) => {
+          {/* Compact Branded Channels & Schedule Row */}
+          <div className="space-y-2.5">
+            <div className="grid grid-cols-2 gap-1.5">
+              {PLATFORM_META.map((p) => {
                 const active = platforms.includes(p.id);
                 return (
                   <button
                     key={p.id}
                     type="button"
                     onClick={() => togglePlatform(p.id)}
-                    className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition cursor-pointer ${
+                    className={`flex items-center gap-2 rounded-xl border px-2.5 py-1.5 text-[11px] font-bold transition cursor-pointer ${
                       active
-                        ? 'border-[#C8FF00]/60 bg-[#C8FF00]/15 text-[#C8FF00]'
-                        : 'border-slate-800 bg-slate-900 text-slate-400'
+                        ? 'border-[#C8FF00]/60 bg-[#C8FF00]/12 text-white'
+                        : 'border-slate-800 bg-slate-900/70 text-slate-400'
                     }`}
                   >
-                    {p.label}
+                    <SocialBadgeIcon platform={p.id} size="sm" />
+                    <span className="truncate">{langUI === 'bn' ? p.bnName : p.shortName}</span>
                   </button>
                 );
               })}
             </div>
-            <div className="flex items-center gap-2">
-              <input
-                value={ctaKeyword}
-                onChange={(e) => setCtaKeyword(e.target.value)}
-                className="w-20 rounded-lg border border-slate-800 bg-[#0A0D14] px-2 py-1 font-mono text-[11px] text-[#C8FF00]"
-                title="CTA Keyword"
-              />
-              <input
-                type="time"
-                value={scheduledTime}
-                onChange={(e) => setScheduledTime(e.target.value)}
-                className="rounded-lg border border-slate-800 bg-[#0A0D14] px-2 py-1 text-[11px] text-white"
-              />
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <span className="text-[10px] font-bold text-slate-400">CTA:</span>
+                <input
+                  value={ctaKeyword}
+                  onChange={(e) => setCtaKeyword(e.target.value)}
+                  className="w-24 rounded-lg border border-slate-800 bg-[#0A0D14] px-2 py-1 font-mono text-[11px] text-[#C8FF00]"
+                  title="Comment Keyword"
+                />
+              </div>
+              <div className="flex items-center gap-1.5">
+                <span className="text-[10px] font-bold text-slate-400">Post:</span>
+                <input
+                  type="time"
+                  value={scheduledTime}
+                  onChange={(e) => setScheduledTime(e.target.value)}
+                  className="rounded-lg border border-slate-800 bg-[#0A0D14] px-2 py-1 text-[11px] text-white"
+                />
+              </div>
             </div>
           </div>
 

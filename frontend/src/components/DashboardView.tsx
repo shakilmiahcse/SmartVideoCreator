@@ -22,6 +22,7 @@ import { DetailModal } from './ui/DetailModal';
 import { PaginationBar } from './ui/PaginationBar';
 import { SectionBlock } from './ui/SectionBlock';
 import { Select2 } from './ui/Select2';
+import { PLATFORM_META, SocialBadgeIcon } from './ui/SocialIcons';
 import { useSwal } from './ui/SweetAlert';
 
 interface Props {
@@ -269,6 +270,47 @@ export const DashboardView: React.FC<Props> = ({
                   </ResponsiveContainer>
                 </div>
               </div>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Dedicated Social Media Channels Strip */}
+      <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-4">
+        {PLATFORM_META.map((ch) => {
+          const count = reels.filter((r) => (r.platforms || []).includes(ch.id)).length;
+          const apis = new Set(health?.configured_apis || []);
+          const connected =
+            apis.has('postiz_api_key') ||
+            (ch.id === 'instagram' && apis.has('meta_access_token')) ||
+            (ch.id === 'youtube_shorts' && apis.has('youtube_api_key')) ||
+            (ch.id === 'tiktok' && apis.has('tiktok_access_token'));
+          return (
+            <button
+              key={ch.id}
+              onClick={() => onNavigate('settings')}
+              className="group flex items-center justify-between gap-3 rounded-2xl border border-slate-800/80 bg-[#10141F] p-3.5 text-left transition hover:-translate-y-0.5 hover:border-[#C8FF00]/40 cursor-pointer"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <SocialBadgeIcon platform={ch.id} />
+                <div className="min-w-0">
+                  <div className="truncate text-xs font-extrabold text-white">
+                    {langUI === 'bn' ? ch.bnName : ch.shortName}
+                  </div>
+                  <div className="text-[11px] text-slate-400">
+                    {count} {langUI === 'bn' ? 'ভিডিও' : 'videos'}
+                  </div>
+                </div>
+              </div>
+              <span
+                className={`shrink-0 rounded-full px-2 py-0.5 text-[9px] font-bold uppercase ${
+                  connected
+                    ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                    : 'bg-slate-900 text-slate-400 border border-slate-800 group-hover:text-[#C8FF00]'
+                }`}
+              >
+                {connected ? 'Live' : 'Setup'}
+              </span>
             </button>
           );
         })}

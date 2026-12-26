@@ -9,6 +9,7 @@ import { DetailModal } from './ui/DetailModal';
 import { PaginationBar } from './ui/PaginationBar';
 import { SectionBlock } from './ui/SectionBlock';
 import { Select2 } from './ui/Select2';
+import { PLATFORM_META, SocialBadgeIcon } from './ui/SocialIcons';
 import { useSwal } from './ui/SweetAlert';
 
 interface Props {
@@ -37,6 +38,7 @@ export const ApprovalsView: React.FC<Props> = ({ reels, settingsMap, theme, lang
   const isLight = theme === 'light';
   const [busyId, setBusyId] = useState<number | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [platformTab, setPlatformTab] = useState<string>('all');
   const [search, setSearch] = useState('');
   const [langFilter, setLangFilter] = useState('');
   const activeFilterCount = (search.trim() ? 1 : 0) + (langFilter ? 1 : 0);
@@ -53,11 +55,12 @@ export const ApprovalsView: React.FC<Props> = ({ reels, settingsMap, theme, lang
   const filteredPending = useMemo(() => {
     const q = search.trim().toLowerCase();
     return allPending.filter((r) => {
+      if (platformTab !== 'all' && !(r.platforms || []).includes(platformTab)) return false;
       if (langFilter && r.language !== langFilter) return false;
       if (q && !r.title.toLowerCase().includes(q) && !r.caption.toLowerCase().includes(q)) return false;
       return true;
     });
-  }, [allPending, search, langFilter]);
+  }, [allPending, platformTab, search, langFilter]);
 
   const pagedPending = filteredPending.slice((page - 1) * pageSize, page * pageSize);
 
@@ -207,6 +210,47 @@ export const ApprovalsView: React.FC<Props> = ({ reels, settingsMap, theme, lang
         }
       >
         <div className="space-y-4">
+          {/* Per-Platform Organization Tabs */}
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setPlatformTab('all');
+                setPage(1);
+              }}
+              className={`rounded-xl border px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
+                platformTab === 'all'
+                  ? 'border-[#C8FF00] bg-[#C8FF00] text-slate-950'
+                  : 'border-slate-800 bg-[#0A0D14] text-slate-400 hover:text-white'
+              }`}
+            >
+              All ({allPending.length})
+            </button>
+            {PLATFORM_META.map((ch) => {
+              const cnt = allPending.filter((r) => (r.platforms || []).includes(ch.id)).length;
+              const active = platformTab === ch.id;
+              return (
+                <button
+                  key={ch.id}
+                  type="button"
+                  onClick={() => {
+                    setPlatformTab(ch.id);
+                    setPage(1);
+                  }}
+                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
+                    active
+                      ? 'border-[#C8FF00] bg-[#C8FF00]/15 text-[#C8FF00]'
+                      : 'border-slate-800 bg-[#0A0D14] text-slate-300 hover:border-slate-700'
+                  }`}
+                >
+                  <SocialBadgeIcon platform={ch.id} size="sm" />
+                  <span>{langUI === 'bn' ? ch.bnName : ch.shortName}</span>
+                  <span className="font-mono text-[10px] opacity-75">({cnt})</span>
+                </button>
+              );
+            })}
+          </div>
+
           {pagedPending.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-slate-800 bg-[#0A0D14] py-12 text-center">
               <Video className="mx-auto h-9 w-9 text-slate-600" />
@@ -234,13 +278,14 @@ export const ApprovalsView: React.FC<Props> = ({ reels, settingsMap, theme, lang
                       </div>
                       <h4 className="mt-1.5 text-base font-bold text-white">{reel.title}</h4>
                       <p className="mt-1.5 line-clamp-3 text-xs text-slate-400">{reel.caption}</p>
-                      <div className="mt-3 flex flex-wrap gap-1.5">
+                      <div className="mt-3 flex flex-wrap items-center gap-1.5">
                         {reel.platforms.map((p) => (
-                          <span key={p} className="rounded-md bg-slate-900 px-2 py-0.5 text-[10px] font-bold uppercase text-slate-300 border border-slate-800">
-                            {p.replace('_shorts', '').replace('_reels', '')}
+                          <span key={p} className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-2 py-1 text-[10px] font-bold text-slate-300 border border-slate-800">
+                            <SocialBadgeIcon platform={p} size="sm" />
+                            <span>{p.replace('_shorts', '').replace('_reels', '')}</span>
                           </span>
                         ))}
-                        <span className="rounded-md bg-[#C8FF00]/15 px-2 py-0.5 font-mono text-[10px] font-bold text-[#C8FF00]">
+                        <span className="rounded-lg bg-[#C8FF00]/15 px-2 py-1 font-mono text-[10px] font-bold text-[#C8FF00]">
                           ⏰ {reel.scheduled_time}
                         </span>
                       </div>
