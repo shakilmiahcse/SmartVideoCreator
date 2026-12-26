@@ -12,7 +12,7 @@ async def fetch_youtube_outliers(query: str, max_results: int, settings: Dict[st
         return {
             "ok": False,
             "mode": "unconfigured",
-            "message": "Add a YouTube Data API v3 key in API Vault to fetch live Shorts outliers.",
+            "message": "Connect your YouTube Key in Settings & Social Channels to scan live Shorts.",
             "items": [],
         }
 
@@ -64,7 +64,7 @@ async def fetch_youtube_outliers(query: str, max_results: int, settings: Dict[st
                 )
             return {"ok": True, "mode": "live", "items": results}
     except Exception as exc:
-        return {"ok": False, "mode": "error", "message": f"YouTube API error: {str(exc)[:160]}", "items": []}
+        return {"ok": False, "mode": "error", "message": f"YouTube error: {str(exc)[:160]}", "items": []}
 
 
 async def dispatch_publish(
@@ -73,7 +73,7 @@ async def dispatch_publish(
     scheduled_time: str,
     settings: Dict[str, str],
 ) -> Dict[str, Any]:
-    """Dispatches reel via Postiz / Webhook if configured, otherwise marks scheduled locally."""
+    """Dispatches reel via Postiz / Webhook if configured, otherwise marks scheduled per connected channel."""
     postiz_key = settings.get("postiz_api_key", "").strip()
     postiz_url = settings.get("postiz_endpoint", "").strip()
     results: Dict[str, Any] = {"platforms": platforms, "scheduled_time": scheduled_time, "channels": {}}
@@ -102,23 +102,25 @@ async def dispatch_publish(
         except Exception as exc:
             results["postiz_error"] = str(exc)[:140]
 
-    results["mode"] = "scheduled_local_ready"
+    results["mode"] = "scheduled_ready"
     for p in platforms:
         if p == "instagram" and settings.get("meta_access_token", "").strip():
-            results["channels"][p] = "meta_api_queued"
+            results["channels"][p] = "instagram_queued"
+        elif p == "facebook_reels" and settings.get("facebook_page_access_token", "").strip():
+            results["channels"][p] = "facebook_page_queued"
         elif p == "youtube_shorts" and settings.get("youtube_api_key", "").strip():
             results["channels"][p] = "youtube_queued"
         elif p == "tiktok" and settings.get("tiktok_access_token", "").strip():
-            results["channels"][p] = "tiktok_private_draft_queued"
+            results["channels"][p] = "tiktok_queued"
         else:
-            results["channels"][p] = "ready_for_manual_or_postiz_export"
+            results["channels"][p] = "scheduled_in_studio"
     return results
 
 
 async def test_youtube_connection(settings: Dict[str, str]) -> Dict[str, Any]:
     key = settings.get("youtube_api_key", "").strip()
     if not key:
-        return {"ok": False, "message": "YouTube Data API key is empty."}
+        return {"ok": False, "message": "YouTube Key is empty."}
     try:
         async with httpx.AsyncClient(timeout=12) as client:
             r = await client.get(
@@ -126,7 +128,101 @@ async def test_youtube_connection(settings: Dict[str, str]) -> Dict[str, Any]:
                 params={"part": "snippet", "q": "ai", "maxResults": 1, "key": key},
             )
             if r.status_code == 200:
-                return {"ok": True, "message": "YouTube Data API v3 connected."}
-            return {"ok": False, "message": f"YouTube API HTTP {r.status_code}"}
+                return {"ok": True, "message": "YouTube connected successfully ✓"}
+            return {"ok": False, "message": f"YouTube returned HTTP {r.status_code}"}
     except Exception as exc:
         return {"ok": False, "message": f"YouTube error: {str(exc)[:140]}"}
+
+
+async def test_facebook_connection(settings: Dict[str, str]) -> Dict[str, Any]:
+    page_id = settings.get("facebook_page_id", "").strip()
+    token = settings.get("facebook_page_access_token", "").strip()
+    if not page_id or not token:
+        return {"ok": False, "message": "Enter both Facebook Page ID and Page Access Token."}
+    try:
+        async with httpx.AsyncClient(timeout=12) as client:
+            r = await client.get(
+                f"https://graph.facebook.com/v20.0/{page_id}",
+                params={"fields": "id,name", "access_token": token},
+            )
+            data = r.json()
+            if r.status_code == 200 and data.get("name"):
+                return {"ok": True, "message": f"Connected to Facebook Page '{data['name']}' ✓"}
+            err = data.get("error", {}).get("message", f"HTTP {r.status_code}")
+            return {"ok": False, "message": f"Facebook error: {err[:150]}"}
+    except Exception as exc:
+        return {"ok": False, "message": f"Facebook network error: {str(exc)[:140]}"}
+
+
+async def test_instagram_connection(settings: Dict[str, str]) -> Dict[str, Any]:
+    ig_id = settings.get("meta_ig_account_id", "").strip()
+    token = settings.get("meta_access_token", "").strip()
+    if not ig_id or not token:
+        return {"ok": False, "message": "Enter both Instagram Business Account ID and Access Token."}
+    try:
+        async with httpx.AsyncClient(timeout=12) as client:
+            r = await client.get(
+                f"https://graph.facebook.com/v20.0/{ig_id}",
+                params={"fields": "id,username", "access_token": token},
+            )
+            data = r.json()
+            if r.status_code == 200 and data.get("id"):
+                uname = data.get("username", ig_id)
+                return {"ok": True, "message": f"Connected to Instagram @{uname} ✓"}
+            err = data.get("error", {}).get("message", f"HTTP {r.status_code}")
+            return {"ok": False, "message": f"Instagram error: {err[:150]}"}
+    except Exception as exc:
+        return {"ok": False, "message": f"Instagram network error: {str(exc)[:140]}"}
+
+
+async def test_tiktok_connection(settings: Dict[str, str]) -> Dict[str, Any]:
+    token = settings.get("tiktok_access_token", "").strip()
+    if not token:
+        return {"ok": False, "message": "TikTok Access Token is empty."}
+    try:
+        async with httpx.AsyncClient(timeout=12) as client:
+            r = await client.get(
+                "https://open.tiktokapis.com/v2/user/info/?fields=open_id,display_name",
+                headers={"Authorization": f"Bearer {token}"},
+            )
+            if r.status_code == 200:
+                name = r.json().get("data", {}).get("user", {}).get("display_name", "TikTok Account")
+                return {"ok": True, "message": f"Connected to TikTok ({name}) ✓"}
+            return {"ok": False, "message": f"TikTok returned HTTP {r.status_code} (check token scopes)."}
+    except Exception as exc:
+        return {"ok": False, "message": f"TikTok network error: {str(exc)[:140]}"}
+
+
+async def test_postiz_connection(settings: Dict[str, str]) -> Dict[str, Any]:
+    key = settings.get("postiz_api_key", "").strip()
+    url = settings.get("postiz_endpoint", "").strip()
+    if not key or not url:
+        return {"ok": False, "message": "Enter both Postiz Key and Publish URL."}
+    try:
+        async with httpx.AsyncClient(timeout=12) as client:
+            base = url.rsplit("/posts", 1)[0]
+            r = await client.get(f"{base}/integrations", headers={"Authorization": key})
+            if r.status_code < 400:
+                return {"ok": True, "message": "Postiz connected & ready to publish ✓"}
+            return {"ok": False, "message": f"Postiz returned HTTP {r.status_code}"}
+    except Exception as exc:
+        return {"ok": False, "message": f"Postiz network error: {str(exc)[:140]}"}
+
+
+async def test_manychat_connection(settings: Dict[str, str]) -> Dict[str, Any]:
+    key = settings.get("manychat_api_key", "").strip()
+    if not key:
+        return {"ok": False, "message": "ManyChat Key is empty."}
+    try:
+        async with httpx.AsyncClient(timeout=12) as client:
+            r = await client.get(
+                "https://api.manychat.com/fb/page/getInfo",
+                headers={"Authorization": f"Bearer {key}"},
+            )
+            data = r.json()
+            if r.status_code == 200 and data.get("status") == "success":
+                pname = data.get("data", {}).get("name", "Page")
+                return {"ok": True, "message": f"Connected to ManyChat ({pname}) ✓"}
+            return {"ok": False, "message": f"ManyChat returned HTTP {r.status_code}"}
+    except Exception as exc:
+        return {"ok": False, "message": f"ManyChat network error: {str(exc)[:140]}"}

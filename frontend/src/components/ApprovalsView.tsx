@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { CheckCircle2, Clock, Eye, Search, Send, ThumbsDown, Video } from 'lucide-react';
+import { CheckCircle2, Clock, Eye, RefreshCw, Search, Send, ThumbsDown, Video } from 'lucide-react';
 import { Bar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis } from 'recharts';
 import { api } from '../api';
 import type { ReelItem } from '../types';
@@ -37,6 +37,7 @@ export const ApprovalsView: React.FC<Props> = ({ reels, settingsMap, theme, lang
   const swal = useSwal();
   const isLight = theme === 'light';
   const [busyId, setBusyId] = useState<number | null>(null);
+  const [syncingTg, setSyncingTg] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [platformTab, setPlatformTab] = useState<string>('all');
   const [search, setSearch] = useState('');
@@ -179,6 +180,26 @@ export const ApprovalsView: React.FC<Props> = ({ reels, settingsMap, theme, lang
           setLangFilter('');
           setPage(1);
         }}
+        headerRight={
+          <button
+            type="button"
+            disabled={syncingTg}
+            onClick={async () => {
+              setSyncingTg(true);
+              try {
+                const res = await api.syncTelegram();
+                swal.toast(res.message, res.ok ? 'success' : 'warning');
+                if (res.imported_videos > 0 || res.approvals_processed > 0) onRefreshAll();
+              } finally {
+                setSyncingTg(false);
+              }
+            }}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-sky-500/40 bg-sky-500/10 px-3 py-1.5 text-xs font-bold text-sky-300 hover:bg-sky-500/20 cursor-pointer"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${syncingTg ? 'animate-spin' : ''}`} />
+            {langUI === 'bn' ? 'টেলিগ্রাম সিঙ্ক' : 'Sync Telegram'}
+          </button>
+        }
         filterContent={
           <div className="flex flex-wrap items-center gap-2.5">
             <div className="relative flex-1 min-w-[200px]">

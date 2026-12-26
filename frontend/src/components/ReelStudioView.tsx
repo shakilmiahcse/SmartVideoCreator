@@ -7,10 +7,12 @@ import {
   Image as ImageIcon,
   Loader2,
   Play,
+  RefreshCw,
   Send,
   ShieldCheck,
   Terminal,
   Trash2,
+  UploadCloud,
   Wand2,
 } from 'lucide-react';
 import { api } from '../api';
@@ -152,6 +154,15 @@ export const ReelStudioView: React.FC<Props> = ({
   const [settingsSynced, setSettingsSynced] = useState(false);
 
   const [launching, setLaunching] = useState(false);
+  const [studioMode, setStudioMode] = useState<'autopilot' | 'direct_upload'>('autopilot');
+  const [uploadFile, setUploadFile] = useState<File | null>(null);
+  const [uploadCover, setUploadCover] = useState<File | null>(null);
+  const [uploadTitle, setUploadTitle] = useState('');
+  const [uploadCaption, setUploadCaption] = useState('');
+  const [uploadMode, setUploadMode] = useState<'schedule_now' | 'send_approval'>('schedule_now');
+  const [uploading, setUploading] = useState(false);
+  const [syncingTg, setSyncingTg] = useState(false);
+
   const [activeReel, setActiveReel] = useState<ReelItem | null>(null);
   const [inspectorTab, setInspectorTab] = useState<'preview' | 'script' | 'qa' | 'logs'>('preview');
   const [previewMode, setPreviewMode] = useState<'video' | 'cover'>('video');
@@ -280,6 +291,58 @@ export const ReelStudioView: React.FC<Props> = ({
     onRefreshAll();
   };
 
+  const handleDirectUpload = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!uploadFile) {
+      swal.toast(langUI === 'bn' ? 'প্রথমে একটি ভিডিও ফাইল বেছে নিন' : 'Please select a video file first', 'warning');
+      return;
+    }
+    setUploading(true);
+    try {
+      const fd = new FormData();
+      fd.append('video', uploadFile);
+      if (uploadCover) fd.append('cover', uploadCover);
+      fd.append('title', uploadTitle.trim() || uploadFile.name.replace(/\.[^.]+$/, ''));
+      fd.append('caption', uploadCaption.trim());
+      fd.append('platforms', (platforms.length ? platforms : ['instagram']).join(','));
+      fd.append('scheduled_time', scheduledTime);
+      fd.append('publish_mode', uploadMode);
+      fd.append('auto_send_telegram', autoTelegram ? 'true' : 'false');
+
+      const created = await api.uploadDirectVideo(fd);
+      setActiveReel(created);
+      onSelectReel(created.id);
+      setUploadFile(null);
+      setUploadCover(null);
+      setUploadTitle('');
+      setUploadCaption('');
+      swal.toast(
+        uploadMode === 'schedule_now'
+          ? `Uploaded & scheduled for ${scheduledTime} across ${platforms.length} channels ✓`
+          : 'Uploaded & sent to Ready-to-Post queue ✓',
+        'success'
+      );
+      onRefreshAll();
+    } catch (err) {
+      swal.toast(err instanceof Error ? err.message : 'Upload failed', 'danger');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleSyncTelegram = async () => {
+    setSyncingTg(true);
+    try {
+      const res = await api.syncTelegram();
+      swal.toast(res.message, res.ok ? 'success' : 'warning');
+      if (res.imported_videos > 0 || res.approvals_processed > 0) {
+        onRefreshAll();
+      }
+    } finally {
+      setSyncingTg(false);
+    }
+  };
+
   const topicOptions = topics.map((t) => ({
     value: t.topic,
     label: t.topic,
@@ -343,37 +406,73 @@ export const ReelStudioView: React.FC<Props> = ({
       )}
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
-        {/* LEFT: Compact Visual Composer with Select2 Pickers */}
-        <form
-          onSubmit={handleLaunch}
-          className="rounded-2xl border border-slate-800/80 bg-[#10141F] p-5 space-y-4 xl:col-span-5 h-fit"
-        >
-          <div className="flex items-center justify-between">
-            <h2 className="flex items-center gap-2 text-sm font-bold text-white">
-              <Wand2 className="h-4 w-4 text-[#C8FF00]" />
-              {langUI === 'bn' ? 'রিল ক্রিয়েটর' : 'Quick Composer'}
-            </h2>
-            <div className="flex rounded-lg border border-slate-800 bg-slate-950 p-0.5 text-[11px]">
-              <button
-                type="button"
-                onClick={() => setLanguage('en')}
-                className={`rounded-md px-2.5 py-1 font-bold cursor-pointer ${
-                  language === 'en' ? 'bg-[#C8FF00] text-slate-950' : 'text-slate-400'
-                }`}
-              >
-                EN
-              </button>
-              <button
-                type="button"
-                onClick={() => setLanguage('bn')}
-                className={`rounded-md px-2.5 py-1 font-bold cursor-pointer ${
-                  language === 'bn' ? 'bg-[#C8FF00] text-slate-950' : 'text-slate-400'
-                }`}
-              >
-                বাংলা
-              </button>
-            </div>
+        {/* LEFT: Dual-Mode Studio Switcher (Mode 1: Auto-Pilot AI | Mode 2: Direct Upload & Schedule) */}
+        <div className="space-y-4 xl:col-span-5">
+          <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-slate-800 bg-[#10141F] p-1.5 shadow-sm">
+            <button
+              type="button"
+              onClick={() => setStudioMode('autopilot')}
+              className={`flex items-center justify-center gap-2 rounded-xl py-2.5 text-xs font-extrabold transition cursor-pointer ${
+                studioMode === 'autopilot'
+                  ? 'bg-[#C8FF00] text-slate-950 shadow-sm'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <Wand2 className="h-3.5 w-3.5" />
+              {langUI === 'bn' ? 'মোড ১: অটো-জেনারেট' : 'Mode 1 · Auto AI'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setStudioMode('direct_upload')}
+              className={`flex items-center justify-center gap-2 rounded-xl py-2.5 text-xs font-extrabold transition cursor-pointer ${
+                studioMode === 'direct_upload'
+                  ? 'bg-[#C8FF00] text-slate-950 shadow-sm'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <UploadCloud className="h-3.5 w-3.5" />
+              {langUI === 'bn' ? 'মোড ২: ডাইরেক্ট আপলোড' : 'Mode 2 · Direct Upload'}
+            </button>
           </div>
+
+          {studioMode === 'autopilot' ? (
+            <form
+              onSubmit={handleLaunch}
+              className="rounded-2xl border border-slate-800/80 bg-[#10141F] p-5 space-y-4 h-fit"
+            >
+              <div className="flex items-center justify-between">
+                <div>
+                  <h2 className="flex items-center gap-2 text-sm font-bold text-white">
+                    <Wand2 className="h-4 w-4 text-[#C8FF00]" />
+                    {langUI === 'bn' ? 'অটোমেটিক AI ভিডিও + অ্যাপ্রুভাল' : 'Auto-Pilot Video Creator'}
+                  </h2>
+                  <div className="mt-0.5 text-[10px] font-semibold text-emerald-400">
+                    {settingsMap.autopilot_enabled !== 'false'
+                      ? `● Auto-Pilot Active (${settingsMap.autopilot_frequency || 'daily'}) · Telegram Approve`
+                      : 'On-Demand AI Mode'}
+                  </div>
+                </div>
+                <div className="flex rounded-lg border border-slate-800 bg-slate-950 p-0.5 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => setLanguage('en')}
+                    className={`rounded-md px-2.5 py-1 font-bold cursor-pointer ${
+                      language === 'en' ? 'bg-[#C8FF00] text-slate-950' : 'text-slate-400'
+                    }`}
+                  >
+                    EN
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLanguage('bn')}
+                    className={`rounded-md px-2.5 py-1 font-bold cursor-pointer ${
+                      language === 'bn' ? 'bg-[#C8FF00] text-slate-950' : 'text-slate-400'
+                    }`}
+                  >
+                    বাংলা
+                  </button>
+                </div>
+              </div>
 
           {/* Topic Input + Select2 Content Map Picker */}
           <div className="space-y-2">
@@ -481,6 +580,162 @@ export const ReelStudioView: React.FC<Props> = ({
             {launching ? 'Creating Video...' : langUI === 'bn' ? 'ভিডিও তৈরি করুন' : 'Create Short Video'}
           </button>
         </form>
+          ) : (
+            <div className="space-y-4">
+              {/* Direct Web Upload & Multi-Channel Schedule Form */}
+              <form
+                onSubmit={handleDirectUpload}
+                className="rounded-2xl border border-slate-800/80 bg-[#10141F] p-5 space-y-4"
+              >
+                <div className="flex items-center justify-between">
+                  <h2 className="flex items-center gap-2 text-sm font-bold text-white">
+                    <UploadCloud className="h-4 w-4 text-[#C8FF00]" />
+                    {langUI === 'bn' ? 'সরাসরি ভিডিও আপলোড ও শিডিউল' : 'Direct Video Upload & Schedule'}
+                  </h2>
+                </div>
+
+                {/* Video File Dropzone */}
+                <label className="flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-700 bg-[#0A0D14] p-5 text-center transition hover:border-[#C8FF00]">
+                  <UploadCloud className="h-8 w-8 text-[#C8FF00]" />
+                  <span className="mt-2 text-xs font-bold text-white">
+                    {uploadFile
+                      ? `${uploadFile.name} (${(uploadFile.size / (1024 * 1024)).toFixed(1)} MB)`
+                      : langUI === 'bn'
+                      ? 'MP4 / MOV ভিডিও সিলেক্ট বা ড্রপ করুন'
+                      : 'Click to upload MP4 / MOV / WEBM video'}
+                  </span>
+                  <span className="mt-0.5 text-[10px] text-slate-400">
+                    {langUI === 'bn' ? 'কভার না দিলে অটো থাম্বনেইল তৈরি হবে' : 'Auto-generates thumbnail if cover is blank'}
+                  </span>
+                  <input
+                    type="file"
+                    accept="video/*"
+                    className="hidden"
+                    onChange={(e) => setUploadFile(e.target.files?.[0] || null)}
+                  />
+                </label>
+
+                <input
+                  value={uploadTitle}
+                  onChange={(e) => setUploadTitle(e.target.value)}
+                  placeholder={langUI === 'bn' ? 'ভিডিওর শিরোনাম...' : 'Video title...'}
+                  className="w-full rounded-xl border border-slate-800 bg-[#0A0D14] px-3.5 py-2 text-xs text-white focus:border-[#C8FF00] focus:outline-none"
+                />
+
+                <textarea
+                  rows={3}
+                  value={uploadCaption}
+                  onChange={(e) => setUploadCaption(e.target.value)}
+                  placeholder={langUI === 'bn' ? 'সব চ্যানেলের জন্য ক্যাপশন ও হ্যাশট্যাগ লিখুন...' : 'Caption & hashtags for all selected channels...'}
+                  className="w-full rounded-xl border border-slate-800 bg-[#0A0D14] px-3.5 py-2 text-xs text-white focus:border-[#C8FF00] focus:outline-none"
+                />
+
+                {/* Optional Cover Image */}
+                <div className="flex items-center justify-between rounded-xl border border-slate-800 bg-[#0A0D14] px-3 py-2 text-xs">
+                  <span className="truncate text-slate-400">
+                    {uploadCover ? `Cover: ${uploadCover.name}` : 'Optional Custom Cover Image'}
+                  </span>
+                  <label className="cursor-pointer rounded-lg bg-slate-900 px-2.5 py-1 text-[11px] font-bold text-[#C8FF00]">
+                    Choose
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => setUploadCover(e.target.files?.[0] || null)}
+                    />
+                  </label>
+                </div>
+
+                {/* Target Channels */}
+                <div className="grid grid-cols-2 gap-1.5">
+                  {PLATFORM_META.map((p) => {
+                    const active = platforms.includes(p.id);
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => togglePlatform(p.id)}
+                        className={`flex items-center gap-2 rounded-xl border px-2.5 py-1.5 text-[11px] font-bold transition cursor-pointer ${
+                          active
+                            ? 'border-[#C8FF00]/60 bg-[#C8FF00]/12 text-white'
+                            : 'border-slate-800 bg-slate-900/70 text-slate-400'
+                        }`}
+                      >
+                        <SocialBadgeIcon platform={p.id} size="sm" />
+                        <span className="truncate">{langUI === 'bn' ? p.bnName : p.shortName}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Schedule Time & Mode */}
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">Schedule Time</label>
+                    <input
+                      type="time"
+                      value={scheduledTime}
+                      onChange={(e) => setScheduledTime(e.target.value)}
+                      className="w-full rounded-xl border border-slate-800 bg-[#0A0D14] px-3 py-2 text-xs text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">Action</label>
+                    <select
+                      value={uploadMode}
+                      onChange={(e) => setUploadMode(e.target.value as 'schedule_now' | 'send_approval')}
+                      className="w-full rounded-xl border border-slate-800 bg-[#0A0D14] px-2.5 py-2 text-xs text-white"
+                    >
+                      <option value="schedule_now">Schedule All Channels Now</option>
+                      <option value="send_approval">Send to Ready-to-Post Queue</option>
+                    </select>
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={uploading}
+                  className="glow-lime flex w-full items-center justify-center gap-2 rounded-xl bg-[#C8FF00] py-3 text-sm font-bold text-slate-950 transition hover:-translate-y-0.5 hover:bg-[#d8ff40] disabled:opacity-60 cursor-pointer"
+                >
+                  {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <UploadCloud className="h-4 w-4" />}
+                  {uploading
+                    ? 'Uploading...'
+                    : langUI === 'bn'
+                    ? 'আপলোড ও সব চ্যানেলে শিডিউল করুন'
+                    : 'Upload & Schedule Everywhere'}
+                </button>
+              </form>
+
+              {/* Telegram Direct Video Upload Receiver Box */}
+              <div className="rounded-2xl border border-sky-500/30 bg-[#10141F] p-4 space-y-3">
+                <div className="flex items-center gap-2.5">
+                  <SocialBadgeIcon platform="telegram" size="sm" />
+                  <div className="text-xs font-extrabold text-white">
+                    {langUI === 'bn' ? 'টেলিগ্রাম থেকে সরাসরি ভিডিও আপলোড' : 'Upload Directly via Telegram Bot'}
+                  </div>
+                </div>
+                <p className="text-[11px] leading-relaxed text-slate-400">
+                  {langUI === 'bn'
+                    ? 'মোবাইল থেকে সরাসরি আপনার টেলিগ্রাম বটে ক্যাপশনসহ যেকোনো ভিডিও পাঠান, তারপর নিচের বাটনে ক্লিক করলেই সব চ্যানেলে শিডিউল হয়ে যাবে!'
+                    : 'Send any video with a caption to your Telegram Bot from your phone, then sync to auto-schedule it across all channels.'}
+                </p>
+                <button
+                  type="button"
+                  disabled={syncingTg}
+                  onClick={handleSyncTelegram}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-sky-500/40 bg-sky-500/10 py-2.5 text-xs font-bold text-sky-300 hover:bg-sky-500/20 cursor-pointer"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${syncingTg ? 'animate-spin' : ''}`} />
+                  {syncingTg
+                    ? 'Checking Telegram...'
+                    : langUI === 'bn'
+                    ? 'টেলিগ্রাম ভিডিও ও অ্যাপ্রুভাল সিঙ্ক করুন'
+                    : 'Sync Telegram Uploads & Approvals'}
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
 
         {/* RIGHT: Visual Preview Stage */}
         <div className="xl:col-span-7">

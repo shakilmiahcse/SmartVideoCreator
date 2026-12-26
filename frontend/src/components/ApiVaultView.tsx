@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  BookOpen,
   Bot,
   CheckCircle2,
   Clapperboard,
@@ -21,6 +22,7 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import type { SettingItem } from '../types';
+import { ConnectionGuideModal, type GuideProviderId } from './ui/ConnectionGuideModal';
 import { PLATFORM_META, SocialBadgeIcon } from './ui/SocialIcons';
 import { useSwal } from './ui/SweetAlert';
 
@@ -43,6 +45,7 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
   const [resetting, setResetting] = useState(false);
   const [testing, setTesting] = useState<Record<string, boolean>>({});
   const [testResult, setTestResult] = useState<Record<string, { ok: boolean; message: string }>>({});
+  const [guideProvider, setGuideProvider] = useState<GuideProviderId | null>(null);
 
   useEffect(() => {
     const map: Record<string, string> = {};
@@ -141,6 +144,18 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
       <span className={`h-1.5 w-1.5 rounded-full ${isConnected ? 'bg-emerald-400' : 'bg-slate-500'}`} />
       {isConnected ? (langUI === 'bn' ? 'কানেক্টেড' : 'CONNECTED') : langUI === 'bn' ? 'সেট নেই' : 'NOT SET'}
     </span>
+  );
+
+  const guideButton = (provider: GuideProviderId) => (
+    <button
+      type="button"
+      onClick={() => setGuideProvider(provider)}
+      className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-[11px] font-bold text-slate-300 transition hover:border-[#C8FF00]/60 hover:text-[#C8FF00] cursor-pointer"
+      title={langUI === 'bn' ? 'কীভাবে কানেক্ট করবেন?' : 'Step-by-step setup guide'}
+    >
+      <BookOpen className="h-3 w-3 text-[#C8FF00]" />
+      <span>{langUI === 'bn' ? 'গাইড' : 'Guide'}</span>
+    </button>
   );
 
   const renderSecretInput = (
@@ -272,20 +287,52 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
         </span>
       </div>
 
-      {/* ================= TAB 1: DEDICATED PER-PLATFORM SOCIAL CHANNELS ================= */}
+      {/* ================= TAB 1: DEDICATED PER-PLATFORM SOCIAL CHANNELS (WITH FACEBOOK + GUIDES + LIVE TEST!) ================= */}
       {subTab === 'social' && (
         <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
-          {/* 1. INSTAGRAM CARD */}
-          <div className="rounded-2xl border border-slate-800 bg-[#10141F] overflow-hidden shadow-sm transition hover:border-pink-500/40">
-            <div className="flex items-center justify-between border-b border-slate-800/80 px-5 py-4">
-              <div className="flex items-center gap-3">
-                <SocialBadgeIcon platform="instagram" />
-                <div>
-                  <h2 className="text-sm font-extrabold text-white">Instagram Reels & Auto-DM</h2>
-                  <p className="text-[11px] text-slate-400">Auto-post reels & reply to keyword comments safely</p>
+          {/* 1. FACEBOOK PAGE REELS CARD */}
+          <div className="rounded-2xl border border-slate-800 bg-[#10141F] overflow-hidden shadow-sm transition hover:border-blue-500/40">
+            <div className="flex items-center justify-between gap-2 border-b border-slate-800/80 px-5 py-4">
+              <div className="flex items-center gap-3 min-w-0">
+                <SocialBadgeIcon platform="facebook" />
+                <div className="min-w-0">
+                  <h2 className="truncate text-sm font-extrabold text-white">Facebook Page Reels</h2>
+                  <p className="truncate text-[11px] text-slate-400">Auto-publish reels directly to your Facebook Page</p>
                 </div>
               </div>
-              {statusPill(!!metaByKey.meta_access_token?.configured || !!metaByKey.manychat_api_key?.configured)}
+              <div className="flex shrink-0 items-center gap-2">
+                {guideButton('facebook')}
+                {statusPill(!!metaByKey.facebook_page_access_token?.configured)}
+              </div>
+            </div>
+            <div className="space-y-4 p-5">
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold text-slate-300">Facebook Page ID</label>
+                <input
+                  value={form.facebook_page_id || ''}
+                  onChange={(e) => setVal('facebook_page_id', e.target.value)}
+                  placeholder="e.g. 1048291042..."
+                  className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3.5 py-2.5 font-mono text-xs text-white focus:border-[#C8FF00] focus:outline-none"
+                />
+              </div>
+              {renderSecretInput('facebook_page_access_token', 'Facebook Page Access Token', 'Paste your Page token...', 'facebook')}
+            </div>
+          </div>
+
+          {/* 2. INSTAGRAM CARD */}
+          <div className="rounded-2xl border border-slate-800 bg-[#10141F] overflow-hidden shadow-sm transition hover:border-pink-500/40">
+            <div className="flex items-center justify-between gap-2 border-b border-slate-800/80 px-5 py-4">
+              <div className="flex items-center gap-3 min-w-0">
+                <SocialBadgeIcon platform="instagram" />
+                <div className="min-w-0">
+                  <h2 className="truncate text-sm font-extrabold text-white">Instagram Reels & Auto-DM</h2>
+                  <p className="truncate text-[11px] text-slate-400">Auto-post reels & reply to keyword comments safely</p>
+                </div>
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                {guideButton('instagram')}
+                {statusPill(!!metaByKey.meta_access_token?.configured || !!metaByKey.manychat_api_key?.configured)}
+              </div>
             </div>
             <div className="space-y-4 p-5">
               <div>
@@ -297,22 +344,25 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
                   className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3.5 py-2.5 font-mono text-xs text-white focus:border-[#C8FF00] focus:outline-none"
                 />
               </div>
-              {renderSecretInput('meta_access_token', 'Instagram / Meta Access Token', 'Paste your Meta page token...')}
-              {renderSecretInput('manychat_api_key', 'ManyChat Key (Safe Keyword Auto-DM)', 'Optional — sends guides to commenters')}
+              {renderSecretInput('meta_access_token', 'Instagram / Meta Access Token', 'Paste your Meta token...', 'instagram')}
+              {renderSecretInput('manychat_api_key', 'ManyChat Key (Safe Keyword Auto-DM)', 'Optional — sends guides to commenters', 'manychat')}
             </div>
           </div>
 
-          {/* 2. YOUTUBE SHORTS CARD */}
+          {/* 3. YOUTUBE SHORTS CARD */}
           <div className="rounded-2xl border border-slate-800 bg-[#10141F] overflow-hidden shadow-sm transition hover:border-red-500/40">
-            <div className="flex items-center justify-between border-b border-slate-800/80 px-5 py-4">
-              <div className="flex items-center gap-3">
+            <div className="flex items-center justify-between gap-2 border-b border-slate-800/80 px-5 py-4">
+              <div className="flex items-center gap-3 min-w-0">
                 <SocialBadgeIcon platform="youtube" />
-                <div>
-                  <h2 className="text-sm font-extrabold text-white">YouTube Shorts</h2>
-                  <p className="text-[11px] text-slate-400">Find viral Shorts trends & publish Shorts</p>
+                <div className="min-w-0">
+                  <h2 className="truncate text-sm font-extrabold text-white">YouTube Shorts</h2>
+                  <p className="truncate text-[11px] text-slate-400">Find viral Shorts trends & publish Shorts</p>
                 </div>
               </div>
-              {statusPill(!!metaByKey.youtube_api_key?.configured)}
+              <div className="flex shrink-0 items-center gap-2">
+                {guideButton('youtube')}
+                {statusPill(!!metaByKey.youtube_api_key?.configured)}
+              </div>
             </div>
             <div className="space-y-4 p-5">
               {renderSecretInput('youtube_api_key', 'YouTube API Key', 'AIzaSy...', 'youtube')}
@@ -322,34 +372,40 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
             </div>
           </div>
 
-          {/* 3. TIKTOK CARD */}
+          {/* 4. TIKTOK CARD */}
           <div className="rounded-2xl border border-slate-800 bg-[#10141F] overflow-hidden shadow-sm transition hover:border-slate-600">
-            <div className="flex items-center justify-between border-b border-slate-800/80 px-5 py-4">
-              <div className="flex items-center gap-3">
+            <div className="flex items-center justify-between gap-2 border-b border-slate-800/80 px-5 py-4">
+              <div className="flex items-center gap-3 min-w-0">
                 <SocialBadgeIcon platform="tiktok" />
-                <div>
-                  <h2 className="text-sm font-extrabold text-white">TikTok</h2>
-                  <p className="text-[11px] text-slate-400">Send vertical videos directly to TikTok drafts or feed</p>
+                <div className="min-w-0">
+                  <h2 className="truncate text-sm font-extrabold text-white">TikTok</h2>
+                  <p className="truncate text-[11px] text-slate-400">Send vertical videos directly to TikTok drafts or feed</p>
                 </div>
               </div>
-              {statusPill(!!metaByKey.tiktok_access_token?.configured)}
+              <div className="flex shrink-0 items-center gap-2">
+                {guideButton('tiktok')}
+                {statusPill(!!metaByKey.tiktok_access_token?.configured)}
+              </div>
             </div>
             <div className="space-y-4 p-5">
-              {renderSecretInput('tiktok_access_token', 'TikTok Access Token', 'Paste your TikTok creator token...')}
+              {renderSecretInput('tiktok_access_token', 'TikTok Access Token', 'Paste your TikTok creator token...', 'tiktok')}
             </div>
           </div>
 
-          {/* 4. TELEGRAM 1-TAP PHONE APPROVAL CARD */}
+          {/* 5. TELEGRAM 1-TAP APPROVAL & DIRECT VIDEO UPLOAD CARD */}
           <div className="rounded-2xl border border-slate-800 bg-[#10141F] overflow-hidden shadow-sm transition hover:border-sky-500/40">
-            <div className="flex items-center justify-between border-b border-slate-800/80 px-5 py-4">
-              <div className="flex items-center gap-3">
+            <div className="flex items-center justify-between gap-2 border-b border-slate-800/80 px-5 py-4">
+              <div className="flex items-center gap-3 min-w-0">
                 <SocialBadgeIcon platform="telegram" />
-                <div>
-                  <h2 className="text-sm font-extrabold text-white">Telegram Phone Approval</h2>
-                  <p className="text-[11px] text-slate-400">Receive finished videos on your phone & tap Yes to post</p>
+                <div className="min-w-0">
+                  <h2 className="truncate text-sm font-extrabold text-white">Telegram Approval & Direct Upload</h2>
+                  <p className="truncate text-[11px] text-slate-400">1-Tap approve AI reels OR send videos straight from your phone</p>
                 </div>
               </div>
-              {statusPill(!!metaByKey.telegram_bot_token?.configured)}
+              <div className="flex shrink-0 items-center gap-2">
+                {guideButton('telegram')}
+                {statusPill(!!metaByKey.telegram_bot_token?.configured)}
+              </div>
             </div>
             <div className="space-y-4 p-5">
               {renderSecretInput('telegram_bot_token', 'Telegram Bot Token (from @BotFather)', '123456789:AAH...', 'telegram')}
@@ -365,24 +421,27 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
             </div>
           </div>
 
-          {/* 5. ALL-IN-ONE SCHEDULER (POSTIZ) CARD */}
-          <div className="rounded-2xl border border-slate-800 bg-[#10141F] overflow-hidden shadow-sm xl:col-span-2">
-            <div className="flex items-center justify-between border-b border-slate-800/80 px-5 py-4">
-              <div className="flex items-center gap-3">
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#C8FF00]/15 text-[#C8FF00]">
+          {/* 6. ALL-IN-ONE SCHEDULER (POSTIZ) CARD */}
+          <div className="rounded-2xl border border-slate-800 bg-[#10141F] overflow-hidden shadow-sm transition hover:border-[#C8FF00]/40">
+            <div className="flex items-center justify-between gap-2 border-b border-slate-800/80 px-5 py-4">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#C8FF00]/15 text-[#C8FF00]">
                   <Globe className="h-5 w-5" />
                 </div>
-                <div>
-                  <h2 className="text-sm font-extrabold text-white">All-in-One Publisher (Postiz · Recommended)</h2>
-                  <p className="text-[11px] text-slate-400">
-                    Connect once to publish across Instagram, TikTok, YouTube Shorts & Facebook together
+                <div className="min-w-0">
+                  <h2 className="truncate text-sm font-extrabold text-white">All-in-One Publisher (Postiz)</h2>
+                  <p className="truncate text-[11px] text-slate-400">
+                    Connect once to publish across FB, IG, TikTok & YouTube together
                   </p>
                 </div>
               </div>
-              {statusPill(!!metaByKey.postiz_api_key?.configured)}
+              <div className="flex shrink-0 items-center gap-2">
+                {guideButton('postiz')}
+                {statusPill(!!metaByKey.postiz_api_key?.configured)}
+              </div>
             </div>
-            <div className="grid grid-cols-1 gap-4 p-5 md:grid-cols-2">
-              {renderSecretInput('postiz_api_key', 'Postiz Access Key', 'Paste your Postiz key...')}
+            <div className="space-y-4 p-5">
+              {renderSecretInput('postiz_api_key', 'Postiz Access Key', 'Paste your Postiz key...', 'postiz')}
               <div>
                 <label className="mb-1.5 block text-xs font-semibold text-slate-300">Publish URL</label>
                 <input
@@ -396,22 +455,25 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
         </div>
       )}
 
-      {/* ================= TAB 2: AI WRITERS & VOICE APPS (SEPARATE CLEAN CARDS) ================= */}
+      {/* ================= TAB 2: AI WRITERS & VOICE APPS (WITH GUIDE MODALS!) ================= */}
       {subTab === 'ai_voice' && (
         <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
           {/* Claude Card */}
           <div className="rounded-2xl border border-slate-800 bg-[#10141F] overflow-hidden">
-            <div className="flex items-center justify-between border-b border-slate-800/80 px-5 py-4">
-              <div className="flex items-center gap-3">
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-500/15 text-amber-400">
+            <div className="flex items-center justify-between gap-2 border-b border-slate-800/80 px-5 py-4">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-amber-400">
                   <Bot className="h-5 w-5" />
                 </div>
-                <div>
-                  <h2 className="text-sm font-extrabold text-white">Claude (Recommended Writer)</h2>
-                  <p className="text-[11px] text-slate-400">Best for human-sounding scripts & fact-checking</p>
+                <div className="min-w-0">
+                  <h2 className="truncate text-sm font-extrabold text-white">Claude (Recommended Writer)</h2>
+                  <p className="truncate text-[11px] text-slate-400">Best for human-sounding scripts & fact-checking</p>
                 </div>
               </div>
-              {statusPill(!!metaByKey.anthropic_api_key?.configured)}
+              <div className="flex shrink-0 items-center gap-2">
+                {guideButton('claude')}
+                {statusPill(!!metaByKey.anthropic_api_key?.configured)}
+              </div>
             </div>
             <div className="p-5">
               {renderSecretInput('anthropic_api_key', 'Claude API Key', 'sk-ant-api03-...', 'claude')}
@@ -420,17 +482,20 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
 
           {/* Google Gemini Card */}
           <div className="rounded-2xl border border-slate-800 bg-[#10141F] overflow-hidden">
-            <div className="flex items-center justify-between border-b border-slate-800/80 px-5 py-4">
-              <div className="flex items-center gap-3">
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-sky-500/15 text-sky-400">
+            <div className="flex items-center justify-between gap-2 border-b border-slate-800/80 px-5 py-4">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-sky-500/15 text-sky-400">
                   <Bot className="h-5 w-5" />
                 </div>
-                <div>
-                  <h2 className="text-sm font-extrabold text-white">Google Gemini</h2>
-                  <p className="text-[11px] text-slate-400">Great backup writer & optional AI artwork generator</p>
+                <div className="min-w-0">
+                  <h2 className="truncate text-sm font-extrabold text-white">Google Gemini</h2>
+                  <p className="truncate text-[11px] text-slate-400">Great backup writer & optional AI artwork generator</p>
                 </div>
               </div>
-              {statusPill(!!metaByKey.gemini_api_key?.configured)}
+              <div className="flex shrink-0 items-center gap-2">
+                {guideButton('gemini')}
+                {statusPill(!!metaByKey.gemini_api_key?.configured)}
+              </div>
             </div>
             <div className="p-5">
               {renderSecretInput('gemini_api_key', 'Gemini API Key', 'AIzaSy...', 'gemini')}
@@ -439,17 +504,20 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
 
           {/* OpenAI Card */}
           <div className="rounded-2xl border border-slate-800 bg-[#10141F] overflow-hidden">
-            <div className="flex items-center justify-between border-b border-slate-800/80 px-5 py-4">
-              <div className="flex items-center gap-3">
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400">
+            <div className="flex items-center justify-between gap-2 border-b border-slate-800/80 px-5 py-4">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400">
                   <Bot className="h-5 w-5" />
                 </div>
-                <div>
-                  <h2 className="text-sm font-extrabold text-white">OpenAI GPT</h2>
-                  <p className="text-[11px] text-slate-400">Optional script writer, voice & image support</p>
+                <div className="min-w-0">
+                  <h2 className="truncate text-sm font-extrabold text-white">OpenAI GPT</h2>
+                  <p className="truncate text-[11px] text-slate-400">Optional script writer, voice & image support</p>
                 </div>
               </div>
-              {statusPill(!!metaByKey.openai_api_key?.configured)}
+              <div className="flex shrink-0 items-center gap-2">
+                {guideButton('openai')}
+                {statusPill(!!metaByKey.openai_api_key?.configured)}
+              </div>
             </div>
             <div className="p-5">
               {renderSecretInput('openai_api_key', 'OpenAI API Key', 'sk-proj-...', 'openai')}
@@ -458,17 +526,20 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
 
           {/* ElevenLabs Voice Card */}
           <div className="rounded-2xl border border-slate-800 bg-[#10141F] overflow-hidden">
-            <div className="flex items-center justify-between border-b border-slate-800/80 px-5 py-4">
-              <div className="flex items-center gap-3">
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-purple-500/15 text-purple-400">
+            <div className="flex items-center justify-between gap-2 border-b border-slate-800/80 px-5 py-4">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-purple-500/15 text-purple-400">
                   <Mic className="h-5 w-5" />
                 </div>
-                <div>
-                  <h2 className="text-sm font-extrabold text-white">ElevenLabs Studio Voice</h2>
-                  <p className="text-[11px] text-slate-400">Optional premium voice (built-in free voice already works)</p>
+                <div className="min-w-0">
+                  <h2 className="truncate text-sm font-extrabold text-white">ElevenLabs Studio Voice</h2>
+                  <p className="truncate text-[11px] text-slate-400">Optional premium voice (built-in free voice already works)</p>
                 </div>
               </div>
-              {statusPill(!!metaByKey.elevenlabs_api_key?.configured)}
+              <div className="flex shrink-0 items-center gap-2">
+                {guideButton('elevenlabs')}
+                {statusPill(!!metaByKey.elevenlabs_api_key?.configured)}
+              </div>
             </div>
             <div className="space-y-3 p-5">
               {renderSecretInput('elevenlabs_api_key', 'ElevenLabs API Key', 'sk_...', 'elevenlabs')}
@@ -886,6 +957,26 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
                 />
               </div>
             </div>
+            <div className="grid grid-cols-2 gap-3">
+              <label className="flex items-center justify-between rounded-xl border border-slate-800 bg-[#0A0D14] px-3.5 py-2.5 text-xs font-semibold text-slate-200 cursor-pointer">
+                <span>Auto-Pilot Daily Generation</span>
+                <input
+                  type="checkbox"
+                  checked={(form.autopilot_enabled || 'true') === 'true'}
+                  onChange={(e) => setVal('autopilot_enabled', e.target.checked ? 'true' : 'false')}
+                  className="accent-[#C8FF00]"
+                />
+              </label>
+              <select
+                value={form.autopilot_frequency || 'daily'}
+                onChange={(e) => setVal('autopilot_frequency', e.target.value)}
+                className="rounded-xl border border-slate-800 bg-[#080B12] px-3 py-2.5 text-xs text-white"
+              >
+                <option value="daily">Every Day (Rec)</option>
+                <option value="every_2_days">Every 2 Days</option>
+                <option value="weekdays">Weekdays Only</option>
+              </select>
+            </div>
             <label className="flex items-center justify-between rounded-xl border border-slate-800 bg-[#0A0D14] px-3.5 py-3 text-xs text-slate-200 cursor-pointer">
               <span>Ask My Approval Before Posting (Recommended)</span>
               <input
@@ -948,6 +1039,12 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
           </div>
         </div>
       )}
+      {/* Step-by-step Setup Guide Modal for Every Platform & AI App */}
+      <ConnectionGuideModal
+        provider={guideProvider}
+        langUI={langUI}
+        onClose={() => setGuideProvider(null)}
+      />
     </div>
   );
 };

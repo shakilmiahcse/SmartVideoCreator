@@ -214,6 +214,33 @@ export const api = {
   ) => request<ReelItem>(`/api/reels/${id}/approve`, { method: 'POST', body: JSON.stringify(payload) }),
   sendTelegram: (id: number) =>
     request<{ sent: boolean; reason?: string }>(`/api/reels/${id}/telegram`, { method: 'POST' }),
+  syncTelegram: () =>
+    request<{ ok: boolean; imported_videos: number; approvals_processed: number; message: string }>(
+      '/api/telegram/sync',
+      { method: 'POST' }
+    ),
+  uploadDirectVideo: async (formData: FormData): Promise<ReelItem> => {
+    const token = getStoredToken();
+    const headers: Record<string, string> = {};
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+    const res = await fetch('/api/reels/upload', {
+      method: 'POST',
+      credentials: 'include',
+      headers,
+      body: formData,
+    });
+    if (!res.ok) {
+      let msg = `HTTP ${res.status}`;
+      try {
+        const d = await res.json();
+        msg = d.detail || msg;
+      } catch {
+        // ignore
+      }
+      throw new Error(msg);
+    }
+    return res.json() as Promise<ReelItem>;
+  },
   submitAnalytics: (
     id: number,
     payload: { views: number; shares: number; saves: number; follows: number; hit_threshold_views: number }

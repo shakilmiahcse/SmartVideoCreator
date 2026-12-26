@@ -283,6 +283,7 @@ export const DashboardView: React.FC<Props> = ({
           const connected =
             apis.has('postiz_api_key') ||
             (ch.id === 'instagram' && apis.has('meta_access_token')) ||
+            (ch.id === 'facebook_reels' && apis.has('facebook_page_access_token')) ||
             (ch.id === 'youtube_shorts' && apis.has('youtube_api_key')) ||
             (ch.id === 'tiktok' && apis.has('tiktok_access_token'));
           return (

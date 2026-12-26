@@ -5,7 +5,7 @@ import shutil
 from pathlib import Path
 from typing import Any, Dict
 
-from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Response
+from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -51,8 +51,22 @@ from app.services.auth_service import (
 from app.services.demo_seed_service import seed_rich_demo_data
 from app.services.llm_service import generate_analytics_feedback, resolve_active_llm, test_llm_provider
 from app.services.pipeline_service import execute_reel_pipeline
-from app.services.publisher_service import dispatch_publish, fetch_youtube_outliers, test_youtube_connection
-from app.services.telegram_service import send_reel_for_approval, test_telegram_connection
+from app.services.publisher_service import (
+    dispatch_publish,
+    fetch_youtube_outliers,
+    test_facebook_connection,
+    test_instagram_connection,
+    test_manychat_connection,
+    test_postiz_connection,
+    test_tiktok_connection,
+    test_youtube_connection,
+)
+from app.services.telegram_service import (
+    extract_video_metadata_and_cover,
+    send_reel_for_approval,
+    sync_telegram_inbox,
+    test_telegram_connection,
+)
 from app.services.tts_service import test_elevenlabs_connection
 
 init_db()
@@ -321,6 +335,8 @@ async def health(user: Dict[str, Any] = Depends(require_approved_user)) -> Dict[
             "youtube_api_key",
             "postiz_api_key",
             "meta_access_token",
+            "facebook_page_access_token",
+            "tiktok_access_token",
             "manychat_api_key",
         )
         if settings.get(k, "").strip()
@@ -372,7 +388,23 @@ async def test_connection(
         return await test_telegram_connection(settings)
     if p == "youtube":
         return await test_youtube_connection(settings)
-    return {"ok": False, "message": f"Test not supported for provider '{p}'."}
+    if p == "facebook":
+        return await test_facebook_connection(settings)
+    if p == "instagram":
+        return await test_instagram_connection(settings)
+    if p == "tiktok":
+        return await test_tiktok_connection(settings)
+    if p == "postiz":
+        return await test_postiz_connection(settings)
+    if p == "manychat":
+        return await test_manychat_connection(settings)
+    return {"ok": False, "message": f"Test not supported for '{p}'."}
+
+
+@app.post("/api/telegram/sync")
+async def telegram_sync(user: Dict[str, Any] = Depends(require_approved_user)) -> Dict[str, Any]:
+    settings = get_all_settings(raw=True, user_id=user["id"])
+    return await sync_telegram_inbox(settings, user["id"])
 
 
 # ---------------- HOOK BANK ---------------- #
@@ -818,6 +850,127 @@ async def generate_reel(
     conn.close()
 
     background_tasks.add_task(execute_reel_pipeline, reel_id, req.auto_send_telegram, user["id"])
+    return _serialize_reel(row, include_logs=True)
+
+
+@app.post("/api/reels/upload")
+async def upload_direct_video(
+    video: UploadFile = File(...),
+    cover: UploadFile | None = File(None),
+    title: str = Form("Uploaded Video"),
+    caption: str = Form(""),
+    platforms: str = Form("instagram,facebook_reels,tiktok,youtube_shorts"),
+    scheduled_time: str = Form("19:00"),
+    publish_mode: str = Form("schedule_now"),  # schedule_now | send_approval
+    auto_send_telegram: str = Form("true"),
+    user: Dict[str, Any] = Depends(require_approved_user),
+) -> Dict[str, Any]:
+    """Mode 2: Direct Video Upload & Multi-Channel Schedule from Web App."""
+    settings = get_all_settings(raw=True, user_id=user["id"])
+    plat_list = [p.strip() for p in platforms.split(",") if p.strip()] or ["instagram"]
+    now = utc_now()
+    clean_title = (title or video.filename or "Uploaded Video").strip()[:55]
+    initial_status = "published" if publish_mode == "schedule_now" else "ready_for_approval"
+    approval_st = "approved" if publish_mode == "schedule_now" else "pending"
+
+    conn = get_connection()
+    cur = conn.execute(
+        """
+        INSERT INTO reels (
+            title, topic, niche, language, style, hook_used, caption, cta_keyword,
+            status, current_step, progress, platforms_json, scheduled_time,
+            approval_status, created_at, updated_at
+        )
+        VALUES (?, 'Direct Video Upload', ?, ?, 'direct_upload', 'Direct Upload', ?, '', ?, ?, 100, ?, ?, ?, ?, ?)
+        """,
+        (
+            clean_title,
+            settings.get("default_niche", "Creator"),
+            settings.get("default_language", "en"),
+            caption.strip() or clean_title,
+            initial_status,
+            "published" if publish_mode == "schedule_now" else "awaiting_approval",
+            json.dumps(plat_list),
+            scheduled_time,
+            approval_st,
+            now,
+            now,
+        ),
+    )
+    reel_id = cur.lastrowid
+    conn.commit()
+
+    rdir = MEDIA_DIR / f"reel_{reel_id}"
+    rdir.mkdir(parents=True, exist_ok=True)
+    vfile = rdir / "final_reel.mp4"
+    cfile = rdir / "cover.png"
+
+    vid_bytes = await video.read()
+    if not vid_bytes:
+        conn.execute("DELETE FROM reels WHERE id = ?", (reel_id,))
+        conn.commit()
+        conn.close()
+        raise HTTPException(400, "Uploaded video file is empty.")
+    vfile.write_bytes(vid_bytes)
+
+    if cover is not None:
+        cov_bytes = await cover.read()
+        if cov_bytes:
+            cfile.write_bytes(cov_bytes)
+
+    dur = extract_video_metadata_and_cover(vfile, cfile if not cfile.exists() else (rdir / "auto_thumb.png"))
+    if not cfile.exists() and (rdir / "auto_thumb.png").exists():
+        (rdir / "auto_thumb.png").rename(cfile)
+
+    rel_v = f"/media/reel_{reel_id}/final_reel.mp4"
+    rel_c = f"/media/reel_{reel_id}/cover.png" if cfile.exists() else ""
+
+    pub_res: Dict[str, Any] = {}
+    tg_sent = 0
+    if publish_mode == "schedule_now":
+        pub_res = await dispatch_publish(
+            {"title": clean_title, "caption": caption.strip() or clean_title, "video_path": rel_v},
+            plat_list,
+            scheduled_time,
+            settings,
+        )
+        log_pipeline(
+            reel_id,
+            "Direct Upload Scheduler",
+            "completed",
+            f"Uploaded ({dur}s) & scheduled for {scheduled_time} across {', '.join(plat_list)}.",
+            pub_res,
+        )
+    else:
+        if auto_send_telegram.lower() == "true":
+            tg_res = await send_reel_for_approval(
+                settings=settings,
+                reel_id=reel_id,
+                title=clean_title,
+                caption=caption.strip() or clean_title,
+                scheduled_time=scheduled_time,
+                video_path=vfile,
+            )
+            if tg_res.get("sent"):
+                tg_sent = 1
+        log_pipeline(
+            reel_id,
+            "Direct Upload",
+            "completed",
+            f"Uploaded ({dur}s) and queued for 1-Tap approval ({scheduled_time}).",
+        )
+
+    conn.execute(
+        """
+        UPDATE reels
+        SET video_path=?, cover_path=?, duration_sec=?, telegram_sent=?, publish_result_json=?, updated_at=?
+        WHERE id=?
+        """,
+        (rel_v, rel_c, dur, tg_sent, json.dumps(pub_res), utc_now(), reel_id),
+    )
+    conn.commit()
+    row = conn.execute("SELECT * FROM reels WHERE id = ?", (reel_id,)).fetchone()
+    conn.close()
     return _serialize_reel(row, include_logs=True)
 
 
