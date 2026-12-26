@@ -118,6 +118,49 @@ html.light .glow-lime {
   animation: pulseGlow 2.4s ease-in-out infinite;
 }
 
+@keyframes spinSlow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes spinReverseSlow {
+  from {
+    transform: rotate(360deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes twinkleSoft {
+  0%, 100% {
+    opacity: 0.25;
+  }
+  50% {
+    opacity: 0.85;
+  }
+}
+
+.animate-spin-slow {
+  animation: spinSlow 28s linear infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.animate-spin-reverse-slow {
+  animation: spinReverseSlow 36s linear infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.animate-twinkle {
+  animation: twinkleSoft 3.6s ease-in-out infinite;
+}
+
 @keyframes shimmerSlide {
   0% {
     background-position: -200% 0;

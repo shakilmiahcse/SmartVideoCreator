@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  ArrowRight,
   BookOpen,
   Bot,
   CheckCircle2,
@@ -7,15 +8,21 @@ import {
   Clock,
   Eye,
   EyeOff,
+  FileText,
   Globe,
+  Image as ImageIcon,
   KeyRound,
   Loader2,
   Mic,
   Palette,
   RotateCcw,
   Save,
+  Send,
+  Share2,
   ShieldCheck,
   Sliders,
+  Smartphone,
+  UploadCloud,
   Wand2,
   XCircle,
   Zap,
@@ -34,7 +41,7 @@ interface Props {
 
 const ACCENT_PRESETS = ['#C8FF00', '#38BDF8', '#A855F7', '#FB7185', '#F59E0B', '#10B981'];
 
-type SettingsTab = 'social' | 'ai_voice' | 'video' | 'strategy' | 'automation';
+type SettingsTab = 'social' | 'telegram' | 'ai_voice' | 'video' | 'strategy' | 'automation';
 
 export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => {
   const swal = useSwal();
@@ -66,14 +73,14 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
   };
 
   const toggleDefaultPlatform = (platformId: string) => {
-    const current = (form.default_platforms || 'instagram,tiktok,youtube_shorts')
+    const current = (form.default_platforms || 'facebook,instagram,tiktok,youtube_shorts')
       .split(',')
       .map((s) => s.trim())
       .filter(Boolean);
     const next = current.includes(platformId)
       ? current.filter((x) => x !== platformId)
       : [...current, platformId];
-    setVal('default_platforms', next.length ? next.join(',') : 'instagram');
+    setVal('default_platforms', next.length ? next.join(',') : 'facebook');
   };
 
   const handleSave = async () => {
@@ -213,10 +220,25 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
     );
   };
 
-  const activeDefaultPlatforms = (form.default_platforms || 'instagram,tiktok,youtube_shorts')
+  const activeDefaultPlatforms = (form.default_platforms || 'facebook,instagram,tiktok,youtube_shorts')
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean);
+
+  const connectedSocialCount = [
+    metaByKey.facebook_page_access_token?.configured,
+    metaByKey.meta_access_token?.configured,
+    metaByKey.youtube_api_key?.configured,
+    metaByKey.tiktok_access_token?.configured,
+    metaByKey.postiz_api_key?.configured,
+  ].filter(Boolean).length;
+
+  const connectedAiCount = [
+    metaByKey.anthropic_api_key?.configured,
+    metaByKey.gemini_api_key?.configured,
+    metaByKey.openai_api_key?.configured,
+    metaByKey.elevenlabs_api_key?.configured,
+  ].filter(Boolean).length;
 
   return (
     <div className="space-y-6 pb-10 animate-fade-up">
@@ -228,7 +250,7 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
           </div>
           <div>
             <h1 className="text-base font-bold text-white">
-              {langUI === 'bn' ? 'সেটিংস ও সোশ্যাল চ্যানেল' : 'Settings & Social Channels'}
+              {langUI === 'bn' ? 'সেটিংস ও কানেকশন সেন্টার' : 'Settings & Connections'}
             </h1>
             <div className="text-[11px] font-semibold text-emerald-400">
               {langUI === 'bn' ? 'রেকমেন্ডেড ডিফল্ট চালু আছে ✓' : 'Recommended profile active ✓'}
@@ -256,27 +278,56 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
         </div>
       </div>
 
-      {/* 5 Clean Visual Organization Tabs */}
+      {/* 6 Clear, Purpose-Separated Organization Tabs */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-1 rounded-2xl border border-slate-800 bg-[#10141F] p-1">
           {[
-            { id: 'social', label: langUI === 'bn' ? 'সোশ্যাল মিডিয়া' : 'Social Channels', icon: Globe },
-            { id: 'ai_voice', label: langUI === 'bn' ? 'AI ও ভয়েস অ্যাপস' : 'AI & Voice Apps', icon: KeyRound },
+            {
+              id: 'social',
+              label: langUI === 'bn' ? 'সোশ্যাল চ্যানেল' : 'Social Channels',
+              icon: Share2,
+              badge: connectedSocialCount > 0 ? `${connectedSocialCount}` : undefined,
+            },
+            {
+              id: 'telegram',
+              label: langUI === 'bn' ? 'টেলিগ্রাম রিমোট' : 'Telegram Remote',
+              icon: Send,
+              dot: !!metaByKey.telegram_bot_token?.configured,
+            },
+            {
+              id: 'ai_voice',
+              label: langUI === 'bn' ? 'AI ও ভয়েস মডেল' : 'AI & Voice Models',
+              icon: KeyRound,
+              badge: connectedAiCount > 0 ? `${connectedAiCount}` : undefined,
+            },
             { id: 'video', label: langUI === 'bn' ? 'ভিডিও ও ক্যাপশন' : 'Video & Captions', icon: Clapperboard },
             { id: 'strategy', label: langUI === 'bn' ? 'ব্র্যান্ড স্টাইল' : 'Brand Style', icon: Wand2 },
             { id: 'automation', label: langUI === 'bn' ? 'সময় ও অটো-গ্রোথ' : 'Schedule & Growth', icon: Clock },
           ].map((t) => {
             const Icon = t.icon;
+            const active = subTab === t.id;
             return (
               <button
                 key={t.id}
                 onClick={() => setSubTab(t.id as SettingsTab)}
                 className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition cursor-pointer ${
-                  subTab === t.id ? 'bg-[#C8FF00] text-slate-950 shadow-sm' : 'text-slate-400 hover:text-white'
+                  active ? 'bg-[#C8FF00] text-slate-950 shadow-sm' : 'text-slate-400 hover:text-white'
                 }`}
               >
                 <Icon className="h-3.5 w-3.5" />
-                {t.label}
+                <span>{t.label}</span>
+                {t.badge && (
+                  <span
+                    className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] ${
+                      active ? 'bg-slate-950/15 text-slate-950' : 'bg-emerald-500/20 text-emerald-400'
+                    }`}
+                  >
+                    {t.badge}
+                  </span>
+                )}
+                {t.dot && (
+                  <span className={`h-2 w-2 rounded-full ${active ? 'bg-slate-950' : 'bg-emerald-400'}`} />
+                )}
               </button>
             );
           })}
@@ -287,151 +338,169 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
         </span>
       </div>
 
-      {/* ================= TAB 1: DEDICATED PER-PLATFORM SOCIAL CHANNELS (WITH FACEBOOK + GUIDES + LIVE TEST!) ================= */}
+      {/* ================= TAB 1: SOCIAL PUBLISHING CHANNELS ONLY ================= */}
       {subTab === 'social' && (
-        <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
-          {/* 1. FACEBOOK PAGE REELS CARD */}
-          <div className="rounded-2xl border border-slate-800 bg-[#10141F] overflow-hidden shadow-sm transition hover:border-blue-500/40">
-            <div className="flex items-center justify-between gap-2 border-b border-slate-800/80 px-5 py-4">
-              <div className="flex items-center gap-3 min-w-0">
-                <SocialBadgeIcon platform="facebook" />
-                <div className="min-w-0">
-                  <h2 className="truncate text-sm font-extrabold text-white">Facebook Page Reels</h2>
-                  <p className="truncate text-[11px] text-slate-400">Auto-publish reels directly to your Facebook Page</p>
-                </div>
+        <div className="space-y-6">
+          {/* Block 1 Header: Direct Publishing Channels */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-800 bg-[#10141F] px-5 py-3.5">
+            <div className="flex items-center gap-3">
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-sky-500/15 text-sky-400">
+                <Share2 className="h-4 w-4" />
               </div>
-              <div className="flex shrink-0 items-center gap-2">
-                {guideButton('facebook')}
-                {statusPill(!!metaByKey.facebook_page_access_token?.configured)}
-              </div>
-            </div>
-            <div className="space-y-4 p-5">
               <div>
-                <label className="mb-1.5 block text-xs font-semibold text-slate-300">Facebook Page ID</label>
-                <input
-                  value={form.facebook_page_id || ''}
-                  onChange={(e) => setVal('facebook_page_id', e.target.value)}
-                  placeholder="e.g. 1048291042..."
-                  className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3.5 py-2.5 font-mono text-xs text-white focus:border-[#C8FF00] focus:outline-none"
-                />
+                <h2 className="text-sm font-extrabold text-white">
+                  {langUI === 'bn' ? '১. ডাইরেক্ট সোশ্যাল পাবলিশিং চ্যানেল' : '1. Direct Social Publishing Channels'}
+                </h2>
+                <p className="text-[11px] text-slate-400">
+                  {langUI === 'bn'
+                    ? 'আপনার অ্যাপ্রুভ করা রিলস যেসব প্ল্যাটফর্মে অটোমেটিক পাবলিশ হবে'
+                    : 'Where your approved reels & uploaded videos automatically publish'}
+                </p>
               </div>
-              {renderSecretInput('facebook_page_access_token', 'Facebook Page Access Token', 'Paste your Page token...', 'facebook')}
+            </div>
+            <div className="flex items-center gap-1.5">
+              <SocialBadgeIcon platform="facebook" size="sm" />
+              <SocialBadgeIcon platform="instagram" size="sm" />
+              <SocialBadgeIcon platform="youtube" size="sm" />
+              <SocialBadgeIcon platform="tiktok" size="sm" />
             </div>
           </div>
 
-          {/* 2. INSTAGRAM CARD */}
-          <div className="rounded-2xl border border-slate-800 bg-[#10141F] overflow-hidden shadow-sm transition hover:border-pink-500/40">
-            <div className="flex items-center justify-between gap-2 border-b border-slate-800/80 px-5 py-4">
-              <div className="flex items-center gap-3 min-w-0">
-                <SocialBadgeIcon platform="instagram" />
-                <div className="min-w-0">
-                  <h2 className="truncate text-sm font-extrabold text-white">Instagram Reels & Auto-DM</h2>
-                  <p className="truncate text-[11px] text-slate-400">Auto-post reels & reply to keyword comments safely</p>
+          {/* 4 Dedicated Social Channel Cards */}
+          <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
+            {/* FACEBOOK PAGE REELS */}
+            <div className="rounded-2xl border border-slate-800 bg-[#10141F] overflow-hidden shadow-sm transition hover:border-blue-500/40">
+              <div className="flex items-center justify-between gap-2 border-b border-slate-800/80 px-5 py-4">
+                <div className="flex items-center gap-3 min-w-0">
+                  <SocialBadgeIcon platform="facebook" />
+                  <div className="min-w-0">
+                    <h3 className="truncate text-sm font-extrabold text-white">Facebook Page Reels</h3>
+                    <p className="truncate text-[11px] text-slate-400">
+                      {langUI === 'bn' ? 'ফেসবুক পেজে সরাসরি রিলস অটো-পোস্ট' : 'Auto-publish reels directly to your Facebook Page'}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  {guideButton('facebook')}
+                  {statusPill(!!metaByKey.facebook_page_access_token?.configured)}
                 </div>
               </div>
-              <div className="flex shrink-0 items-center gap-2">
-                {guideButton('instagram')}
-                {statusPill(!!metaByKey.meta_access_token?.configured || !!metaByKey.manychat_api_key?.configured)}
+              <div className="space-y-4 p-5">
+                <div>
+                  <label className="mb-1.5 block text-xs font-semibold text-slate-300">Facebook Page ID</label>
+                  <input
+                    value={form.facebook_page_id || ''}
+                    onChange={(e) => setVal('facebook_page_id', e.target.value)}
+                    placeholder="e.g. 1048291042..."
+                    className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3.5 py-2.5 font-mono text-xs text-white focus:border-[#C8FF00] focus:outline-none"
+                  />
+                </div>
+                {renderSecretInput('facebook_page_access_token', 'Facebook Page Access Token', 'Paste your Page token...', 'facebook')}
               </div>
             </div>
-            <div className="space-y-4 p-5">
-              <div>
-                <label className="mb-1.5 block text-xs font-semibold text-slate-300">Instagram Business Account ID</label>
-                <input
-                  value={form.meta_ig_account_id || ''}
-                  onChange={(e) => setVal('meta_ig_account_id', e.target.value)}
-                  placeholder="e.g. 17841400..."
-                  className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3.5 py-2.5 font-mono text-xs text-white focus:border-[#C8FF00] focus:outline-none"
-                />
-              </div>
-              {renderSecretInput('meta_access_token', 'Instagram / Meta Access Token', 'Paste your Meta token...', 'instagram')}
-              {renderSecretInput('manychat_api_key', 'ManyChat Key (Safe Keyword Auto-DM)', 'Optional — sends guides to commenters', 'manychat')}
-            </div>
-          </div>
 
-          {/* 3. YOUTUBE SHORTS CARD */}
-          <div className="rounded-2xl border border-slate-800 bg-[#10141F] overflow-hidden shadow-sm transition hover:border-red-500/40">
-            <div className="flex items-center justify-between gap-2 border-b border-slate-800/80 px-5 py-4">
-              <div className="flex items-center gap-3 min-w-0">
-                <SocialBadgeIcon platform="youtube" />
-                <div className="min-w-0">
-                  <h2 className="truncate text-sm font-extrabold text-white">YouTube Shorts</h2>
-                  <p className="truncate text-[11px] text-slate-400">Find viral Shorts trends & publish Shorts</p>
+            {/* INSTAGRAM REELS & AUTO-DM */}
+            <div className="rounded-2xl border border-slate-800 bg-[#10141F] overflow-hidden shadow-sm transition hover:border-pink-500/40">
+              <div className="flex items-center justify-between gap-2 border-b border-slate-800/80 px-5 py-4">
+                <div className="flex items-center gap-3 min-w-0">
+                  <SocialBadgeIcon platform="instagram" />
+                  <div className="min-w-0">
+                    <h3 className="truncate text-sm font-extrabold text-white">Instagram Reels & Auto-DM</h3>
+                    <p className="truncate text-[11px] text-slate-400">
+                      {langUI === 'bn' ? 'রিলস অটো-পোস্ট ও কমেন্টে নিরাপদ অটো-DM' : 'Auto-post reels & reply to keyword comments safely'}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  {guideButton('instagram')}
+                  {statusPill(!!metaByKey.meta_access_token?.configured || !!metaByKey.manychat_api_key?.configured)}
                 </div>
               </div>
-              <div className="flex shrink-0 items-center gap-2">
-                {guideButton('youtube')}
-                {statusPill(!!metaByKey.youtube_api_key?.configured)}
+              <div className="space-y-4 p-5">
+                <div>
+                  <label className="mb-1.5 block text-xs font-semibold text-slate-300">Instagram Business Account ID</label>
+                  <input
+                    value={form.meta_ig_account_id || ''}
+                    onChange={(e) => setVal('meta_ig_account_id', e.target.value)}
+                    placeholder="e.g. 17841400..."
+                    className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3.5 py-2.5 font-mono text-xs text-white focus:border-[#C8FF00] focus:outline-none"
+                  />
+                </div>
+                {renderSecretInput('meta_access_token', 'Instagram / Meta Access Token', 'Paste your Meta token...', 'instagram')}
+                {renderSecretInput('manychat_api_key', 'ManyChat Key (Safe Keyword Auto-DM)', 'Optional — sends guides to commenters', 'manychat')}
               </div>
             </div>
-            <div className="space-y-4 p-5">
-              {renderSecretInput('youtube_api_key', 'YouTube API Key', 'AIzaSy...', 'youtube')}
-              <div className="rounded-xl border border-slate-800 bg-[#0A0D14] p-3 text-[11px] text-slate-400">
-                Powers the <strong className="text-white">Trending Ideas</strong> finder safely without risking account limits.
-              </div>
-            </div>
-          </div>
 
-          {/* 4. TIKTOK CARD */}
-          <div className="rounded-2xl border border-slate-800 bg-[#10141F] overflow-hidden shadow-sm transition hover:border-slate-600">
-            <div className="flex items-center justify-between gap-2 border-b border-slate-800/80 px-5 py-4">
-              <div className="flex items-center gap-3 min-w-0">
-                <SocialBadgeIcon platform="tiktok" />
-                <div className="min-w-0">
-                  <h2 className="truncate text-sm font-extrabold text-white">TikTok</h2>
-                  <p className="truncate text-[11px] text-slate-400">Send vertical videos directly to TikTok drafts or feed</p>
+            {/* YOUTUBE SHORTS */}
+            <div className="rounded-2xl border border-slate-800 bg-[#10141F] overflow-hidden shadow-sm transition hover:border-red-500/40">
+              <div className="flex items-center justify-between gap-2 border-b border-slate-800/80 px-5 py-4">
+                <div className="flex items-center gap-3 min-w-0">
+                  <SocialBadgeIcon platform="youtube" />
+                  <div className="min-w-0">
+                    <h3 className="truncate text-sm font-extrabold text-white">YouTube Shorts</h3>
+                    <p className="truncate text-[11px] text-slate-400">
+                      {langUI === 'bn' ? 'ভাইরাল শর্টস ট্রেন্ড খোঁজা ও পাবলিশিং' : 'Find viral Shorts trends & publish Shorts'}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  {guideButton('youtube')}
+                  {statusPill(!!metaByKey.youtube_api_key?.configured)}
                 </div>
               </div>
-              <div className="flex shrink-0 items-center gap-2">
-                {guideButton('tiktok')}
-                {statusPill(!!metaByKey.tiktok_access_token?.configured)}
-              </div>
-            </div>
-            <div className="space-y-4 p-5">
-              {renderSecretInput('tiktok_access_token', 'TikTok Access Token', 'Paste your TikTok creator token...', 'tiktok')}
-            </div>
-          </div>
-
-          {/* 5. TELEGRAM 1-TAP APPROVAL & DIRECT VIDEO UPLOAD CARD */}
-          <div className="rounded-2xl border border-slate-800 bg-[#10141F] overflow-hidden shadow-sm transition hover:border-sky-500/40">
-            <div className="flex items-center justify-between gap-2 border-b border-slate-800/80 px-5 py-4">
-              <div className="flex items-center gap-3 min-w-0">
-                <SocialBadgeIcon platform="telegram" />
-                <div className="min-w-0">
-                  <h2 className="truncate text-sm font-extrabold text-white">Telegram Approval & Direct Upload</h2>
-                  <p className="truncate text-[11px] text-slate-400">1-Tap approve AI reels OR send videos straight from your phone</p>
+              <div className="space-y-4 p-5">
+                {renderSecretInput('youtube_api_key', 'YouTube API Key', 'AIzaSy...', 'youtube')}
+                <div className="rounded-xl border border-slate-800 bg-[#0A0D14] p-3 text-[11px] text-slate-400">
+                  {langUI === 'bn'
+                    ? 'নিরাপদে লাইভ ভাইরাল ট্রেন্ড খুঁজতে এই কী-টি কাজ করে (ফ্রি ডেইলি কোটা)।'
+                    : 'Powers the Trending Ideas finder safely without risking account limits.'}
                 </div>
               </div>
-              <div className="flex shrink-0 items-center gap-2">
-                {guideButton('telegram')}
-                {statusPill(!!metaByKey.telegram_bot_token?.configured)}
-              </div>
             </div>
-            <div className="space-y-4 p-5">
-              {renderSecretInput('telegram_bot_token', 'Telegram Bot Token (from @BotFather)', '123456789:AAH...', 'telegram')}
-              <div>
-                <label className="mb-1.5 block text-xs font-semibold text-slate-300">Your Telegram Chat ID</label>
-                <input
-                  value={form.telegram_chat_id || ''}
-                  onChange={(e) => setVal('telegram_chat_id', e.target.value)}
-                  placeholder="e.g. 582910421"
-                  className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3.5 py-2.5 font-mono text-xs text-white focus:border-[#C8FF00] focus:outline-none"
-                />
+
+            {/* TIKTOK */}
+            <div className="rounded-2xl border border-slate-800 bg-[#10141F] overflow-hidden shadow-sm transition hover:border-slate-600">
+              <div className="flex items-center justify-between gap-2 border-b border-slate-800/80 px-5 py-4">
+                <div className="flex items-center gap-3 min-w-0">
+                  <SocialBadgeIcon platform="tiktok" />
+                  <div className="min-w-0">
+                    <h3 className="truncate text-sm font-extrabold text-white">TikTok</h3>
+                    <p className="truncate text-[11px] text-slate-400">
+                      {langUI === 'bn' ? 'সরাসরি টিকটক ফিড বা ড্রাফটে ভিডিও পাঠান' : 'Send vertical videos directly to TikTok drafts or feed'}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  {guideButton('tiktok')}
+                  {statusPill(!!metaByKey.tiktok_access_token?.configured)}
+                </div>
+              </div>
+              <div className="space-y-4 p-5">
+                {renderSecretInput('tiktok_access_token', 'TikTok Access Token', 'Paste your TikTok creator token...', 'tiktok')}
               </div>
             </div>
           </div>
 
-          {/* 6. ALL-IN-ONE SCHEDULER (POSTIZ) CARD */}
-          <div className="rounded-2xl border border-slate-800 bg-[#10141F] overflow-hidden shadow-sm transition hover:border-[#C8FF00]/40">
-            <div className="flex items-center justify-between gap-2 border-b border-slate-800/80 px-5 py-4">
+          {/* Block 2: All-in-One Multi-Publisher Shortcut (Clearly Separated) */}
+          <div className="rounded-2xl border border-[#C8FF00]/30 bg-[#10141F] overflow-hidden shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800/80 px-5 py-4">
               <div className="flex items-center gap-3 min-w-0">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#C8FF00]/15 text-[#C8FF00]">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#C8FF00]/15 text-[#C8FF00]">
                   <Globe className="h-5 w-5" />
                 </div>
                 <div className="min-w-0">
-                  <h2 className="truncate text-sm font-extrabold text-white">All-in-One Publisher (Postiz)</h2>
+                  <div className="flex items-center gap-2">
+                    <h3 className="truncate text-sm font-extrabold text-white">
+                      {langUI === 'bn' ? '২. সহজ শর্টকাট: All-in-One Publisher (Postiz)' : '2. Easy Shortcut: All-in-One Publisher (Postiz)'}
+                    </h3>
+                    <span className="rounded-full bg-[#C8FF00]/15 px-2 py-0.5 text-[10px] font-bold text-[#C8FF00]">
+                      {langUI === 'bn' ? 'বিকল্প শর্টকাট' : 'OPTIONAL HUB'}
+                    </span>
+                  </div>
                   <p className="truncate text-[11px] text-slate-400">
-                    Connect once to publish across FB, IG, TikTok & YouTube together
+                    {langUI === 'bn'
+                      ? 'উপরের ৪টি আলাদা সেটআপ না করে, শুধু Postiz কানেক্ট করলেই একসাথে FB, IG, YouTube ও TikTok-এ পোস্ট হবে!'
+                      : 'Skip setting up 4 separate social apps — connect Postiz once to publish across FB, IG, YouTube & TikTok together'}
                   </p>
                 </div>
               </div>
@@ -440,7 +509,7 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
                 {statusPill(!!metaByKey.postiz_api_key?.configured)}
               </div>
             </div>
-            <div className="space-y-4 p-5">
+            <div className="grid grid-cols-1 gap-4 p-5 md:grid-cols-2">
               {renderSecretInput('postiz_api_key', 'Postiz Access Key', 'Paste your Postiz key...', 'postiz')}
               <div>
                 <label className="mb-1.5 block text-xs font-semibold text-slate-300">Publish URL</label>
@@ -455,108 +524,361 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
         </div>
       )}
 
-      {/* ================= TAB 2: AI WRITERS & VOICE APPS (WITH GUIDE MODALS!) ================= */}
-      {subTab === 'ai_voice' && (
-        <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
-          {/* Claude Card */}
-          <div className="rounded-2xl border border-slate-800 bg-[#10141F] overflow-hidden">
-            <div className="flex items-center justify-between gap-2 border-b border-slate-800/80 px-5 py-4">
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-amber-400">
-                  <Bot className="h-5 w-5" />
-                </div>
-                <div className="min-w-0">
-                  <h2 className="truncate text-sm font-extrabold text-white">Claude (Recommended Writer)</h2>
-                  <p className="truncate text-[11px] text-slate-400">Best for human-sounding scripts & fact-checking</p>
+      {/* ================= TAB 2: DEDICATED TELEGRAM 2-WAY PHONE REMOTE ================= */}
+      {subTab === 'telegram' && (
+        <div className="space-y-5">
+          {/* Visual 2-Way Purpose Explainer (Why Telegram is Separate from Social Channels) */}
+          <div className="rounded-2xl border border-sky-500/30 bg-[#10141F] p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <SocialBadgeIcon platform="telegram" size="md" />
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-base font-extrabold text-white">
+                      {langUI === 'bn' ? 'টেলিগ্রাম — আপনার পকেট রিমোট কন্ট্রোল ও মোবাইল ইনবক্স' : 'Telegram — Your Pocket Remote Control & Video Inbox'}
+                    </h2>
+                  </div>
+                  <p className="text-xs text-slate-400">
+                    {langUI === 'bn'
+                      ? 'এটি কোনো পাবলিক সোশ্যাল ফিড নয় — এটি দিয়ে আপনি ফোন থেকেই সব ভিডিও অ্যাপ্রুভ ও ডাইরেক্ট আপলোড করতে পারবেন।'
+                      : 'Not a public social feed — Telegram is your private 2-way remote to approve AI reels and upload videos straight from your phone.'}
+                  </p>
                 </div>
               </div>
-              <div className="flex shrink-0 items-center gap-2">
-                {guideButton('claude')}
-                {statusPill(!!metaByKey.anthropic_api_key?.configured)}
+              <div className="flex items-center gap-2">
+                {guideButton('telegram')}
+                {statusPill(!!metaByKey.telegram_bot_token?.configured)}
               </div>
             </div>
-            <div className="p-5">
-              {renderSecretInput('anthropic_api_key', 'Claude API Key', 'sk-ant-api03-...', 'claude')}
+
+            {/* 2 Visual Workflow Lanes */}
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+              {/* Lane 1: Mode 1 Auto-Pilot 1-Tap Approve */}
+              <div className="rounded-2xl border border-slate-800 bg-[#0A0D14] p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-[#C8FF00]/15 px-2.5 py-0.5 text-[10px] font-extrabold text-[#C8FF00]">
+                    <Smartphone className="h-3 w-3" />
+                    {langUI === 'bn' ? 'কাজ ১ · ১-ট্যাপ অ্যাপ্রুভাল (মোড ১)' : 'ROLE 1 · 1-TAP APPROVAL (MODE 1)'}
+                  </span>
+                  <span className="text-[10px] font-bold text-slate-400">Auto-Pilot</span>
+                </div>
+                <div className="flex items-center justify-between gap-1.5 text-[11px]">
+                  <div className="flex-1 rounded-xl border border-slate-800 bg-[#10141F] px-2.5 py-2 text-center font-semibold text-slate-300">
+                    {langUI === 'bn' ? 'AI রিল তৈরি' : 'AI Makes Reel'}
+                  </div>
+                  <ArrowRight className="h-3.5 w-3.5 shrink-0 text-sky-400" />
+                  <div className="flex-1 rounded-xl border border-sky-500/40 bg-sky-500/10 px-2.5 py-2 text-center font-bold text-sky-400">
+                    {langUI === 'bn' ? 'ফোনে Yes ট্যাপ' : 'Tap ✅ on Phone'}
+                  </div>
+                  <ArrowRight className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                  <div className="flex-1 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-2 text-center font-bold text-emerald-400">
+                    {langUI === 'bn' ? 'অটো শিডিউল' : 'Auto-Posted'}
+                  </div>
+                </div>
+              </div>
+
+              {/* Lane 2: Mode 2 Direct Phone Video Upload */}
+              <div className="rounded-2xl border border-slate-800 bg-[#0A0D14] p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-sky-500/15 px-2.5 py-0.5 text-[10px] font-extrabold text-sky-400">
+                    <UploadCloud className="h-3 w-3" />
+                    {langUI === 'bn' ? 'কাজ ২ · ফোন থেকে ডাইরেক্ট আপলোড (মোড ২)' : 'ROLE 2 · DIRECT PHONE UPLOAD (MODE 2)'}
+                  </span>
+                  <span className="text-[10px] font-bold text-slate-400">Any Video</span>
+                </div>
+                <div className="flex items-center justify-between gap-1.5 text-[11px]">
+                  <div className="flex-1 rounded-xl border border-slate-800 bg-[#10141F] px-2.5 py-2 text-center font-semibold text-slate-300">
+                    {langUI === 'bn' ? 'বটে ভিডিও পাঠান' : 'Send Video to Bot'}
+                  </div>
+                  <ArrowRight className="h-3.5 w-3.5 shrink-0 text-sky-400" />
+                  <div className="flex-1 rounded-xl border border-sky-500/40 bg-sky-500/10 px-2.5 py-2 text-center font-bold text-sky-400">
+                    {langUI === 'bn' ? 'অটো ইনবক্স সিঙ্ক' : 'Studio Syncs It'}
+                  </div>
+                  <ArrowRight className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                  <div className="flex-1 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-2 text-center font-bold text-emerald-400">
+                    {langUI === 'bn' ? 'সব চ্যানেলে পোস্ট' : 'All 4 Channels'}
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
 
-          {/* Google Gemini Card */}
-          <div className="rounded-2xl border border-slate-800 bg-[#10141F] overflow-hidden">
-            <div className="flex items-center justify-between gap-2 border-b border-slate-800/80 px-5 py-4">
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-sky-500/15 text-sky-400">
-                  <Bot className="h-5 w-5" />
-                </div>
-                <div className="min-w-0">
-                  <h2 className="truncate text-sm font-extrabold text-white">Google Gemini</h2>
-                  <p className="truncate text-[11px] text-slate-400">Great backup writer & optional AI artwork generator</p>
-                </div>
-              </div>
-              <div className="flex shrink-0 items-center gap-2">
-                {guideButton('gemini')}
-                {statusPill(!!metaByKey.gemini_api_key?.configured)}
-              </div>
-            </div>
-            <div className="p-5">
-              {renderSecretInput('gemini_api_key', 'Gemini API Key', 'AIzaSy...', 'gemini')}
-            </div>
-          </div>
-
-          {/* OpenAI Card */}
-          <div className="rounded-2xl border border-slate-800 bg-[#10141F] overflow-hidden">
-            <div className="flex items-center justify-between gap-2 border-b border-slate-800/80 px-5 py-4">
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400">
-                  <Bot className="h-5 w-5" />
-                </div>
-                <div className="min-w-0">
-                  <h2 className="truncate text-sm font-extrabold text-white">OpenAI GPT</h2>
-                  <p className="truncate text-[11px] text-slate-400">Optional script writer, voice & image support</p>
-                </div>
-              </div>
-              <div className="flex shrink-0 items-center gap-2">
-                {guideButton('openai')}
-                {statusPill(!!metaByKey.openai_api_key?.configured)}
-              </div>
-            </div>
-            <div className="p-5">
-              {renderSecretInput('openai_api_key', 'OpenAI API Key', 'sk-proj-...', 'openai')}
-            </div>
-          </div>
-
-          {/* ElevenLabs Voice Card */}
-          <div className="rounded-2xl border border-slate-800 bg-[#10141F] overflow-hidden">
-            <div className="flex items-center justify-between gap-2 border-b border-slate-800/80 px-5 py-4">
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-purple-500/15 text-purple-400">
-                  <Mic className="h-5 w-5" />
-                </div>
-                <div className="min-w-0">
-                  <h2 className="truncate text-sm font-extrabold text-white">ElevenLabs Studio Voice</h2>
-                  <p className="truncate text-[11px] text-slate-400">Optional premium voice (built-in free voice already works)</p>
-                </div>
-              </div>
-              <div className="flex shrink-0 items-center gap-2">
-                {guideButton('elevenlabs')}
-                {statusPill(!!metaByKey.elevenlabs_api_key?.configured)}
-              </div>
-            </div>
-            <div className="space-y-3 p-5">
-              {renderSecretInput('elevenlabs_api_key', 'ElevenLabs API Key', 'sk_...', 'elevenlabs')}
+          {/* Telegram Credentials Form Card */}
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+            <div className="lg:col-span-8 rounded-2xl border border-slate-800 bg-[#10141F] p-5 space-y-4">
+              <h3 className="text-sm font-extrabold text-white">
+                {langUI === 'bn' ? 'টেলিগ্রাম বট কানেকশন সেটআপ' : 'Connect Your Personal Telegram Bot'}
+              </h3>
+              {renderSecretInput('telegram_bot_token', 'Telegram Bot Token (from @BotFather)', '123456789:AAH...', 'telegram')}
               <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-300">Voice ID</label>
+                <label className="mb-1.5 block text-xs font-semibold text-slate-300">Your Telegram Chat ID (from @userinfobot)</label>
                 <input
-                  value={form.elevenlabs_voice_id || ''}
-                  onChange={(e) => setVal('elevenlabs_voice_id', e.target.value)}
-                  className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3 py-2 font-mono text-xs text-white"
+                  value={form.telegram_chat_id || ''}
+                  onChange={(e) => setVal('telegram_chat_id', e.target.value)}
+                  placeholder="e.g. 582910421"
+                  className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3.5 py-2.5 font-mono text-xs text-white focus:border-[#C8FF00] focus:outline-none"
                 />
+              </div>
+            </div>
+
+            {/* Quick KPI Fact Box */}
+            <div className="lg:col-span-4 rounded-2xl border border-slate-800 bg-[#10141F] p-5 flex flex-col justify-between space-y-4">
+              <div className="space-y-3">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                  {langUI === 'bn' ? 'টেলিগ্রাম বট হাইলাইটস' : 'Quick Overview'}
+                </h3>
+                <div className="space-y-2">
+                  {[
+                    { k: langUI === 'bn' ? 'খরচ' : 'Cost', v: langUI === 'bn' ? 'আজীবন ফ্রি (১০০%)' : '100% Free Forever', c: 'text-emerald-400' },
+                    { k: langUI === 'bn' ? 'সেটআপ সময়' : 'Setup Time', v: langUI === 'bn' ? '১ মিনিটের কম' : 'Under 60 Seconds', c: 'text-[#C8FF00]' },
+                    { k: langUI === 'bn' ? 'সিকিউরিটি' : 'Privacy', v: langUI === 'bn' ? 'শুধু আপনার ব্যক্তিগত চ্যাট' : 'Private to Your Chat ID', c: 'text-sky-400' },
+                  ].map((item, i) => (
+                    <div key={i} className="flex items-center justify-between rounded-xl border border-slate-800 bg-[#0A0D14] px-3 py-2 text-xs">
+                      <span className="text-slate-400">{item.k}</span>
+                      <span className={`font-bold ${item.c}`}>{item.v}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setGuideProvider('telegram')}
+                className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#C8FF00]/40 bg-[#C8FF00]/12 px-4 py-2.5 text-xs font-bold text-[#C8FF00] hover:bg-[#C8FF00]/20 cursor-pointer"
+              >
+                <BookOpen className="h-3.5 w-3.5" />
+                {langUI === 'bn' ? 'স্টেপ-বাই-স্টেপ গাইড দেখুন' : 'Open Step-by-Step Guide'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================= TAB 3: AI & VOICE MODELS (WITH VISUAL ROLE MATRIX + KPI CARDS) ================= */}
+      {subTab === 'ai_voice' && (
+        <div className="space-y-5">
+          {/* Visual KPI Role Map: Which Model Does What? */}
+          <div className="rounded-2xl border border-slate-800 bg-[#10141F] p-5 space-y-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-extrabold text-white">
+                  {langUI === 'bn' ? 'কোন AI মডেল কী কাজের জন্য লাগবে?' : 'Which AI Model Does What?'}
+                </h2>
+                <p className="text-[11px] text-slate-400">
+                  {langUI === 'bn'
+                    ? 'সবগুলো কানেক্ট করা জরুরি নয় — শুরুতে যেকোনো ১টি (Claude অথবা ফ্রি Gemini) কানেক্ট করলেই চলবে!'
+                    : 'You do NOT need all 4 — connecting just 1 writer (Claude or free Gemini) unlocks full automation.'}
+                </p>
+              </div>
+              <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-[10px] font-bold text-emerald-400">
+                {langUI === 'bn' ? 'যেকোনো ১টি হলেই যথেষ্ট ✓' : 'Pick Just 1 To Start ✓'}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              {[
+                {
+                  id: 'claude' as GuideProviderId,
+                  name: 'Claude',
+                  tag: langUI === 'bn' ? 'সেরা স্ক্রিপ্ট ও ফ্যাক্ট-চেক' : 'Best Scripts & Fact-Check',
+                  badge: langUI === 'bn' ? 'রেকমেন্ডেড' : 'BEST WRITER',
+                  cost: '~$0.01 / reel',
+                  icon: FileText,
+                  color: 'text-amber-400 bg-amber-500/15 border-amber-500/30',
+                  connected: !!metaByKey.anthropic_api_key?.configured,
+                },
+                {
+                  id: 'gemini' as GuideProviderId,
+                  name: 'Google Gemini',
+                  tag: langUI === 'bn' ? 'ফ্রি স্ক্রিপ্ট + AI আর্টওয়ার্ক' : 'Free Writer + AI Artwork',
+                  badge: langUI === 'bn' ? 'ফ্রি শুরু' : 'FREE TIER',
+                  cost: langUI === 'bn' ? 'ফ্রি টিয়ার' : 'Free Tier',
+                  icon: ImageIcon,
+                  color: 'text-sky-400 bg-sky-500/15 border-sky-500/30',
+                  connected: !!metaByKey.gemini_api_key?.configured,
+                },
+                {
+                  id: 'openai' as GuideProviderId,
+                  name: 'OpenAI GPT',
+                  tag: langUI === 'bn' ? 'বিকল্প স্ক্রিপ্ট, ভয়েস ও ইমেজ' : 'Backup Writer, Voice & Art',
+                  badge: langUI === 'bn' ? 'ঐচ্ছিক' : 'OPTIONAL',
+                  cost: 'Pay-as-you-go',
+                  icon: Bot,
+                  color: 'text-emerald-400 bg-emerald-500/15 border-emerald-500/30',
+                  connected: !!metaByKey.openai_api_key?.configured,
+                },
+                {
+                  id: 'elevenlabs' as GuideProviderId,
+                  name: 'ElevenLabs',
+                  tag: langUI === 'bn' ? 'প্রিমিয়াম স্টুডিও ভয়েসওভার' : 'Pro Studio Voiceover',
+                  badge: langUI === 'bn' ? 'ফ্রি ভয়েস আছে' : 'OPTIONAL VOICE',
+                  cost: langUI === 'bn' ? 'ঐচ্ছিক আপগ্রেড' : 'Free TTS Built-in',
+                  icon: Mic,
+                  color: 'text-purple-400 bg-purple-500/15 border-purple-500/30',
+                  connected: !!metaByKey.elevenlabs_api_key?.configured,
+                },
+              ].map((m) => {
+                const Icon = m.icon;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setGuideProvider(m.id)}
+                    className="group text-left rounded-2xl border border-slate-800 bg-[#0A0D14] p-3.5 transition hover:border-[#C8FF00]/50 cursor-pointer"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className={`flex h-8 w-8 items-center justify-center rounded-xl border ${m.color}`}>
+                        <Icon className="h-4 w-4" />
+                      </div>
+                      <span className="rounded-full border border-slate-700 bg-[#10141F] px-2 py-0.5 text-[9px] font-bold text-slate-300">
+                        {m.badge}
+                      </span>
+                    </div>
+                    <div className="mt-2.5 flex items-center justify-between">
+                      <span className="text-xs font-extrabold text-white">{m.name}</span>
+                      {m.connected && <span className="h-2 w-2 rounded-full bg-emerald-400" />}
+                    </div>
+                    <p className="mt-0.5 text-[11px] font-medium text-slate-400">{m.tag}</p>
+                    <div className="mt-2 flex items-center justify-between text-[10px]">
+                      <span className="font-mono font-semibold text-emerald-400">{m.cost}</span>
+                      <span className="font-bold text-[#C8FF00] group-hover:underline">
+                        {langUI === 'bn' ? 'বিস্তারিত →' : 'Guide →'}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 4 Detailed Model Connection Cards */}
+          <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
+            {/* Claude Card */}
+            <div className="rounded-2xl border border-slate-800 bg-[#10141F] overflow-hidden">
+              <div className="flex items-center justify-between gap-2 border-b border-slate-800/80 px-5 py-4">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-amber-400">
+                    <FileText className="h-5 w-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="truncate text-sm font-extrabold text-white">Claude (Recommended Writer)</h3>
+                    <p className="truncate text-[11px] text-slate-400">
+                      {langUI === 'bn' ? 'কাজ: ভাইরাল হুক, বাংলা/ইংরেজি স্ক্রিপ্ট ও অটো ফ্যাক্ট-চেক' : 'Used for: Viral hooks, human scripts & auto fact-check'}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  {guideButton('claude')}
+                  {statusPill(!!metaByKey.anthropic_api_key?.configured)}
+                </div>
+              </div>
+              <div className="space-y-3 p-5">
+                <div className="flex flex-wrap gap-1.5">
+                  <span className="rounded-md bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold text-amber-400">Viral Scripts</span>
+                  <span className="rounded-md bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-400">Fact-Check QA</span>
+                  <span className="rounded-md bg-slate-800 px-2 py-0.5 text-[10px] font-semibold text-slate-300">~$0.01 / Reel</span>
+                </div>
+                {renderSecretInput('anthropic_api_key', 'Claude API Key', 'sk-ant-api03-...', 'claude')}
+              </div>
+            </div>
+
+            {/* Google Gemini Card */}
+            <div className="rounded-2xl border border-slate-800 bg-[#10141F] overflow-hidden">
+              <div className="flex items-center justify-between gap-2 border-b border-slate-800/80 px-5 py-4">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-sky-500/15 text-sky-400">
+                    <ImageIcon className="h-5 w-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="truncate text-sm font-extrabold text-white">Google Gemini (Free Tier & Art)</h3>
+                    <p className="truncate text-[11px] text-slate-400">
+                      {langUI === 'bn' ? 'কাজ: বিনা খরচে স্ক্রিপ্ট রাইটিং ও AI সিন আর্টওয়ার্ক' : 'Used for: Free-tier scripting & optional AI scene artwork'}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  {guideButton('gemini')}
+                  {statusPill(!!metaByKey.gemini_api_key?.configured)}
+                </div>
+              </div>
+              <div className="space-y-3 p-5">
+                <div className="flex flex-wrap gap-1.5">
+                  <span className="rounded-md bg-sky-500/10 px-2 py-0.5 text-[10px] font-bold text-sky-400">Free Script Writer</span>
+                  <span className="rounded-md bg-purple-500/10 px-2 py-0.5 text-[10px] font-bold text-purple-400">AI Scene Art</span>
+                  <span className="rounded-md bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-400">Free Tier</span>
+                </div>
+                {renderSecretInput('gemini_api_key', 'Gemini API Key', 'AIzaSy...', 'gemini')}
+              </div>
+            </div>
+
+            {/* OpenAI Card */}
+            <div className="rounded-2xl border border-slate-800 bg-[#10141F] overflow-hidden">
+              <div className="flex items-center justify-between gap-2 border-b border-slate-800/80 px-5 py-4">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400">
+                    <Bot className="h-5 w-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="truncate text-sm font-extrabold text-white">OpenAI GPT (Optional Backup)</h3>
+                    <p className="truncate text-[11px] text-slate-400">
+                      {langUI === 'bn' ? 'কাজ: বিকল্প স্ক্রিপ্ট রাইটার, ভয়েস ও ইমেজ সাপোর্ট' : 'Used for: Alternative script writer, voice & image backup'}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  {guideButton('openai')}
+                  {statusPill(!!metaByKey.openai_api_key?.configured)}
+                </div>
+              </div>
+              <div className="space-y-3 p-5">
+                <div className="flex flex-wrap gap-1.5">
+                  <span className="rounded-md bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-400">Backup Writer</span>
+                  <span className="rounded-md bg-sky-500/10 px-2 py-0.5 text-[10px] font-bold text-sky-400">OpenAI Voice</span>
+                  <span className="rounded-md bg-slate-800 px-2 py-0.5 text-[10px] font-semibold text-slate-300">Optional</span>
+                </div>
+                {renderSecretInput('openai_api_key', 'OpenAI API Key', 'sk-proj-...', 'openai')}
+              </div>
+            </div>
+
+            {/* ElevenLabs Voice Card */}
+            <div className="rounded-2xl border border-slate-800 bg-[#10141F] overflow-hidden">
+              <div className="flex items-center justify-between gap-2 border-b border-slate-800/80 px-5 py-4">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-purple-500/15 text-purple-400">
+                    <Mic className="h-5 w-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="truncate text-sm font-extrabold text-white">ElevenLabs Studio Voice</h3>
+                    <p className="truncate text-[11px] text-slate-400">
+                      {langUI === 'bn' ? 'কাজ: আল্ট্রা-রিয়েলিস্টিক প্রিমিয়াম ভয়েস (ফ্রি ভয়েস আগে থেকেই চালু)' : 'Used for: Pro human voiceover (built-in free voice already active)'}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  {guideButton('elevenlabs')}
+                  {statusPill(!!metaByKey.elevenlabs_api_key?.configured)}
+                </div>
+              </div>
+              <div className="space-y-3 p-5">
+                <div className="flex flex-wrap gap-1.5">
+                  <span className="rounded-md bg-purple-500/10 px-2 py-0.5 text-[10px] font-bold text-purple-400">Voice Cloning</span>
+                  <span className="rounded-md bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-400">Optional Upgrade</span>
+                </div>
+                {renderSecretInput('elevenlabs_api_key', 'ElevenLabs API Key', 'sk_...', 'elevenlabs')}
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-300">Voice ID</label>
+                  <input
+                    value={form.elevenlabs_voice_id || ''}
+                    onChange={(e) => setVal('elevenlabs_voice_id', e.target.value)}
+                    className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3 py-2 font-mono text-xs text-white"
+                  />
+                </div>
               </div>
             </div>
           </div>
         </div>
       )}
 
-      {/* ================= TAB 3: VIDEO, VOICE & CAPTIONS ================= */}
+      {/* ================= TAB 4: VIDEO, VOICE & CAPTIONS ================= */}
       {subTab === 'video' && (
         <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
           <div className="rounded-2xl border border-slate-800 bg-[#10141F] p-5 space-y-4">
@@ -807,7 +1129,7 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
         </div>
       )}
 
-      {/* ================= TAB 4: BRAND STYLE & WRITING ================= */}
+      {/* ================= TAB 5: BRAND STYLE & WRITING ================= */}
       {subTab === 'strategy' && (
         <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
           <div className="rounded-2xl border border-slate-800 bg-[#10141F] p-5 space-y-4">
@@ -912,7 +1234,7 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
         </div>
       )}
 
-      {/* ================= TAB 5: SCHEDULE & AUTO-GROWTH ================= */}
+      {/* ================= TAB 6: SCHEDULE & AUTO-GROWTH ================= */}
       {subTab === 'automation' && (
         <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
           <div className="rounded-2xl border border-slate-800 bg-[#10141F] p-5 space-y-4">
@@ -1039,6 +1361,7 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
           </div>
         </div>
       )}
+
       {/* Step-by-step Setup Guide Modal for Every Platform & AI App */}
       <ConnectionGuideModal
         provider={guideProvider}

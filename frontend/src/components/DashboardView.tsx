@@ -8,7 +8,6 @@ import {
   ExternalLink,
   Eye,
   Film,
-  Flame,
   Play,
   Search,
   Sliders,
@@ -22,7 +21,7 @@ import { DetailModal } from './ui/DetailModal';
 import { PaginationBar } from './ui/PaginationBar';
 import { SectionBlock } from './ui/SectionBlock';
 import { Select2 } from './ui/Select2';
-import { PLATFORM_META, SocialBadgeIcon } from './ui/SocialIcons';
+import { SolarAutomationOrbit } from './ui/SolarAutomationOrbit';
 import { useSwal } from './ui/SweetAlert';
 
 interface Props {
@@ -105,26 +104,6 @@ export const DashboardView: React.FC<Props> = ({
     if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
     return String(n);
   };
-
-  // Theme-aware Live Automation Flow Nodes (Crisp white cards in Light Mode!)
-  const flowNodes: Array<{
-    id: string;
-    x: number;
-    y: number;
-    label: string;
-    bn: string;
-    chip: string;
-    color: string;
-    lightTint: string;
-    tab: TabKey;
-  }> = [
-    { id: '01', x: 30, y: 28, label: 'Trending Ideas', bn: 'ট্রেন্ডিং আইডিয়া', chip: `${researchTime} · ${outlierMult}×`, color: isLight ? '#0284C7' : '#38BDF8', lightTint: '#F0F9FF', tab: 'strategy' },
-    { id: '02', x: 215, y: 28, label: 'Smart Script', bn: 'স্মার্ট স্ক্রিপ্ট', chip: 'Auto Check', color: isLight ? '#65A30D' : '#A3E635', lightTint: '#F7FEE7', tab: 'studio' },
-    { id: '03', x: 400, y: 28, label: 'Auto Video', bn: 'অটো ভিডিও', chip: 'HD Vertical', color: isLight ? '#7C3AED' : '#A855F7', lightTint: '#FAF5FF', tab: 'studio' },
-    { id: '04', x: 585, y: 28, label: '1-Tap Approve', bn: '১-ট্যাপ অ্যাপ্রুভ', chip: 'Phone & Web', color: isLight ? '#0891B2' : '#06B6D4', lightTint: '#ECFEFF', tab: 'approvals' },
-    { id: '05', x: 400, y: 122, label: 'Auto Publish', bn: 'অটো পাবলিশ', chip: `${publishTime} Peak`, color: isLight ? '#059669' : '#10B981', lightTint: '#ECFDF5', tab: 'approvals' },
-    { id: '06', x: 140, y: 122, label: 'Smart Growth', bn: 'স্মার্ট গ্রোথ', chip: 'Learn & Scale', color: isLight ? '#D97706' : '#F59E0B', lightTint: '#FFFBEB', tab: 'analytics' },
-  ];
 
   const handleModalApprove = async (reel: ReelItem) => {
     const ok = await swal.confirm({
@@ -275,144 +254,19 @@ export const DashboardView: React.FC<Props> = ({
         })}
       </div>
 
-      {/* Dedicated Social Media Channels Strip */}
-      <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-4">
-        {PLATFORM_META.map((ch) => {
-          const count = reels.filter((r) => (r.platforms || []).includes(ch.id)).length;
-          const apis = new Set(health?.configured_apis || []);
-          const connected =
-            apis.has('postiz_api_key') ||
-            (ch.id === 'instagram' && apis.has('meta_access_token')) ||
-            (ch.id === 'facebook_reels' && apis.has('facebook_page_access_token')) ||
-            (ch.id === 'youtube_shorts' && apis.has('youtube_api_key')) ||
-            (ch.id === 'tiktok' && apis.has('tiktok_access_token'));
-          return (
-            <button
-              key={ch.id}
-              onClick={() => onNavigate('settings')}
-              className="group flex items-center justify-between gap-3 rounded-2xl border border-slate-800/80 bg-[#10141F] p-3.5 text-left transition hover:-translate-y-0.5 hover:border-[#C8FF00]/40 cursor-pointer"
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <SocialBadgeIcon platform={ch.id} />
-                <div className="min-w-0">
-                  <div className="truncate text-xs font-extrabold text-white">
-                    {langUI === 'bn' ? ch.bnName : ch.shortName}
-                  </div>
-                  <div className="text-[11px] text-slate-400">
-                    {count} {langUI === 'bn' ? 'ভিডিও' : 'videos'}
-                  </div>
-                </div>
-              </div>
-              <span
-                className={`shrink-0 rounded-full px-2 py-0.5 text-[9px] font-bold uppercase ${
-                  connected
-                    ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
-                    : 'bg-slate-900 text-slate-400 border border-slate-800 group-hover:text-[#C8FF00]'
-                }`}
-              >
-                {connected ? 'Live' : 'Setup'}
-              </span>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Theme-Aware Animated Live Visual Pipeline Canvas */}
-      <div className="overflow-hidden rounded-2xl border border-slate-800/80 bg-[#0E121C] p-5 bg-grid-pattern">
-        <div className="mb-3 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Flame className="h-4 w-4 text-[#C8FF00]" />
-            <span className="text-sm font-bold text-white">
-              {langUI === 'bn' ? 'লাইভ অটোমেশন ফ্লো' : 'Live Automation Flow'}
-            </span>
-          </div>
-          <span className="rounded-full bg-[#C8FF00]/15 px-2.5 py-0.5 font-mono text-[10px] font-bold text-[#C8FF00]">
-            {langUI === 'bn' ? 'যেকোনো নোডে ক্লিক করুন' : 'CLICK ANY NODE'}
-          </span>
-        </div>
-
-        <div className="w-full overflow-x-auto">
-          <svg viewBox="0 0 760 200" className="min-w-[660px] w-full h-auto">
-            <defs>
-              <linearGradient id="liveFlowGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-                <stop offset="0%" stopColor={isLight ? '#0284C7' : '#38BDF8'} />
-                <stop offset="50%" stopColor={isLight ? '#65A30D' : '#C8FF00'} />
-                <stop offset="100%" stopColor={isLight ? '#059669' : '#10B981'} />
-              </linearGradient>
-              <filter id="nodeSoftShadow" x="-10%" y="-10%" width="120%" height="130%">
-                <feDropShadow dx="0" dy="4" stdDeviation="4" floodColor={isLight ? '#0F172A' : '#000000'} floodOpacity={isLight ? '0.08' : '0.35'} />
-              </filter>
-              <path
-                id="loopTrack"
-                d="M 105 58 L 660 58 C 725 58 725 152 660 152 L 105 152 C 45 152 45 58 105 58"
-              />
-            </defs>
-
-            <use
-              href="#loopTrack"
-              fill="none"
-              stroke="url(#liveFlowGrad)"
-              strokeWidth="2.5"
-              strokeDasharray="7 6"
-              className="animate-dash-flow"
-              opacity={isLight ? '0.85' : '0.7'}
-            />
-
-            <circle r="5" fill={isLight ? '#65A30D' : '#C8FF00'}>
-              <animateMotion dur="6s" repeatCount="indefinite">
-                <mpath href="#loopTrack" />
-              </animateMotion>
-            </circle>
-            <circle r="4" fill={isLight ? '#0284C7' : '#38BDF8'}>
-              <animateMotion dur="6s" begin="3s" repeatCount="indefinite">
-                <mpath href="#loopTrack" />
-              </animateMotion>
-            </circle>
-
-            {flowNodes.map((n) => (
-              <g
-                key={n.id}
-                transform={`translate(${n.x}, ${n.y})`}
-                onClick={() => onNavigate(n.tab)}
-                filter="url(#nodeSoftShadow)"
-                className="cursor-pointer transition-opacity hover:opacity-90"
-              >
-                <rect
-                  width="150"
-                  height="62"
-                  rx="14"
-                  fill={isLight ? n.lightTint : '#121826'}
-                  stroke={n.color}
-                  strokeWidth={isLight ? '1.8' : '2'}
-                />
-                <circle cx="18" cy="20" r="4" fill={n.color} />
-                <text
-                  x="28"
-                  y="24"
-                  fill={isLight ? '#64748B' : '#94A3B8'}
-                  fontSize="9.5"
-                  fontWeight="700"
-                  fontFamily="monospace"
-                >
-                  {n.id}
-                </text>
-                <text
-                  x="16"
-                  y="44"
-                  fill={isLight ? '#0F172A' : '#FFFFFF'}
-                  fontSize="12"
-                  fontWeight="800"
-                >
-                  {langUI === 'bn' ? n.bn : n.label}
-                </text>
-                <text x="138" y="24" textAnchor="end" fill={n.color} fontSize="9" fontWeight="700">
-                  {n.chip}
-                </text>
-              </g>
-            ))}
-          </svg>
-        </div>
-      </div>
+      {/* Creative Solar-System Live Automation Orbit */}
+      <SolarAutomationOrbit
+        theme={theme}
+        langUI={langUI}
+        researchTime={researchTime}
+        publishTime={publishTime}
+        outlierMult={outlierMult}
+        totalReels={reels.length}
+        readyCount={stats?.ready_approval ?? 0}
+        hitCount={hitCount}
+        hooksCount={stats?.hooks_count ?? 0}
+        onNavigate={onNavigate}
+      />
 
       {/* BLOCK: Self-Contained Reel Gallery with Inline Filter Drawer */}
       <SectionBlock
