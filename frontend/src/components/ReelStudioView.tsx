@@ -264,8 +264,8 @@ export const ReelStudioView: React.FC<Props> = ({
 
   const handleDelete = async (id: number) => {
     const ok = await swal.confirm({
-      title: langUI === 'bn' ? 'রিলটি ডিলিট করবেন?' : 'Delete This Reel?',
-      text: langUI === 'bn' ? 'ভিডিও ফাইল ও সব লগ স্থায়ীভাবে মুছে যাবে।' : 'The rendered MP4 and pipeline logs will be permanently deleted.',
+      title: langUI === 'bn' ? 'ভিডিওটি ডিলিট করবেন?' : 'Delete This Video?',
+      text: langUI === 'bn' ? 'ভিডিওটি এবং এর সব তথ্য স্থায়ীভাবে মুছে যাবে।' : 'This video and its details will be permanently removed.',
       variant: 'danger',
       confirmText: langUI === 'bn' ? 'হ্যাঁ, ডিলিট করুন' : 'Yes, Delete',
     });

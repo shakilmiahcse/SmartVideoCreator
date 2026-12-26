@@ -535,7 +535,7 @@ export const TechTourModal: React.FC<Props> = ({
         <rect
           width="100%"
           height="100%"
-          fill={isLight ? 'rgba(15, 23, 42, 0.55)' : 'rgba(2, 6, 14, 0.72)'}
+          fill={isLight ? 'rgba(15, 23, 42, 0.26)' : 'rgba(2, 6, 14, 0.48)'}
           mask="url(#reelforge-spotlight-mask)"
         />
       </svg>

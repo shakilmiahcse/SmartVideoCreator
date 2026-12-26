@@ -1,4 +1,5 @@
-import React, { createContext, useCallback, useContext, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AlertTriangle, CheckCircle2, HelpCircle, Info, Trash2, X } from 'lucide-react';
 
 export type SwalVariant = 'warning' | 'danger' | 'success' | 'info' | 'question';
@@ -56,6 +57,20 @@ export const SweetAlertProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     setDialog(null);
   };
 
+  useEffect(() => {
+    if (!dialog) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeDialog(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = prev;
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [dialog]);
+
   const renderIcon = (variant: SwalVariant = 'question', size = 'lg') => {
     const dim = size === 'lg' ? 'h-16 w-16' : 'h-5 w-5';
     const ico = size === 'lg' ? 'h-8 w-8' : 'h-3.5 w-3.5';
@@ -87,43 +102,45 @@ export const SweetAlertProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     <SwalContext.Provider value={{ confirm, toast }}>
       {children}
 
-      {/* SweetAlert-Style Animated Modal */}
-      {dialog && (
-        <div
-          className="fixed inset-0 z-[120] flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm"
-          onClick={() => closeDialog(false)}
-        >
+      {/* SweetAlert-Style Animated Modal rendered via Portal directly in document.body */}
+      {dialog &&
+        createPortal(
           <div
-            onClick={(e) => e.stopPropagation()}
-            className="animate-fade-up w-full max-w-sm rounded-3xl border border-slate-800 bg-[#10141F] p-6 text-center shadow-2xl"
+            className="fixed inset-0 z-[120] flex items-center justify-center overflow-hidden bg-slate-900/25 dark:bg-black/45 p-4 backdrop-blur-[1.5px]"
+            onClick={() => closeDialog(false)}
           >
-            <div className="flex justify-center">{renderIcon(dialog.variant || 'question', 'lg')}</div>
-            <h3 className="mt-4 text-lg font-extrabold text-white">{dialog.title}</h3>
-            {dialog.text && <p className="mt-1.5 text-xs leading-relaxed text-slate-400">{dialog.text}</p>}
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="animate-pop-in max-h-[88vh] w-full max-w-sm overflow-y-auto overscroll-contain rounded-3xl border border-slate-300 dark:border-slate-700 bg-[#10141F] p-6 text-center shadow-[0_24px_60px_-12px_rgba(15,23,42,0.32)]"
+            >
+              <div className="flex justify-center">{renderIcon(dialog.variant || 'question', 'lg')}</div>
+              <h3 className="mt-4 text-lg font-extrabold text-white">{dialog.title}</h3>
+              {dialog.text && <p className="mt-1.5 text-xs leading-relaxed text-slate-400">{dialog.text}</p>}
 
-            <div className="mt-6 flex items-center justify-center gap-2.5">
-              <button
-                type="button"
-                onClick={() => closeDialog(false)}
-                className="flex-1 rounded-xl border border-slate-700 bg-slate-900 py-2.5 text-xs font-bold text-slate-300 transition hover:text-white cursor-pointer"
-              >
-                {dialog.cancelText || 'Cancel'}
-              </button>
-              <button
-                type="button"
-                onClick={() => closeDialog(true)}
-                className={`flex-1 rounded-xl py-2.5 text-xs font-bold transition cursor-pointer ${
-                  dialog.variant === 'danger'
-                    ? 'bg-rose-500 text-white hover:bg-rose-600'
-                    : 'glow-lime bg-[#C8FF00] text-slate-950 hover:bg-[#d8ff40]'
-                }`}
-              >
-                {dialog.confirmText || 'Yes, Continue'}
-              </button>
+              <div className="mt-6 flex items-center justify-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => closeDialog(false)}
+                  className="flex-1 rounded-xl border border-slate-700 bg-slate-900 py-2.5 text-xs font-bold text-slate-300 transition hover:text-white cursor-pointer"
+                >
+                  {dialog.cancelText || 'Cancel'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => closeDialog(true)}
+                  className={`flex-1 rounded-xl py-2.5 text-xs font-bold transition cursor-pointer ${
+                    dialog.variant === 'danger'
+                      ? 'bg-rose-500 text-white hover:bg-rose-600'
+                      : 'glow-lime bg-[#C8FF00] text-slate-950 hover:bg-[#d8ff40]'
+                  }`}
+                >
+                  {dialog.confirmText || 'Yes, Continue'}
+                </button>
+              </div>
             </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
 
       {/* Floating SweetAlert Toasts */}
       <div className="fixed bottom-5 right-5 z-[130] flex flex-col gap-2">
