@@ -1,0 +1,100 @@
+from __future__ import annotations
+
+from typing import Any, Dict, List, Optional
+from pydantic import BaseModel, Field
+
+
+class RegisterRequest(BaseModel):
+    full_name: str = Field(..., min_length=2, max_length=80)
+    email: str = Field(..., min_length=5, max_length=120)
+    password: str = Field(..., min_length=6, max_length=128)
+
+
+class LoginRequest(BaseModel):
+    email: str
+    password: str
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str
+    new_password: str = Field(..., min_length=6, max_length=128)
+
+
+class AdminUserRoleRequest(BaseModel):
+    role: str  # admin | user
+
+
+class SettingsUpdateRequest(BaseModel):
+    updates: Dict[str, str]
+
+
+class TestConnectionRequest(BaseModel):
+    provider: str
+
+
+class HookCreateRequest(BaseModel):
+    hook_text: str = Field(..., min_length=3)
+    category: str = "General"
+    language: str = "en"
+    outlier_multiplier: float = 10.0
+    is_winner: bool = True
+
+
+class TopicCreateRequest(BaseModel):
+    topic: str = Field(..., min_length=3)
+    niche: str = "AI Automation & Tech"
+    language: str = "en"
+    outlier_score: float = 10.0
+    notes: str = ""
+
+
+class TopicStatusUpdate(BaseModel):
+    status: str
+
+
+class LessonCreateRequest(BaseModel):
+    lesson_text: str = Field(..., min_length=3)
+    category: str = "hook"
+    impact: str = "high"
+
+
+class ResearchOutlierCreate(BaseModel):
+    account_handle: str
+    title: str
+    views: int
+    avg_views: int
+    extracted_hook: str
+    platform: str = "Instagram"
+
+
+class YouTubeResearchRequest(BaseModel):
+    query: str
+    max_results: int = 8
+
+
+class ReelCreateRequest(BaseModel):
+    topic: Optional[str] = None
+    topic_id: Optional[int] = None
+    hook_id: Optional[int] = None
+    custom_hook: Optional[str] = None
+    niche: str = "AI Automation & Tech"
+    language: str = "en"
+    style: str = "motion_cards"  # motion_cards | blocky_3d | stick_figures | linocut | cats
+    cta_keyword: str = "AGENT"
+    platforms: List[str] = Field(default_factory=lambda: ["instagram", "tiktok", "youtube_shorts"])
+    scheduled_time: str = "19:00"
+    auto_send_telegram: bool = True
+
+
+class ReelApproveRequest(BaseModel):
+    action: str = "approve"  # approve | reject | publish_now
+    scheduled_time: Optional[str] = None
+    platforms: Optional[List[str]] = None
+
+
+class ReelAnalyticsUpdate(BaseModel):
+    views: int = 0
+    shares: int = 0
+    saves: int = 0
+    follows: int = 0
+    hit_threshold_views: int = 50000

@@ -1,0 +1,213 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  body {
+    font-family: 'Inter', 'Hind Siliguri', system-ui, -apple-system, sans-serif;
+    background-color: #080a0f;
+    color: #f1f5f9;
+    transition: background-color 0.2s ease, color 0.2s ease;
+  }
+
+  html.light body {
+    background-color: #f4f6fb;
+    color: #0f172a;
+  }
+
+  code, pre, .font-mono {
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
+  }
+}
+
+/* Scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: #0c0f17;
+}
+::-webkit-scrollbar-thumb {
+  background: #232a3d;
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #36415c;
+}
+
+html.light ::-webkit-scrollbar-track {
+  background: #eef2f7;
+}
+html.light ::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+}
+html.light ::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+
+.bg-grid-pattern {
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.028) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.028) 1px, transparent 1px);
+  background-size: 36px 36px;
+}
+
+html.light .bg-grid-pattern {
+  background-image:
+    linear-gradient(to right, rgba(15, 23, 42, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(15, 23, 42, 0.045) 1px, transparent 1px);
+}
+
+.glow-lime {
+  box-shadow: 0 0 28px -6px rgba(200, 255, 0, 0.28);
+}
+
+html.light .glow-lime {
+  box-shadow: 0 8px 22px -8px rgba(101, 163, 13, 0.45);
+}
+
+/* ================================================================
+   Business-Grade Light Mode Surface & Contrast Harmonizer
+   Ensures all dark-authored studio panels render with crisp SaaS
+   light aesthetics and WCAG-compliant contrast automatically.
+   ================================================================ */
+html.light .bg-\[\#080A0F\],
+html.light .bg-\[\#080A0F\]\/90 {
+  background-color: #f4f6fb !important;
+}
+
+html.light .bg-\[\#0B0E16\],
+html.light .bg-\[\#10141F\],
+html.light .bg-\[\#10141F\]\/90,
+html.light .bg-\[\#0E121C\],
+html.light .bg-\[\#0E1320\],
+html.light .bg-\[\#0E1320\]\/95,
+html.light .bg-\[\#121725\]\/95 {
+  background-color: #ffffff !important;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.03);
+}
+
+html.light .bg-\[\#0A0D14\],
+html.light .bg-\[\#0A0D14\]\/90,
+html.light .bg-\[\#0B0E17\],
+html.light .bg-\[\#0C101A\],
+html.light .bg-\[\#0D111A\],
+html.light .bg-\[\#080B12\],
+html.light .bg-\[\#07090F\] {
+  background-color: #f8fafc !important;
+}
+
+html.light .bg-gradient-to-br.from-\[\#101522\] {
+  background-image: linear-gradient(135deg, #ffffff 0%, #f4f9ec 55%, #eef4ff 100%) !important;
+  box-shadow: 0 4px 20px -4px rgba(15, 23, 42, 0.06);
+}
+
+html.light .bg-slate-900,
+html.light .bg-slate-900\/90,
+html.light .bg-slate-900\/80,
+html.light .bg-slate-900\/60,
+html.light .bg-slate-950 {
+  background-color: #f1f5f9 !important;
+}
+
+html.light .bg-slate-800 {
+  background-color: #e2e8f0 !important;
+}
+
+html.light .border-slate-800,
+html.light .border-slate-800\/80,
+html.light .border-slate-800\/70,
+html.light .border-slate-800\/60,
+html.light .border-slate-700,
+html.light .border-slate-700\/80 {
+  border-color: #e2e8f0 !important;
+}
+
+html.light .divide-slate-800\/70 > :not([hidden]) ~ :not([hidden]) {
+  border-color: #e2e8f0 !important;
+}
+
+html.light .text-white,
+html.light .text-slate-100,
+html.light .text-slate-200 {
+  color: #0f172a !important;
+}
+
+html.light .text-slate-300 {
+  color: #334155 !important;
+}
+
+html.light .text-slate-400 {
+  color: #475569 !important;
+}
+
+html.light .text-slate-500 {
+  color: #64748b !important;
+}
+
+/* Keep crisp contrast for brand accent text on light backgrounds */
+html.light .text-\[\#C8FF00\] {
+  color: #4d7c0f !important;
+}
+
+html.light .bg-\[\#C8FF00\]\/10,
+html.light .bg-\[\#C8FF00\]\/15 {
+  background-color: rgba(132, 204, 22, 0.14) !important;
+}
+
+html.light .border-\[\#C8FF00\]\/30,
+html.light .border-\[\#C8FF00\]\/35,
+html.light .border-\[\#C8FF00\]\/40 {
+  border-color: rgba(101, 163, 13, 0.35) !important;
+}
+
+/* Keep primary lime buttons vibrant with dark ink */
+html.light .bg-\[\#C8FF00\] {
+  background-color: #b7f000 !important;
+  color: #0f172a !important;
+}
+
+html.light .bg-\[\#C8FF00\] .text-slate-950,
+html.light .bg-\[\#C8FF00\].text-slate-950 {
+  color: #0f172a !important;
+}
+
+html.light .text-emerald-300,
+html.light .text-emerald-400,
+html.light .text-emerald-200\/90 {
+  color: #047857 !important;
+}
+
+html.light .text-sky-300,
+html.light .text-sky-400 {
+  color: #0369a1 !important;
+}
+
+html.light .text-amber-300,
+html.light .text-amber-200,
+html.light .text-amber-400 {
+  color: #b45309 !important;
+}
+
+html.light .text-rose-300,
+html.light .text-rose-400,
+html.light .text-red-300 {
+  color: #be123c !important;
+}
+
+html.light .text-purple-400 {
+  color: #7e22ce !important;
+}
+
+html.light .text-cyan-400 {
+  color: #0e7490 !important;
+}
+
+html.light .hover\:bg-slate-900:hover,
+html.light .hover\:bg-\[\#151b2b\]:hover {
+  background-color: #eef2f7 !important;
+}
+
+html.light .hover\:text-white:hover {
+  color: #0f172a !important;
+}

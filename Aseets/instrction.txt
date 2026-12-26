@@ -1,0 +1,103 @@
+At 6 a.m., the research agent checks the last 30 reels from 10 a.m., the research agent checks the last 30 reels from 10 accounts in your niche. It finds the outliers. Reels. That got 10 times more views than that account normally gets. The hook agent writes down how each one starts and saves the best ones in a hook bank. The strategy agent checks your content map and picks a topic that worked for them that you haven't made yet. Claude writes the script using a hook that already won. A second check flags any fact it can't back up and sends it back to rewrite. Then it picks a style, blocky 3D, cats, lino cut, or stick figures. It records the voiceover, draws every frame, and times each caption to the words. A frame check spots a hand with 6 fingers and redraws it. It picks the best frame for the cover, writes the caption, and texts you the video. You tap yes. At 7 p.m., when your followers are most active, it posts to Instagram, TikTok, and YouTube Shorts. The reply agent answers comments in your voice and DMs the guide to everyone who comments the keyword. 3 days later, the analytics agent pulls the views, shares, saves, and follows. If it's a hit, it remakes the video with 3 new hooks to test. If it flops, it writes down one lesson, like question hooks beat list hooks for you. That lesson goes back into the content map, so tomorrow's video starts smarter. Then the whole thing starts again. I put every agent, every node, and every AI prompt into one guide. Comment agent, and I'll send it to you.
+
+
+আপনার লোকাল পিসিতে এটা করা সম্ভব। তবে একবারে সব না বানিয়ে **ধাপে ধাপে** বানানোই ভালো।
+
+## ১. কী কী লাগবে
+
+| কাজ | টুল |
+|---|---|
+| পুরো প্রক্রিয়া চালানো | Python স্ক্রিপ্ট, অথবা **n8n** (লোকালি Docker দিয়ে চলে, ভিজ্যুয়ালি নোড জোড়া লাগানো যায়) |
+| স্ক্রিপ্ট, hook, ক্যাপশন লেখা | **Claude API** (Anthropic Console থেকে API key নিতে হবে, এটা আলাদা খরচ) |
+| ভয়েসওভার | ElevenLabs API, অথবা ফ্রি লোকাল টুল (Piper, Kokoro) |
+| ছবি আঁকা | লোকালি ComfyUI/Stable Diffusion (ভালো GPU লাগবে), অথবা ইমেজ API |
+| ক্যাপশন টাইমিং | **faster-whisper** (কথার প্রতিটা শব্দের সময় বের করে) |
+| ভিডিও জোড়া লাগানো | **FFmpeg** বা MoviePy |
+| অনুমোদন | **Telegram bot** (ভিডিও পাঠাবে, আপনি "yes" চাপবেন) |
+| সময়মতো চালানো | Windows Task Scheduler / cron, অথবা n8n-এর schedule নোড |
+| ডাটা জমানো | SQLite বা একটা Google Sheet (hook bank, content map, লেসন) |
+
+## ২. পোস্ট করার API
+
+- **YouTube Shorts:** YouTube Data API v3 দিয়ে আপলোড হয়। দিনে কয়টা আপলোড করা যাবে তার একটা কোটা আছে, দিনে ১-২টার জন্য যথেষ্ট।
+- **Facebook Reels:** Meta Graph API দিয়ে, তবে শুধু **Facebook Page**-এ, ব্যক্তিগত প্রোফাইলে নয়। Meta Developer অ্যাপ খুলতে হবে এবং পারমিশনের জন্য রিভিউ লাগতে পারে।
+- **TikTok:** Content Posting API আছে, কিন্তু অ্যাপ অডিট না হওয়া পর্যন্ত পোস্ট শুধু **প্রাইভেট** থাকে। অডিট পেতে সময় লাগে, তাই শুরুতে TikTok হাতে আপলোড করতে পারেন।
+
+## ৩. ধাপে ধাপে বানানোর পরিকল্পনা
+
+**ধাপ ১: স্ক্রিপ্ট জেনারেটর (১ দিনের কাজ)**
+আপনার niche, কয়েকটা জেতা hook আর একটা টপিক দিলে Claude স্ক্রিপ্ট লিখবে, আরেকটা কলে ফ্যাক্ট চেক করবে। এটা চললেই অর্ধেক কাজ হয়ে যায়।
+
+**ধাপ ২: ভিডিও বানানো**
+স্ক্রিপ্ট থেকে ভয়েস, ছবি, Whisper দিয়ে ক্যাপশন, তারপর FFmpeg দিয়ে ৯:১৬ ভিডিও।
+
+**ধাপ ৩: অনুমোদন ও পোস্ট**
+Telegram-এ ভিডিও আসবে, "yes" চাপলে সন্ধ্যায় তিন প্ল্যাটফর্মে আপলোড হবে।
+
+**ধাপ ৪: অ্যানালিটিক্স ও লুপ**
+৩ দিন পর API থেকে ভিউ, শেয়ার, সেভ টেনে হিট বা ফ্লপ ঠিক করবে এবং শিক্ষাটা জমা রাখবে।
+
+**ধাপ ৫: রিসার্চ এজেন্ট (সবশেষে)**
+এটা সবচেয়ে জটিল ধাপ। শুরুতে হাতে ১০টা অ্যাকাউন্টের ভাইরাল রিল দেখে hook bank ভরলেই চলবে।
+
+## ৪. যে বিষয়গুলো আগে জানা দরকার
+
+- **প্রতিযোগীদের রিল স্ক্র্যাপ করা** Instagram, TikTok আর Facebook-এর নিয়মের বিরুদ্ধে। এতে অ্যাকাউন্ট ব্লক হতে পারে। নিরাপদ উপায় হলো YouTube Data API ব্যবহার করা (এটা অনুমোদিত), বা নিজে ম্যানুয়ালি hook সংগ্রহ করা।
+- **অটো-DM আর অটো-কমেন্ট রিপ্লাই** প্ল্যাটফর্মের স্প্যাম ফিল্টারে পড়তে পারে। শুরুতে এটা বাদ দিন।
+- **ছবি তৈরি** লোকালি করতে হলে ভালো NVIDIA GPU (অন্তত ৮ GB VRAM) লাগে। না থাকলে ইমেজ API ব্যবহার করুন।
+- একই ধাঁচের AI কনটেন্ট প্ল্যাটফর্মগুলো কম রিচ দেয়, তাই স্টাইল আর hook ঘুরিয়ে ব্যবহার করুন।
+
+## ৫. শুরু করতে যা লাগবে
+
+1. Python ৩.১১+, FFmpeg আর Git ইনস্টল
+2. Anthropic API key
+3. একটা Telegram bot (BotFather থেকে ফ্রি)
+4. YouTube আর Facebook Page-এর জন্য API অ্যাক্সেস
+
+আপনার পিসির স্পেক (GPU আছে কি না, Windows নাকি Linux) আর আপনার niche কী, এটা জানালে আমি ধাপ ১-এর কাজ করা কোড লিখে দিতে পারি। আপনার ভাষা কি বাংলা নাকি ইংরেজি, সেটাও বলবেন, কারণ ভয়েসওভার আর ক্যাপশনের টুল সেই অনুযায়ী বদলাবে।
+
+
+এটা আসলে একটা **অটোমেটেড কনটেন্ট ফ্যাক্টরির** বর্ণনা। কয়েকটা AI এজেন্ট পরপর কাজ করে, আর মানুষের কাজ শুধু একবার "yes" চাপা। পুরো প্রক্রিয়াটা ৪টা ধাপে ভাগ করা যায়।
+
+## ১. গবেষণা (সকাল ৬টা)
+
+- **Research agent:** আপনার niche-এর ১০টা অ্যাকাউন্টের শেষ ৩০টা করে রিল চেক করে।
+- সে খোঁজে **outlier**, অর্থাৎ যে রিল ওই অ্যাকাউন্টের স্বাভাবিক ভিউয়ের চেয়ে প্রায় ১০ গুণ বেশি ভিউ পেয়েছে।
+- **Hook agent:** ওই ভাইরাল রিলগুলো কীভাবে শুরু হয়েছে (প্রথম ১-২ সেকেন্ডের কথা) তা লিখে রাখে এবং সেরাগুলো একটা **hook bank**-এ জমা করে।
+- **Strategy agent:** আপনার content map দেখে এমন একটা টপিক বেছে নেয় যেটা অন্যদের জন্য কাজ করেছে কিন্তু আপনি এখনো বানাননি।
+
+## ২. স্ক্রিপ্ট ও ভিডিও বানানো
+
+- **Claude** hook bank থেকে একটা জেতা hook নিয়ে স্ক্রিপ্ট লেখে।
+- একটা **দ্বিতীয় চেক** স্ক্রিপ্টের এমন তথ্য ধরে যার প্রমাণ নেই, আর সেটা আবার লিখতে পাঠায়।
+- এরপর একটা **স্টাইল** বাছা হয়, যেমন blocky 3D, বিড়াল, lino cut বা stick figure।
+- ভয়েসওভার রেকর্ড হয়, প্রতিটা ফ্রেম আঁকা হয়, আর ক্যাপশন কথার সাথে সময় মিলিয়ে বসে।
+- **Frame check** ভুল ধরে, যেমন হাতে ৬টা আঙুল থাকলে ওই ফ্রেম আবার আঁকে।
+- সবশেষে সেরা ফ্রেম কভার হিসেবে বাছা হয় এবং ক্যাপশন লেখা হয়।
+
+## ৩. অনুমোদন ও পোস্ট
+
+- ভিডিও আপনাকে টেক্সটে পাঠানো হয়, আপনি শুধু **yes** চাপেন।
+- সন্ধ্যা ৭টায়, যখন ফলোয়াররা সবচেয়ে বেশি অ্যাকটিভ, তখন Instagram, TikTok আর YouTube Shorts-এ একসাথে পোস্ট হয়।
+- **Reply agent** আপনার ভাষার ঢঙে কমেন্টের উত্তর দেয়। কেউ নির্দিষ্ট কিওয়ার্ড কমেন্ট করলে তাকে DM-এ গাইড পাঠায়।
+
+## ৪. শেখা ও উন্নতি (৩ দিন পর)
+
+- **Analytics agent** ভিউ, শেয়ার, সেভ আর ফলো সংখ্যা তুলে আনে।
+- **হিট হলে:** ৩টা নতুন hook দিয়ে ভিডিওটা আবার বানিয়ে টেস্ট করা হয়।
+- **ফ্লপ করলে:** একটা শিক্ষা লিখে রাখা হয়, যেমন "আমার জন্য প্রশ্নের hook লিস্টের hook-এর চেয়ে ভালো"। এই শিক্ষা content map-এ যোগ হয়, ফলে পরের দিনের ভিডিও আরও ভালোভাবে শুরু হয়।
+
+তারপর পুরো চক্র আবার শুরু হয়।
+
+## মূল ধারণা
+
+এটা একটা **ফিডব্যাক লুপ**। প্রতিদিন সিস্টেম নিজের ফলাফল থেকে শেখে এবং পরের ভিডিও আরও ভালো করে বানায়।
+
+## বাস্তবে যা মনে রাখবেন
+
+- ভিডিওটা আসলে একটা **প্রমোশন**। শেষে "agent কমেন্ট করুন, গাইড পাঠিয়ে দেব" বলাটা লিড জোগাড়ের কৌশল। এখানে যা দেখানো হয়েছে তা বাস্তবে এত মসৃণভাবে চলবে কি না নিশ্চিত নয়।
+- পুরোপুরি AI-বানানো কনটেন্ট কপি-করা hook আর একই ধাঁচের স্ক্রিপ্টের কারণে সহজেই একঘেয়ে হয়ে যায়। প্ল্যাটফর্মগুলোও পুনরাবৃত্তিমূলক বা স্প্যাম-ধরনের কনটেন্ট কমিয়ে দেওয়ার চেষ্টা করে।
+- অটো-পোস্ট আর অটো-DM Instagram ও TikTok-এর নিয়মে সীমাবদ্ধ হতে পারে, তাই অ্যাকাউন্ট ঝুঁকিতে পড়ার সম্ভাবনা আছে।
+- "আপনি yes চাপবেন" ধাপটা ভালো, কারণ ভুল তথ্য বা অদ্ভুত ছবি পোস্ট হওয়ার আগে মানুষের চোখ থাকে।
+
+চাইলে আমি আপনার জন্য এর একটা সরল, ছোট সংস্করণের পরিকল্পনা সাজিয়ে দিতে পারি, যেমন Claude দিয়ে স্ক্রিপ্ট আর hook বানানো এবং বাকিটা হাতে করা।

@@ -1,0 +1,145 @@
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import json
+import secrets
+import time
+from typing import Any, Dict, Optional
+
+from fastapi import Depends, HTTPException, Request, status
+
+from app.database import DATA_DIR, get_connection, utc_now
+
+SECRET_FILE = DATA_DIR / ".jwt_secret"
+TOKEN_TTL_SECONDS = 60 * 60 * 24 * 7  # 7 days
+
+
+def _get_secret() -> bytes:
+    if SECRET_FILE.exists():
+        val = SECRET_FILE.read_text(encoding="utf-8").strip()
+        if val:
+            return val.encode("utf-8")
+    new_secret = secrets.token_hex(32)
+    SECRET_FILE.write_text(new_secret, encoding="utf-8")
+    return new_secret.encode("utf-8")
+
+
+def hash_password(password: str) -> str:
+    salt = secrets.token_hex(16)
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 200_000)
+    return f"pbkdf2_sha256${salt}${base64.b64encode(dk).decode('ascii')}"
+
+
+def verify_password(password: str, stored_hash: str) -> bool:
+    try:
+        scheme, salt, b64_dk = stored_hash.split("$", 2)
+        if scheme != "pbkdf2_sha256":
+            return False
+        dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 200_000)
+        return hmac.compare_digest(base64.b64encode(dk).decode("ascii"), b64_dk)
+    except Exception:
+        return False
+
+
+def create_access_token(user_id: int, email: str, role: str) -> str:
+    payload = {
+        "uid": user_id,
+        "email": email,
+        "role": role,
+        "exp": int(time.time()) + TOKEN_TTL_SECONDS,
+        "nonce": secrets.token_hex(6),
+    }
+    raw = base64.urlsafe_b64encode(json.dumps(payload, separators=(",", ":")).encode("utf-8")).decode("ascii")
+    sig = hmac.new(_get_secret(), raw.encode("ascii"), hashlib.sha256).hexdigest()
+    return f"{raw}.{sig}"
+
+
+def decode_access_token(token: str) -> Optional[Dict[str, Any]]:
+    try:
+        raw, sig = token.split(".", 1)
+        expected = hmac.new(_get_secret(), raw.encode("ascii"), hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(sig, expected):
+            return None
+        padded = raw + "=" * (-len(raw) % 4)
+        payload = json.loads(base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8"))
+        if int(payload.get("exp", 0)) < int(time.time()):
+            return None
+        return payload
+    except Exception:
+        return None
+
+
+def serialize_user(row: Any) -> Dict[str, Any]:
+    return {
+        "id": row["id"],
+        "full_name": row["full_name"],
+        "email": row["email"],
+        "role": row["role"],
+        "status": row["status"],
+        "created_at": row["created_at"],
+        "last_login_at": row["last_login_at"],
+    }
+
+
+def _extract_token(request: Request) -> Optional[str]:
+    auth = request.headers.get("Authorization", "")
+    if auth.lower().startswith("bearer "):
+        return auth[7:].strip()
+    cookie_tok = request.cookies.get("reelforge_token")
+    if cookie_tok:
+        return cookie_tok.strip()
+    query_tok = request.query_params.get("token")
+    if query_tok:
+        return query_tok.strip()
+    return None
+
+
+def get_current_user(request: Request) -> Dict[str, Any]:
+    token = _extract_token(request)
+    if not token:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required.")
+    payload = decode_access_token(token)
+    if not payload:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired session token.")
+    conn = get_connection()
+    row = conn.execute("SELECT * FROM users WHERE id = ?", (payload["uid"],)).fetchone()
+    conn.close()
+    if not row:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User account no longer exists.")
+    return serialize_user(row)
+
+
+def require_approved_user(user: Dict[str, Any] = Depends(get_current_user)) -> Dict[str, Any]:
+    if user["status"] != "approved":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Account is pending administrator approval. Access restricted until approved.",
+        )
+    return user
+
+
+def require_admin_user(user: Dict[str, Any] = Depends(require_approved_user)) -> Dict[str, Any]:
+    if user["role"] != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Administrator privileges required.",
+        )
+    return user
+
+
+def ensure_default_admin() -> None:
+    conn = get_connection()
+    count = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+    if count == 0:
+        now = utc_now()
+        conn.execute(
+            """
+            INSERT INTO users (full_name, email, password_hash, role, status, created_at, last_login_at)
+            VALUES (?, ?, ?, 'admin', 'approved', ?, '')
+            """,
+            ("Super Admin", "admin@reelforge.ai", hash_password("Admin@1234"), now),
+        )
+        conn.commit()
+    conn.close()
