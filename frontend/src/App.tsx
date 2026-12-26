@@ -265,6 +265,7 @@ export default function App() {
             return (
               <button
                 key={item.key}
+                data-tour={`nav-${item.key}`}
                 onClick={() => {
                   setActiveTab(item.key);
                   setMobileMenu(false);
@@ -358,7 +359,7 @@ export default function App() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div data-tour="topbar-controls" className="flex items-center gap-2">
             {/* Graphical Tech Tour Button */}
             <button
               onClick={() => setTourOpen(true)}
@@ -486,13 +487,15 @@ export default function App() {
         </main>
       </div>
 
-      {/* Interactive Graphical Tech Tour Overlay */}
+      {/* Interactive Spotlight Graphical Tech Tour */}
       <TechTourModal
         open={tourOpen}
+        theme={theme}
         langUI={langUI}
         isAdmin={user.role === 'admin'}
         onClose={() => setTourOpen(false)}
-        onJumpToTab={setActiveTab}
+        onSwitchTab={setActiveTab}
+        onOpenMobileMenu={setMobileMenu}
       />
     </div>
   );
