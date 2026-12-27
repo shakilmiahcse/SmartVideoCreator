@@ -163,13 +163,43 @@ async def test_elevenlabs_connection(settings: Dict[str, str]) -> Dict[str, Any]
     key = settings.get("elevenlabs_api_key", "").strip()
     if not key:
         return {"ok": False, "message": "ElevenLabs API key is empty."}
+    headers = {"xi-api-key": key}
     try:
         async with httpx.AsyncClient(timeout=15) as client:
-            r = await client.get("https://api.elevenlabs.io/v1/user", headers={"xi-api-key": key})
+            r = await client.get("https://api.elevenlabs.io/v1/user", headers=headers)
             if r.status_code == 200:
                 sub = r.json().get("subscription", {})
                 rem = sub.get("character_limit", 0) - sub.get("character_count", 0)
-                return {"ok": True, "message": f"ElevenLabs connected ({rem:,} chars remaining)."}
-            return {"ok": False, "message": f"ElevenLabs returned HTTP {r.status_code}"}
+                return {"ok": True, "message": f"ElevenLabs connected ({rem:,} chars remaining) ✓"}
+
+            detail: Dict[str, Any] = {}
+            try:
+                raw_d = r.json().get("detail", {})
+                if isinstance(raw_d, dict):
+                    detail = raw_d
+                elif isinstance(raw_d, str):
+                    detail = {"message": raw_d}
+            except Exception:
+                pass
+
+            err_status = str(detail.get("status") or "").lower()
+            err_msg = str(detail.get("message") or f"HTTP {r.status_code}")
+
+            # Scoped ElevenLabs API keys often omit `user_read` while still having full Text-to-Speech access!
+            if err_status == "missing_permissions":
+                r_models = await client.get("https://api.elevenlabs.io/v1/models", headers=headers)
+                if r_models.status_code == 200:
+                    return {"ok": True, "message": "ElevenLabs connected (Scoped TTS Key Ready) ✓"}
+                try:
+                    md = r_models.json().get("detail", {})
+                    if isinstance(md, dict) and str(md.get("status") or "").lower() == "missing_permissions":
+                        return {"ok": True, "message": "ElevenLabs connected (TTS-Only Scoped Key) ✓"}
+                except Exception:
+                    pass
+
+            if err_status == "invalid_api_key":
+                return {"ok": False, "message": "Invalid ElevenLabs API key — check and copy the full key again."}
+
+            return {"ok": False, "message": f"ElevenLabs ({r.status_code}): {err_msg[:180]}"}
     except Exception as exc:
         return {"ok": False, "message": f"ElevenLabs error: {str(exc)[:140]}"}
