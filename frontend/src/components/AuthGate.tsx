@@ -415,7 +415,7 @@ export const AuthGate: React.FC<Props> = ({
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="admin@reelforge.ai"
+                placeholder="you@yourdomain.com"
                 className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-[#C8FF00] focus:outline-none"
               />
             </div>
@@ -510,17 +510,6 @@ export const AuthGate: React.FC<Props> = ({
               </button>
             )}
           </form>
-
-          {mode === 'login' && (
-            <div className="mt-5 rounded-xl border border-slate-800 bg-[#0A0D14] p-3 text-[11px] text-slate-400">
-              <div className="font-semibold text-slate-300">
-                {langUI === 'bn' ? 'প্রথমবার লগইনের অ্যাডমিন তথ্য:' : 'First-Time Admin Login:'}
-              </div>
-              <div className="mt-1 font-mono text-[#C8FF00]">
-                admin@reelforge.ai / Admin@1234
-              </div>
-            </div>
-          )}
         </div>
       </div>
     </div>

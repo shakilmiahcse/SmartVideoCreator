@@ -392,7 +392,7 @@ export default function App() {
                 className={`flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-left text-xs font-semibold transition cursor-pointer ${
                   active
                     ? 'bg-[#C8FF00] text-slate-950 shadow-lg'
-                    : 'text-slate-400 hover:bg-slate-900 hover:text-white'
+                    : 'text-slate-300 hover:bg-slate-800/70 hover:text-white'
                 }`}
               >
                 <span className="flex items-center gap-2.5">
