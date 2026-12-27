@@ -24,6 +24,26 @@ def _extract_json(text: str) -> Any:
     return json.loads(text)
 
 
+GEMINI_DEFAULT_MODEL = "gemini-3.5-flash-lite"
+GEMINI_FALLBACK_MODELS = [
+    "gemini-3.5-flash-lite",
+    "gemini-3.5-flash",
+    "gemini-3.6-flash",
+    "gemini-3.1-flash-lite",
+]
+
+
+def _gemini_candidate_models(preferred: str) -> List[str]:
+    clean = (preferred or "").strip()
+    deprecated = {"gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"}
+    order = ([] if (not clean or clean in deprecated) else [clean]) + GEMINI_FALLBACK_MODELS
+    out: List[str] = []
+    for m in order:
+        if m not in out:
+            out.append(m)
+    return out
+
+
 def resolve_active_llm(settings: Dict[str, str]) -> Tuple[str, str, str]:
     """Returns (provider, api_key, model)."""
     preferred = settings.get("primary_llm", "claude")
@@ -36,7 +56,7 @@ def resolve_active_llm(settings: Dict[str, str]) -> Tuple[str, str, str]:
         if p == "claude" and settings.get("anthropic_api_key", "").strip():
             return ("claude", settings["anthropic_api_key"].strip(), settings.get("claude_model") or "claude-sonnet-4-20250514")
         if p == "gemini" and settings.get("gemini_api_key", "").strip():
-            return ("gemini", settings["gemini_api_key"].strip(), settings.get("gemini_model") or "gemini-2.5-flash")
+            return ("gemini", settings["gemini_api_key"].strip(), _gemini_candidate_models(settings.get("gemini_model", ""))[0])
         if p == "openai" and settings.get("openai_api_key", "").strip():
             return ("openai", settings["openai_api_key"].strip(), settings.get("openai_model") or "gpt-4o-mini")
     return ("local_smart_demo", "", "built-in-template")
@@ -72,15 +92,26 @@ async def call_llm_json(
             from google.genai import types
 
             client = genai.Client(api_key=api_key)
-            resp = client.models.generate_content(
-                model=model,
-                contents=user_prompt,
-                config=types.GenerateContentConfig(
-                    system_instruction=system_prompt,
-                    response_mime_type="application/json",
-                ),
-            )
-            return _extract_json(resp.text or "{}"), f"gemini:{model}"
+            last_exc: Optional[Exception] = None
+            for cand_model in _gemini_candidate_models(model):
+                try:
+                    resp = client.models.generate_content(
+                        model=cand_model,
+                        contents=user_prompt,
+                        config=types.GenerateContentConfig(
+                            system_instruction=system_prompt,
+                            response_mime_type="application/json",
+                        ),
+                    )
+                    return _extract_json(resp.text or "{}"), f"gemini:{cand_model}"
+                except Exception as exc:
+                    last_exc = exc
+                    err_s = str(exc)
+                    if "404" in err_s or "NOT_FOUND" in err_s or "no longer available" in err_s.lower():
+                        continue
+                    raise
+            if last_exc:
+                raise last_exc
 
         if provider == "openai":
             from openai import AsyncOpenAI
@@ -427,9 +458,18 @@ async def test_llm_provider(provider: str, settings: Dict[str, str]) -> Dict[str
             from google import genai
 
             client = genai.Client(api_key=key)
-            model = settings.get("gemini_model") or "gemini-2.5-flash"
-            resp = client.models.generate_content(model=model, contents="Reply OK")
-            return {"ok": True, "message": f"Connected to Gemini ({model}) successfully."}
+            last_exc: Optional[Exception] = None
+            for cand_model in _gemini_candidate_models(settings.get("gemini_model", "")):
+                try:
+                    client.models.generate_content(model=cand_model, contents="Reply OK")
+                    return {"ok": True, "message": f"Connected to Gemini ({cand_model}) successfully ✓"}
+                except Exception as exc:
+                    last_exc = exc
+                    err_s = str(exc)
+                    if "404" in err_s or "NOT_FOUND" in err_s or "no longer available" in err_s.lower():
+                        continue
+                    break
+            return {"ok": False, "message": f"Gemini error: {str(last_exc)[:180]}"}
         except Exception as exc:
             return {"ok": False, "message": f"Gemini error: {str(exc)[:180]}"}
 

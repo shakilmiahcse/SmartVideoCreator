@@ -151,7 +151,7 @@ DEFAULT_SETTINGS: Dict[str, Dict[str, Any]] = {
     "anthropic_api_key": {"value": "", "category": "api_ai", "secret": True, "label": "Claude (Anthropic) API Key", "recommended": "Optional — unlocks live Claude"},
     "claude_model": {"value": "claude-sonnet-4-20250514", "category": "api_ai", "secret": False, "label": "Claude Model", "recommended": "claude-sonnet-4-20250514"},
     "gemini_api_key": {"value": "", "category": "api_ai", "secret": True, "label": "Google Gemini API Key", "recommended": "Optional — fallback LLM & Imagen"},
-    "gemini_model": {"value": "gemini-2.5-flash", "category": "api_ai", "secret": False, "label": "Gemini Model", "recommended": "gemini-2.5-flash"},
+    "gemini_model": {"value": "gemini-3.5-flash-lite", "category": "api_ai", "secret": False, "label": "Gemini Model", "recommended": "gemini-3.5-flash-lite"},
     "openai_api_key": {"value": "", "category": "api_ai", "secret": True, "label": "OpenAI API Key", "recommended": "Optional — GPT & Image fallback"},
     "openai_model": {"value": "gpt-4o-mini", "category": "api_ai", "secret": False, "label": "OpenAI Model", "recommended": "gpt-4o-mini"},
     "primary_llm": {"value": "claude", "category": "api_ai", "secret": False, "label": "Primary Script & Agent Brain", "recommended": "claude"},
@@ -683,6 +683,14 @@ def init_db() -> None:
     )
     cur.execute(
         f"UPDATE settings SET value = 'instagram,facebook_reels,tiktok,youtube_shorts' WHERE {key_col} = 'default_platforms' AND value = 'instagram,tiktok,youtube_shorts'"
+    )
+
+    # Upgrade deprecated Gemini 2.0 / 2.5 default model IDs to current stable Gemini 3.5 Flash-Lite
+    cur.execute(
+        f"UPDATE user_settings SET value = 'gemini-3.5-flash-lite' WHERE {key_col} = 'gemini_model' AND value IN ('gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash')"
+    )
+    cur.execute(
+        f"UPDATE settings SET value = 'gemini-3.5-flash-lite' WHERE {key_col} = 'gemini_model' AND value IN ('gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash')"
     )
 
     # Upgrade legacy Instagram-only seed copy to multi-channel Social Media copy
