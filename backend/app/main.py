@@ -25,6 +25,7 @@ from app.database import (
     ensure_user_default_workspace,
     get_all_settings,
     get_connection,
+    get_platform_oauth_config,
     init_db,
     list_db_backups,
     list_user_workspaces,
@@ -1012,11 +1013,36 @@ async def telegram_sync(user: Dict[str, Any] = Depends(require_approved_user)) -
     return await sync_telegram_inbox(settings, user["id"])
 
 
-# ---------------- YOUTUBE OAUTH 2.0 (DIRECT SHORTS UPLOAD) ---------------- #
+# ---------------- 1-CLICK SOCIAL OAUTH (YOUTUBE, FACEBOOK + IG PAGE PICKER, TIKTOK) ---------------- #
 def _build_public_origin(request: Request) -> str:
     proto = (request.headers.get("x-forwarded-proto") or request.url.scheme or "http").split(",")[0].strip()
     host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or request.url.netloc).split(",")[0].strip()
     return f"{proto}://{host}"
+
+
+@app.get("/api/oauth/status")
+async def oauth_platform_status(
+    request: Request,
+    user: Dict[str, Any] = Depends(require_approved_user),
+) -> Dict[str, Any]:
+    origin = _build_public_origin(request)
+    yt = get_platform_oauth_config("youtube", user["id"])
+    meta = get_platform_oauth_config("meta", user["id"])
+    tt = get_platform_oauth_config("tiktok", user["id"])
+    return {
+        "youtube": {
+            "app_ready": bool(yt["client_id"] and yt["client_secret"]),
+            "redirect_uri": f"{origin}/api/oauth/youtube/callback",
+        },
+        "meta": {
+            "app_ready": bool(meta["client_id"] and meta["client_secret"]),
+            "redirect_uri": f"{origin}/api/oauth/meta/callback",
+        },
+        "tiktok": {
+            "app_ready": bool(tt["client_id"] and tt["client_secret"]),
+            "redirect_uri": f"{origin}/api/oauth/tiktok/callback",
+        },
+    }
 
 
 @app.post("/api/oauth/youtube/start")
@@ -1025,18 +1051,20 @@ async def youtube_oauth_start(
     payload: Dict[str, str],
     user: Dict[str, Any] = Depends(require_approved_user),
 ) -> Dict[str, Any]:
-    existing = get_all_settings(raw=True, user_id=user["id"])
-    cid = (payload.get("youtube_client_id") or existing.get("youtube_client_id") or "").strip()
+    cfg = get_platform_oauth_config("youtube", user["id"])
+    cid = (payload.get("youtube_client_id") or cfg["client_id"]).strip()
     csec_in = (payload.get("youtube_client_secret") or "").strip()
-    csec = existing.get("youtube_client_secret", "").strip() if ("•" in csec_in or not csec_in) else csec_in
+    csec = cfg["client_secret"] if ("•" in csec_in or not csec_in) else csec_in
+    redirect_uri = f"{_build_public_origin(request)}/api/oauth/youtube/callback"
 
     if not cid or not csec:
-        raise HTTPException(400, "Enter both Google OAuth Client ID and Client Secret first.")
+        return {"needs_app_setup": True, "provider": "youtube", "redirect_uri": redirect_uri}
 
-    # Persist OAuth Client ID & Secret cleanly before redirecting to Google
+    # Save for user; if Admin, ALSO save globally so every team member gets true 1-click Login!
     update_settings({"youtube_client_id": cid, "youtube_client_secret": csec}, user_id=user["id"])
+    if user.get("role") == "admin":
+        update_settings({"youtube_client_id": cid, "youtube_client_secret": csec}, user_id=None)
 
-    redirect_uri = f"{_build_public_origin(request)}/api/oauth/youtube/callback"
     state = create_access_token(user["id"], redirect_uri, "yt_oauth")
     params = urlencode(
         {
@@ -1051,6 +1079,7 @@ async def youtube_oauth_start(
         }
     )
     return {
+        "needs_app_setup": False,
         "auth_url": f"https://accounts.google.com/o/oauth2/v2/auth?{params}",
         "redirect_uri": redirect_uri,
     }
@@ -1072,9 +1101,10 @@ async def youtube_oauth_callback(
 
     uid = int(payload["uid"])
     redirect_uri = str(payload.get("email") or f"{_build_public_origin(request)}/api/oauth/youtube/callback")
+    cfg = get_platform_oauth_config("youtube", uid)
     settings = get_all_settings(raw=True, user_id=uid)
-    cid = settings.get("youtube_client_id", "").strip()
-    csec = settings.get("youtube_client_secret", "").strip()
+    cid = cfg["client_id"]
+    csec = cfg["client_secret"]
 
     try:
         async with httpx.AsyncClient(timeout=20) as client:
@@ -1099,7 +1129,6 @@ async def youtube_oauth_callback(
                     url="/?tab=settings&yt_oauth=error&msg=Google+did+not+return+refresh+token.+Try+connecting+again."
                 )
 
-            # Fetch connected YouTube Channel title
             ch_title = "YouTube Channel"
             ch_r = await client.get(
                 "https://www.googleapis.com/youtube/v3/channels",
@@ -1113,6 +1142,8 @@ async def youtube_oauth_callback(
 
             update_settings(
                 {
+                    "youtube_client_id": cid,
+                    "youtube_client_secret": csec,
                     "youtube_refresh_token": refresh_token,
                     "youtube_channel_title": ch_title,
                 },
@@ -1123,24 +1154,26 @@ async def youtube_oauth_callback(
         return RedirectResponse(url=f"/?tab=settings&yt_oauth=error&msg={quote(str(exc)[:140])}")
 
 
-# ---------------- META (FACEBOOK + INSTAGRAM) 1-CLICK OAUTH 2.0 ---------------- #
+# ---------------- META (FACEBOOK + INSTAGRAM) 1-CLICK OAUTH + PAGE PICKER ---------------- #
 @app.post("/api/oauth/meta/start")
 async def meta_oauth_start(
     request: Request,
     payload: Dict[str, str],
     user: Dict[str, Any] = Depends(require_approved_user),
 ) -> Dict[str, Any]:
-    existing = get_all_settings(raw=True, user_id=user["id"])
-    app_id = (payload.get("meta_app_id") or existing.get("meta_app_id") or "").strip()
+    cfg = get_platform_oauth_config("meta", user["id"])
+    app_id = (payload.get("meta_app_id") or cfg["client_id"]).strip()
     sec_in = (payload.get("meta_app_secret") or "").strip()
-    app_sec = existing.get("meta_app_secret", "").strip() if ("•" in sec_in or not sec_in) else sec_in
+    app_sec = cfg["client_secret"] if ("•" in sec_in or not sec_in) else sec_in
+    redirect_uri = f"{_build_public_origin(request)}/api/oauth/meta/callback"
 
     if not app_id or not app_sec:
-        raise HTTPException(400, "Enter both Meta App ID and Meta App Secret first.")
+        return {"needs_app_setup": True, "provider": "meta", "redirect_uri": redirect_uri}
 
     update_settings({"meta_app_id": app_id, "meta_app_secret": app_sec}, user_id=user["id"])
+    if user.get("role") == "admin":
+        update_settings({"meta_app_id": app_id, "meta_app_secret": app_sec}, user_id=None)
 
-    redirect_uri = f"{_build_public_origin(request)}/api/oauth/meta/callback"
     state = create_access_token(user["id"], redirect_uri, "meta_oauth")
     params = urlencode(
         {
@@ -1152,6 +1185,7 @@ async def meta_oauth_start(
         }
     )
     return {
+        "needs_app_setup": False,
         "auth_url": f"https://www.facebook.com/v20.0/dialog/oauth?{params}",
         "redirect_uri": redirect_uri,
     }
@@ -1173,13 +1207,12 @@ async def meta_oauth_callback(
 
     uid = int(payload["uid"])
     redirect_uri = str(payload.get("email") or f"{_build_public_origin(request)}/api/oauth/meta/callback")
-    settings = get_all_settings(raw=True, user_id=uid)
-    app_id = settings.get("meta_app_id", "").strip()
-    app_sec = settings.get("meta_app_secret", "").strip()
+    cfg = get_platform_oauth_config("meta", uid)
+    app_id = cfg["client_id"]
+    app_sec = cfg["client_secret"]
 
     try:
         async with httpx.AsyncClient(timeout=20) as client:
-            # 1. Exchange code for short-lived user token
             t1 = await client.get(
                 "https://graph.facebook.com/v20.0/oauth/access_token",
                 params={"client_id": app_id, "client_secret": app_sec, "redirect_uri": redirect_uri, "code": code},
@@ -1190,8 +1223,6 @@ async def meta_oauth_callback(
                 return RedirectResponse(url=f"/?tab=settings&meta_oauth=error&msg={quote(str(err)[:140])}")
 
             user_tok = d1["access_token"]
-
-            # 2. Upgrade to 60-day long-lived user token (produces never-expiring Page Token!)
             t2 = await client.get(
                 "https://graph.facebook.com/v20.0/oauth/access_token",
                 params={
@@ -1204,11 +1235,10 @@ async def meta_oauth_callback(
             if t2.status_code == 200 and t2.json().get("access_token"):
                 user_tok = t2.json()["access_token"]
 
-            # 3. Auto-discover Facebook Page ID, never-expiring Page Token, & linked Instagram Business Account ID!
             pages_r = await client.get(
                 "https://graph.facebook.com/v20.0/me/accounts",
                 params={
-                    "fields": "id,name,access_token,instagram_business_account{id,username}",
+                    "fields": "id,name,category,picture{url},access_token,instagram_business_account{id,username,profile_picture_url}",
                     "access_token": user_tok,
                 },
             )
@@ -1218,22 +1248,204 @@ async def meta_oauth_callback(
                     url="/?tab=settings&meta_oauth=error&msg=No+Facebook+Page+found+on+this+account."
                 )
 
-            page = pages[0]
-            updates: Dict[str, str] = {
-                "facebook_page_id": str(page.get("id") or ""),
-                "facebook_page_access_token": str(page.get("access_token") or ""),
-            }
-            summary = f"FB: {page.get('name', 'Page')}"
-            ig = page.get("instagram_business_account") or {}
-            if ig.get("id"):
-                updates["meta_ig_account_id"] = str(ig["id"])
-                updates["meta_access_token"] = str(page.get("access_token") or user_tok)
-                summary += f" + IG: @{ig.get('username', ig['id'])}"
+            cached_pages = []
+            for pg in pages:
+                ig = pg.get("instagram_business_account") or {}
+                cached_pages.append(
+                    {
+                        "id": str(pg.get("id") or ""),
+                        "name": str(pg.get("name") or "Facebook Page"),
+                        "category": str(pg.get("category") or ""),
+                        "picture": (pg.get("picture") or {}).get("data", {}).get("url", ""),
+                        "access_token": str(pg.get("access_token") or ""),
+                        "ig_id": str(ig.get("id") or ""),
+                        "ig_username": str(ig.get("username") or ""),
+                        "ig_picture": str(ig.get("profile_picture_url") or ""),
+                    }
+                )
+
+            # Save full list for Page Picker modal & auto-activate if only 1 page exists
+            updates: Dict[str, str] = {"meta_pages_cache_json": json.dumps(cached_pages, ensure_ascii=False)}
+            if len(cached_pages) == 1:
+                p0 = cached_pages[0]
+                updates["facebook_page_id"] = p0["id"]
+                updates["facebook_page_name"] = p0["name"]
+                updates["facebook_page_access_token"] = p0["access_token"]
+                if p0["ig_id"]:
+                    updates["meta_ig_account_id"] = p0["ig_id"]
+                    updates["instagram_username"] = p0["ig_username"]
+                    updates["meta_access_token"] = p0["access_token"]
+                update_settings(updates, user_id=uid)
+                summary = f"FB: {p0['name']}" + (f" + IG: @{p0['ig_username']}" if p0["ig_username"] else "")
+                return RedirectResponse(url=f"/?tab=settings&meta_oauth=ok&summary={quote(summary)}")
 
             update_settings(updates, user_id=uid)
-            return RedirectResponse(url=f"/?tab=settings&meta_oauth=ok&summary={quote(summary)}")
+            return RedirectResponse(url="/?tab=settings&meta_pick=1")
     except Exception as exc:
         return RedirectResponse(url=f"/?tab=settings&meta_oauth=error&msg={quote(str(exc)[:140])}")
+
+
+@app.get("/api/oauth/meta/pages")
+async def meta_list_available_pages(user: Dict[str, Any] = Depends(require_approved_user)) -> Dict[str, Any]:
+    """Returns discovered Facebook Pages & linked Instagram accounts for the Page Picker modal (tokens stripped)."""
+    settings = get_all_settings(raw=True, user_id=user["id"])
+    try:
+        raw_pages = json.loads(settings.get("meta_pages_cache_json") or "[]")
+    except Exception:
+        raw_pages = []
+    safe_pages = [
+        {
+            "id": p.get("id", ""),
+            "name": p.get("name", ""),
+            "category": p.get("category", ""),
+            "picture": p.get("picture", ""),
+            "ig_id": p.get("ig_id", ""),
+            "ig_username": p.get("ig_username", ""),
+            "ig_picture": p.get("ig_picture", ""),
+        }
+        for p in raw_pages
+    ]
+    return {
+        "items": safe_pages,
+        "selected_page_id": settings.get("facebook_page_id", ""),
+        "selected_ig_id": settings.get("meta_ig_account_id", ""),
+    }
+
+
+@app.post("/api/oauth/meta/select-page")
+async def meta_select_page(
+    payload: Dict[str, str],
+    user: Dict[str, Any] = Depends(require_approved_user),
+) -> Dict[str, Any]:
+    """Selects a Facebook Page (and its linked Instagram Business account) from the cached Meta login list."""
+    page_id = (payload.get("page_id") or "").strip()
+    settings = get_all_settings(raw=True, user_id=user["id"])
+    try:
+        raw_pages = json.loads(settings.get("meta_pages_cache_json") or "[]")
+    except Exception:
+        raw_pages = []
+    chosen = next((p for p in raw_pages if str(p.get("id")) == page_id), None)
+    if not chosen:
+        raise HTTPException(404, "Selected Facebook Page not found. Please sign in with Facebook again.")
+
+    updates: Dict[str, str] = {
+        "facebook_page_id": chosen["id"],
+        "facebook_page_name": chosen["name"],
+        "facebook_page_access_token": chosen["access_token"],
+    }
+    if chosen.get("ig_id"):
+        updates["meta_ig_account_id"] = chosen["ig_id"]
+        updates["instagram_username"] = chosen.get("ig_username") or chosen["ig_id"]
+        updates["meta_access_token"] = chosen["access_token"]
+    update_settings(updates, user_id=user["id"])
+    return {
+        "ok": True,
+        "page_name": chosen["name"],
+        "ig_username": chosen.get("ig_username") or "",
+        "message": f"Connected Facebook Page '{chosen['name']}'"
+        + (f" + Instagram @{chosen['ig_username']}" if chosen.get("ig_username") else "")
+        + " ✓",
+    }
+
+
+# ---------------- TIKTOK 1-CLICK OAUTH 2.0 ---------------- #
+@app.post("/api/oauth/tiktok/start")
+async def tiktok_oauth_start(
+    request: Request,
+    payload: Dict[str, str],
+    user: Dict[str, Any] = Depends(require_approved_user),
+) -> Dict[str, Any]:
+    cfg = get_platform_oauth_config("tiktok", user["id"])
+    ck = (payload.get("tiktok_client_key") or cfg["client_id"]).strip()
+    cs_in = (payload.get("tiktok_client_secret") or "").strip()
+    cs = cfg["client_secret"] if ("•" in cs_in or not cs_in) else cs_in
+    redirect_uri = f"{_build_public_origin(request)}/api/oauth/tiktok/callback"
+
+    if not ck or not cs:
+        return {"needs_app_setup": True, "provider": "tiktok", "redirect_uri": redirect_uri}
+
+    update_settings({"tiktok_client_key": ck, "tiktok_client_secret": cs}, user_id=user["id"])
+    if user.get("role") == "admin":
+        update_settings({"tiktok_client_key": ck, "tiktok_client_secret": cs}, user_id=None)
+
+    state = create_access_token(user["id"], redirect_uri, "tt_oauth")
+    params = urlencode(
+        {
+            "client_key": ck,
+            "scope": "user.info.basic,video.upload,video.publish",
+            "response_type": "code",
+            "redirect_uri": redirect_uri,
+            "state": state,
+        }
+    )
+    return {
+        "needs_app_setup": False,
+        "auth_url": f"https://www.tiktok.com/v2/auth/authorize/?{params}",
+        "redirect_uri": redirect_uri,
+    }
+
+
+@app.get("/api/oauth/tiktok/callback")
+async def tiktok_oauth_callback(
+    request: Request,
+    code: str = "",
+    state: str = "",
+    error: str = "",
+):
+    if error:
+        return RedirectResponse(url=f"/?tab=settings&tt_oauth=error&msg={quote(error[:120])}")
+
+    payload = decode_access_token(state) if state else None
+    if not payload or payload.get("role") != "tt_oauth" or not code:
+        return RedirectResponse(url="/?tab=settings&tt_oauth=error&msg=Invalid+or+expired+TikTok+OAuth+state")
+
+    uid = int(payload["uid"])
+    redirect_uri = str(payload.get("email") or f"{_build_public_origin(request)}/api/oauth/tiktok/callback")
+    cfg = get_platform_oauth_config("tiktok", uid)
+    ck = cfg["client_id"]
+    cs = cfg["client_secret"]
+
+    try:
+        async with httpx.AsyncClient(timeout=20) as client:
+            tok_r = await client.post(
+                "https://open.tiktokapis.com/v2/oauth/token/",
+                headers={"Content-Type": "application/x-www-form-urlencoded"},
+                data={
+                    "client_key": ck,
+                    "client_secret": cs,
+                    "code": code,
+                    "grant_type": "authorization_code",
+                    "redirect_uri": redirect_uri,
+                },
+            )
+            tok_data = tok_r.json()
+            acc = tok_data.get("access_token") or ""
+            ref = tok_data.get("refresh_token") or ""
+            if tok_r.status_code != 200 or not acc:
+                err = tok_data.get("error_description") or tok_data.get("error") or f"HTTP {tok_r.status_code}"
+                return RedirectResponse(url=f"/?tab=settings&tt_oauth=error&msg={quote(str(err)[:140])}")
+
+            display_name = "TikTok Creator"
+            info_r = await client.get(
+                "https://open.tiktokapis.com/v2/user/info/?fields=open_id,display_name",
+                headers={"Authorization": f"Bearer {acc}"},
+            )
+            if info_r.status_code == 200:
+                display_name = (info_r.json().get("data") or {}).get("user", {}).get("display_name") or display_name
+
+            update_settings(
+                {
+                    "tiktok_client_key": ck,
+                    "tiktok_client_secret": cs,
+                    "tiktok_access_token": acc,
+                    "tiktok_refresh_token": ref,
+                    "tiktok_display_name": display_name,
+                },
+                user_id=uid,
+            )
+            return RedirectResponse(url=f"/?tab=settings&tt_oauth=ok&name={quote(display_name)}")
+    except Exception as exc:
+        return RedirectResponse(url=f"/?tab=settings&tt_oauth=error&msg={quote(str(exc)[:140])}")
 
 
 # ---------------- HOOK BANK ---------------- #

@@ -213,9 +213,16 @@ DEFAULT_SETTINGS: Dict[str, Dict[str, Any]] = {
     "meta_app_secret": {"value": "", "category": "publishing", "secret": True, "label": "Meta App Secret (1-Click FB + IG Login)", "recommended": "Generates never-expiring Page Token"},
     "meta_access_token": {"value": "", "category": "publishing", "secret": True, "label": "Instagram / Meta Access Token", "recommended": "Optional IG Business"},
     "meta_ig_account_id": {"value": "", "category": "publishing", "secret": False, "label": "Instagram Business Account ID", "recommended": "Numeric IG Business ID"},
+    "instagram_username": {"value": "", "category": "publishing", "secret": False, "label": "Connected Instagram Handle", "recommended": "Auto-detected via Meta Login"},
     "facebook_page_id": {"value": "", "category": "publishing", "secret": False, "label": "Facebook Page ID", "recommended": "Your Facebook Page ID"},
+    "facebook_page_name": {"value": "", "category": "publishing", "secret": False, "label": "Connected Facebook Page Name", "recommended": "Auto-detected via Facebook Login"},
     "facebook_page_access_token": {"value": "", "category": "publishing", "secret": True, "label": "Facebook Page Access Token", "recommended": "Meta Page Token for Reels"},
-    "tiktok_access_token": {"value": "", "category": "publishing", "secret": True, "label": "TikTok Content API Token", "recommended": "Optional TikTok"},
+    "meta_pages_cache_json": {"value": "[]", "category": "publishing", "secret": True, "label": "Available Facebook Pages Cache", "recommended": "Auto-populated on Meta Login"},
+    "tiktok_client_key": {"value": "", "category": "publishing", "secret": False, "label": "TikTok OAuth Client Key", "recommended": "1-time app setup for TikTok Login"},
+    "tiktok_client_secret": {"value": "", "category": "publishing", "secret": True, "label": "TikTok OAuth Client Secret", "recommended": "1-time app setup for TikTok Login"},
+    "tiktok_access_token": {"value": "", "category": "publishing", "secret": True, "label": "TikTok Content API Token", "recommended": "Auto-saved via TikTok Login"},
+    "tiktok_refresh_token": {"value": "", "category": "publishing", "secret": True, "label": "TikTok OAuth Refresh Token", "recommended": "Auto-refreshes TikTok token"},
+    "tiktok_display_name": {"value": "", "category": "publishing", "secret": False, "label": "Connected TikTok Account", "recommended": "Auto-detected via TikTok Login"},
     "manychat_api_key": {"value": "", "category": "publishing", "secret": True, "label": "ManyChat API Key (Safe Auto-DM)", "recommended": "Meta-approved Auto-DM"},
     "default_platforms": {"value": "instagram,facebook_reels,tiktok,youtube_shorts", "category": "automation", "secret": False, "label": "Default Publishing Channels", "recommended": "IG + FB + TikTok + YT"},
     "autopilot_enabled": {"value": "true", "category": "automation", "secret": False, "label": "Auto-Pilot Generation Mode", "recommended": "Enabled"},
@@ -881,6 +888,27 @@ def update_settings(updates: Dict[str, str], user_id: Optional[int] = None) -> D
     conn.commit()
     conn.close()
     return get_all_settings(raw=False, user_id=user_id)
+
+
+def get_platform_oauth_config(provider: str, user_id: Optional[int] = None) -> Dict[str, str]:
+    """
+    Resolves OAuth Client ID & Secret for 1-click social login in priority order:
+      1. User's own saved settings
+      2. Global Admin-configured settings (so 1-time Admin setup unlocks 1-click Login for ALL users!)
+      3. Server environment variables (.env)
+    """
+    user_cfg = get_all_settings(raw=True, user_id=user_id) if user_id is not None else {}
+    global_cfg = get_all_settings(raw=True, user_id=None)
+
+    mapping = {
+        "youtube": ("youtube_client_id", "youtube_client_secret", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"),
+        "meta": ("meta_app_id", "meta_app_secret", "META_APP_ID", "META_APP_SECRET"),
+        "tiktok": ("tiktok_client_key", "tiktok_client_secret", "TIKTOK_CLIENT_KEY", "TIKTOK_CLIENT_SECRET"),
+    }
+    id_key, sec_key, env_id, env_sec = mapping[provider]
+    cid = (user_cfg.get(id_key) or global_cfg.get(id_key) or os.getenv(env_id, "")).strip()
+    csec = (user_cfg.get(sec_key) or global_cfg.get(sec_key) or os.getenv(env_sec, "")).strip()
+    return {"client_id": cid, "client_secret": csec}
 
 
 def log_pipeline(reel_id: int, agent_name: str, status: str, message: str, meta: Optional[Dict[str, Any]] = None) -> None:

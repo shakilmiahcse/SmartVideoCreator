@@ -207,11 +207,21 @@ export default function App() {
       const metaStatus = params.get('meta_oauth');
       if (metaStatus === 'ok') {
         const sum = params.get('summary') || 'Facebook & Instagram';
-        swal.toast(`Meta connected (${sum}) ✓`, 'success');
+        swal.toast(`Connected (${sum}) ✓`, 'success');
         window.history.replaceState({}, '', '/');
       } else if (metaStatus === 'error') {
         const msg = params.get('msg') || 'Meta OAuth failed';
         swal.toast(`Meta connect error: ${msg}`, 'danger');
+        window.history.replaceState({}, '', '/');
+      }
+      const ttStatus = params.get('tt_oauth');
+      if (ttStatus === 'ok') {
+        const name = params.get('name') || 'TikTok';
+        swal.toast(`TikTok (${name}) connected ✓`, 'success');
+        window.history.replaceState({}, '', '/');
+      } else if (ttStatus === 'error') {
+        const msg = params.get('msg') || 'TikTok OAuth failed';
+        swal.toast(`TikTok connect error: ${msg}`, 'danger');
         window.history.replaceState({}, '', '/');
       }
       // Auto-launch Graphical Tech Tour on first visit

@@ -30,6 +30,7 @@ import {
 import { api } from '../api';
 import type { SettingItem } from '../types';
 import { ConnectionGuideModal, type GuideProviderId } from './ui/ConnectionGuideModal';
+import { DetailModal } from './ui/DetailModal';
 import { PLATFORM_META, SocialBadgeIcon } from './ui/SocialIcons';
 import { useSwal } from './ui/SweetAlert';
 
@@ -69,51 +70,138 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
   const [testing, setTesting] = useState<Record<string, boolean>>({});
   const [testResult, setTestResult] = useState<Record<string, { ok: boolean; message: string }>>({});
   const [guideProvider, setGuideProvider] = useState<GuideProviderId | null>(null);
-  const [connectingYtOAuth, setConnectingYtOAuth] = useState(false);
-  const [connectingMetaOAuth, setConnectingMetaOAuth] = useState(false);
+  const [connectingProvider, setConnectingProvider] = useState<string | null>(null);
   const [easyHubMode, setEasyHubMode] = useState<'upload_post' | 'postiz' | 'webhook'>('upload_post');
+  const [advancedOpen, setAdvancedOpen] = useState(false);
 
-  const ytRedirectUri = `${window.location.origin}/api/oauth/youtube/callback`;
-  const metaRedirectUri = `${window.location.origin}/api/oauth/meta/callback`;
+  // 1-Time OAuth App Setup Modal (only shown if Admin hasn't configured platform OAuth App ID/Secret yet)
+  const [oauthSetupModal, setOauthSetupModal] = useState<null | {
+    provider: 'meta' | 'youtube' | 'tiktok';
+    redirectUri: string;
+  }>(null);
+  const [oauthAppIdInput, setOauthAppIdInput] = useState('');
+  const [oauthAppSecInput, setOauthAppSecInput] = useState('');
 
-  const handleConnectMetaOAuth = async () => {
-    setConnectingMetaOAuth(true);
+  // Facebook Page & Instagram Picker Modal (opens right after Facebook/Instagram Login!)
+  const [pagePickerOpen, setPagePickerOpen] = useState(false);
+  const [availablePages, setAvailablePages] = useState<
+    Array<{ id: string; name: string; category: string; picture: string; ig_id: string; ig_username: string; ig_picture: string }>
+  >([]);
+  const [selectingPageId, setSelectingPageId] = useState<string | null>(null);
+
+  const openPagePicker = async () => {
     try {
-      const res = await api.startMetaOAuth({
-        meta_app_id: form.meta_app_id || '',
-        meta_app_secret: form.meta_app_secret || '',
-      });
-      window.location.href = res.auth_url;
-    } catch (err) {
-      swal.toast(err instanceof Error ? err.message : 'Enter Meta App ID & Secret first', 'danger');
-      setConnectingMetaOAuth(false);
+      const res = await api.getMetaPages();
+      setAvailablePages(res.items || []);
+      setPagePickerOpen(true);
+    } catch {
+      swal.toast(langUI === 'bn' ? 'প্রথমে Facebook দিয়ে লগইন করুন' : 'Please sign in with Facebook first', 'warning');
     }
   };
 
-  const handleConnectYouTubeOAuth = async () => {
-    setConnectingYtOAuth(true);
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('meta_pick') === '1') {
+      openPagePicker();
+      window.history.replaceState({}, '', '/');
+    }
+  }, []);
+
+  const handleSelectMetaPage = async (pageId: string) => {
+    setSelectingPageId(pageId);
     try {
-      const res = await api.startYouTubeOAuth({
-        youtube_client_id: form.youtube_client_id || '',
-        youtube_client_secret: form.youtube_client_secret || '',
-      });
-      window.location.href = res.auth_url;
+      const res = await api.selectMetaPage(pageId);
+      swal.toast(res.message, 'success');
+      setPagePickerOpen(false);
+      onSaved();
     } catch (err) {
-      swal.toast(err instanceof Error ? err.message : 'Enter OAuth Client ID & Secret first', 'danger');
-      setConnectingYtOAuth(false);
+      swal.toast(err instanceof Error ? err.message : 'Failed to select page', 'danger');
+    } finally {
+      setSelectingPageId(null);
     }
   };
 
-  const handleDisconnectYouTubeOAuth = async () => {
+  const handleOneClickSocialLogin = async (provider: 'meta' | 'youtube' | 'tiktok') => {
+    setConnectingProvider(provider);
+    try {
+      const res =
+        provider === 'youtube'
+          ? await api.startYouTubeOAuth()
+          : provider === 'meta'
+          ? await api.startMetaOAuth()
+          : await api.startTikTokOAuth();
+
+      if (res.needs_app_setup) {
+        setOauthAppIdInput(
+          provider === 'youtube'
+            ? form.youtube_client_id || ''
+            : provider === 'meta'
+            ? form.meta_app_id || ''
+            : form.tiktok_client_key || ''
+        );
+        setOauthAppSecInput('');
+        setOauthSetupModal({ provider, redirectUri: res.redirect_uri });
+        setConnectingProvider(null);
+        return;
+      }
+      if (res.auth_url) {
+        window.location.href = res.auth_url;
+      }
+    } catch (err) {
+      swal.toast(err instanceof Error ? err.message : 'Unable to start login', 'danger');
+      setConnectingProvider(null);
+    }
+  };
+
+  const handleSubmitOAuthAppSetup = async () => {
+    if (!oauthSetupModal) return;
+    if (!oauthAppIdInput.trim() || !oauthAppSecInput.trim()) {
+      swal.toast(langUI === 'bn' ? 'App ID এবং App Secret দুটোই দিন' : 'Enter both App ID and Secret', 'warning');
+      return;
+    }
+    const prov = oauthSetupModal.provider;
+    setConnectingProvider(prov);
+    try {
+      const res =
+        prov === 'youtube'
+          ? await api.startYouTubeOAuth({
+              youtube_client_id: oauthAppIdInput.trim(),
+              youtube_client_secret: oauthAppSecInput.trim(),
+            })
+          : prov === 'meta'
+          ? await api.startMetaOAuth({
+              meta_app_id: oauthAppIdInput.trim(),
+              meta_app_secret: oauthAppSecInput.trim(),
+            })
+          : await api.startTikTokOAuth({
+              tiktok_client_key: oauthAppIdInput.trim(),
+              tiktok_client_secret: oauthAppSecInput.trim(),
+            });
+      if (res.auth_url) {
+        window.location.href = res.auth_url;
+      }
+    } catch (err) {
+      swal.toast(err instanceof Error ? err.message : 'OAuth setup failed', 'danger');
+      setConnectingProvider(null);
+    }
+  };
+
+  const handleDisconnectChannel = async (channel: 'facebook' | 'instagram' | 'youtube' | 'tiktok') => {
     const ok = await swal.confirm({
-      title: langUI === 'bn' ? 'ইউটিউব চ্যানেল ডিসকানেক্ট করবেন?' : 'Disconnect YouTube Channel?',
-      text: langUI === 'bn' ? 'অটো-আপলোড বন্ধ হয়ে যাবে (পরে আবার কানেক্ট করা যাবে)।' : 'Auto-upload will pause until reconnected.',
+      title: langUI === 'bn' ? 'চ্যানেল ডিসকানেক্ট করবেন?' : `Disconnect ${channel}?`,
+      text: langUI === 'bn' ? 'যেকোনো সময় আবার ১ ক্লিকে লগইন করে কানেক্ট করতে পারবেন।' : 'You can reconnect anytime in 1 click.',
       variant: 'warning',
       confirmText: langUI === 'bn' ? 'হ্যাঁ, ডিসকানেক্ট' : 'Disconnect',
     });
     if (!ok) return;
-    await api.updateSettings({ youtube_refresh_token: '', youtube_channel_title: '' });
-    swal.toast(langUI === 'bn' ? 'ইউটিউব চ্যানেল ডিসকানেক্ট হয়েছে' : 'YouTube channel disconnected', 'info');
+    const clearMap: Record<string, Record<string, string>> = {
+      facebook: { facebook_page_id: '', facebook_page_name: '', facebook_page_access_token: '' },
+      instagram: { meta_ig_account_id: '', instagram_username: '', meta_access_token: '' },
+      youtube: { youtube_refresh_token: '', youtube_channel_title: '' },
+      tiktok: { tiktok_access_token: '', tiktok_refresh_token: '', tiktok_display_name: '' },
+    };
+    await api.updateSettings(clearMap[channel]);
+    swal.toast(langUI === 'bn' ? 'চ্যানেল ডিসকানেক্ট হয়েছে' : 'Channel disconnected', 'info');
     onSaved();
   };
 
@@ -450,202 +538,24 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
         </span>
       </div>
 
-      {/* ================= TAB 1: SOCIAL PUBLISHING CHANNELS ONLY ================= */}
+      {/* ================= TAB 1: ULTRA-SIMPLE 1-CLICK SOCIAL CHANNELS ================= */}
       {subTab === 'social' && (
-        <div className="space-y-6">
-          {/* BLOCK 1 (TOP — RECOMMENDED FOR NON-TECH): Easiest 2-Minute All-in-One Hub (1 Key = All 4 Platforms!) */}
-          <div className="rounded-2xl border-2 border-[#C8FF00]/45 bg-[#10141F] overflow-hidden shadow-md">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800/80 px-5 py-4">
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#C8FF00]/15 text-[#C8FF00]">
-                  <Globe className="h-5 w-5" />
-                </div>
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="text-sm font-extrabold text-white">
-                      {langUI === 'bn'
-                        ? '১. সবচেয়ে সহজ উপায়: মাত্র ১টি কী দিয়ে সব ৪ চ্যানেল কানেক্ট করুন!'
-                        : '1. Easiest Method: Connect All 4 Channels With Just 1 Key!'}
-                    </h2>
-                    <span className="rounded-full bg-[#C8FF00] px-2.5 py-0.5 text-[10px] font-extrabold text-slate-950">
-                      {langUI === 'bn' ? '২ মিনিট · কোনো ডেভেলপার পোর্টাল নয়' : '2-MIN EASY MODE'}
-                    </span>
-                  </div>
-                  <p className="mt-0.5 text-[11px] text-slate-400">
-                    {langUI === 'bn'
-                      ? 'Google Cloud বা Meta Developer-এর ঝামেলা ছাড়াই সাধারণ লগইন করে একসাথে YouTube, Facebook, Instagram ও TikTok-এ অটো-পোস্ট করুন।'
-                      : 'Skip Google Cloud & Meta Developer portals — sign in once via a hub and auto-publish to YouTube, Facebook, Instagram & TikTok together.'}
-                  </p>
-                </div>
-              </div>
-              <div className="flex shrink-0 items-center gap-2">
-                {statusPill(
-                  !!metaByKey.upload_post_api_key?.configured ||
-                    !!metaByKey.postiz_api_key?.configured ||
-                    !!metaByKey.custom_webhook_url?.configured
-                )}
-              </div>
+        <div className="space-y-5">
+          {/* Clean Intro Banner */}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-[#10141F] px-5 py-4">
+            <div>
+              <h2 className="text-sm font-extrabold text-white">
+                {langUI === 'bn'
+                  ? 'আপনার সোশ্যাল অ্যাকাউন্ট কানেক্ট করুন (১-ক্লিক লগইন)'
+                  : 'Connect Your Social Accounts (1-Click Login)'}
+              </h2>
+              <p className="mt-0.5 text-xs text-slate-400">
+                {langUI === 'bn'
+                  ? 'শুধু বাটনে ক্লিক করে লগইন করুন, পারমিশন দিন এবং পেজ/চ্যানেল বেছে নিন — ব্যস!'
+                  : 'Click a button, approve permission, pick your page or channel — done!'}
+              </p>
             </div>
-
-            <div className="space-y-4 p-5">
-              {/* 3 Easy Hub Selector Pills */}
-              <div className="flex flex-wrap gap-2">
-                {[
-                  {
-                    id: 'upload_post' as const,
-                    label: langUI === 'bn' ? 'Upload-Post (সবচেয়ে সহজ · ফ্রি টায়ার)' : 'Upload-Post (Easiest · Free Tier)',
-                    on: !!metaByKey.upload_post_api_key?.configured,
-                  },
-                  {
-                    id: 'postiz' as const,
-                    label: 'Postiz Hub',
-                    on: !!metaByKey.postiz_api_key?.configured,
-                  },
-                  {
-                    id: 'webhook' as const,
-                    label: 'Make.com / Zapier / n8n Webhook',
-                    on: !!metaByKey.custom_webhook_url?.configured,
-                  },
-                ].map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => setEasyHubMode(opt.id)}
-                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold transition cursor-pointer ${
-                      easyHubMode === opt.id
-                        ? 'border-[#C8FF00] bg-[#C8FF00] text-slate-950'
-                        : 'border-slate-800 bg-[#0A0D14] text-slate-300 hover:border-slate-700'
-                    }`}
-                  >
-                    <span>{opt.label}</span>
-                    {opt.on && (
-                      <span className={`h-2 w-2 rounded-full ${easyHubMode === opt.id ? 'bg-slate-950' : 'bg-emerald-400'}`} />
-                    )}
-                  </button>
-                ))}
-              </div>
-
-              {easyHubMode === 'upload_post' && (
-                <div className="space-y-3 rounded-2xl border border-slate-800 bg-[#0A0D14] p-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <span className="font-semibold text-slate-300">
-                      {langUI === 'bn'
-                        ? '১) upload-post.com-এ ফ্রি অ্যাকাউন্ট খুলে সাধারণভাবে YouTube/FB/IG/TikTok কানেক্ট করুন → ২) Profile Name ও API Key এখানে বসান:'
-                        : '1) Sign up free at upload-post.com & click Connect on your socials → 2) Paste your Profile Name & API Key below:'}
-                    </span>
-                    <a
-                      href="https://app.upload-post.com/"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="rounded-lg border border-[#C8FF00]/40 bg-[#C8FF00]/10 px-2.5 py-1 text-[11px] font-bold text-[#C8FF00] hover:bg-[#C8FF00]/20"
-                    >
-                      Open Upload-Post ↗
-                    </a>
-                  </div>
-                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                    <div>
-                      <label className="mb-1.5 block text-xs font-semibold text-slate-300">Upload-Post Profile Username</label>
-                      <input
-                        type="text"
-                        name="vault_field_up_profile"
-                        autoComplete="off"
-                        spellCheck={false}
-                        data-lpignore="true"
-                        data-1p-ignore="true"
-                        value={form.upload_post_user || ''}
-                        onChange={(e) => setVal('upload_post_user', e.target.value)}
-                        placeholder="e.g. my_brand_studio"
-                        className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3.5 py-2.5 font-mono text-xs text-white focus:border-[#C8FF00] focus:outline-none"
-                      />
-                    </div>
-                    {renderSecretInput('upload_post_api_key', 'Upload-Post API Key', 'Paste your Upload-Post API key...', 'upload_post')}
-                  </div>
-                </div>
-              )}
-
-              {easyHubMode === 'postiz' && (
-                <div className="grid grid-cols-1 gap-4 rounded-2xl border border-slate-800 bg-[#0A0D14] p-4 md:grid-cols-2">
-                  {renderSecretInput('postiz_api_key', 'Postiz Access Key', 'Paste your Postiz key...', 'postiz')}
-                  <div>
-                    <div className="mb-1.5 flex items-center justify-between">
-                      <label className="block text-xs font-semibold text-slate-300">Postiz Publish URL</label>
-                      {guideButton('postiz')}
-                    </div>
-                    <input
-                      type="text"
-                      name="vault_field_postiz_url"
-                      autoComplete="off"
-                      spellCheck={false}
-                      data-lpignore="true"
-                      data-1p-ignore="true"
-                      value={form.postiz_endpoint || ''}
-                      onChange={(e) => setVal('postiz_endpoint', e.target.value)}
-                      className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3.5 py-2.5 font-mono text-xs text-white focus:border-[#C8FF00] focus:outline-none"
-                    />
-                  </div>
-                </div>
-              )}
-
-              {easyHubMode === 'webhook' && (
-                <div className="space-y-3 rounded-2xl border border-slate-800 bg-[#0A0D14] p-4">
-                  <p className="text-xs text-slate-400">
-                    {langUI === 'bn'
-                      ? 'Make.com, Zapier বা n8n-এ একটি Webhook বানিয়ে URL এখানে দিন — শিডিউল হলেই ভিডিওর সাইনড MP4 লিংক, ক্যাপশন ও প্ল্যাটফর্ম অটোমেটিক চলে যাবে!'
-                      : 'Paste a Make.com, Zapier, or n8n Webhook URL — when a video is due, ReelForge automatically sends the signed HTTPS MP4 URL, title & caption.'}
-                  </p>
-                  <div className="flex gap-2">
-                    <input
-                      type="text"
-                      name="vault_field_webhook_url"
-                      autoComplete="off"
-                      spellCheck={false}
-                      data-lpignore="true"
-                      data-1p-ignore="true"
-                      value={form.custom_webhook_url || ''}
-                      onChange={(e) => setVal('custom_webhook_url', e.target.value)}
-                      placeholder="https://hook.eu2.make.com/..."
-                      className="flex-1 rounded-xl border border-slate-800 bg-[#080B12] px-3.5 py-2.5 font-mono text-xs text-white focus:border-[#C8FF00] focus:outline-none"
-                    />
-                    <button
-                      type="button"
-                      disabled={!!testing.webhook}
-                      onClick={() => handleTest('webhook')}
-                      className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-4 py-2 text-xs font-bold text-slate-200 hover:border-[#C8FF00]/60 hover:text-[#C8FF00] cursor-pointer"
-                    >
-                      {testing.webhook ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Zap className="h-3.5 w-3.5 text-[#C8FF00]" />}
-                      {langUI === 'bn' ? 'টেস্ট ও কানেক্ট' : 'Verify & Connect'}
-                    </button>
-                  </div>
-                  {testResult.webhook && (
-                    <div className={`text-[11px] font-semibold ${testResult.webhook.ok ? 'text-emerald-400' : 'text-rose-400'}`}>
-                      {testResult.webhook.message}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* BLOCK 2: Free Direct Connections (Zero 3rd-Party Monthly Fees — 1-Click OAuth!) */}
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-800 bg-[#10141F] px-5 py-3.5">
-            <div className="flex items-center gap-3">
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-sky-500/15 text-sky-400">
-                <Share2 className="h-4 w-4" />
-              </div>
-              <div>
-                <h2 className="text-sm font-extrabold text-white">
-                  {langUI === 'bn'
-                    ? '২. ফ্রি ডাইরেক্ট কানেকশন (নিজের সার্ভার থেকে — কোনো থার্ড-পার্টি খরচ নেই)'
-                    : '2. Free Direct Connections (From Your Own Server — $0/mo Third-Party Fees)'}
-                </h2>
-                <p className="text-[11px] text-slate-400">
-                  {langUI === 'bn'
-                    ? 'উপরের ১-কী হাব ব্যবহার না করলে, সরাসরি YouTube (Google লগইন), Meta (FB+IG ১-ক্লিক লগইন) বা TikTok কানেক্ট করুন'
-                    : 'Prefer zero third-party hubs? Connect YouTube, Facebook + Instagram (1-Click Meta Login), or TikTok directly'}
-                </p>
-              </div>
-            </div>
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-2">
               <SocialBadgeIcon platform="facebook" size="sm" />
               <SocialBadgeIcon platform="instagram" size="sm" />
               <SocialBadgeIcon platform="youtube" size="sm" />
@@ -653,306 +563,392 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
             </div>
           </div>
 
-          {/* 1-Click Combined Meta Login Bar (Auto-fills BOTH Facebook Page & Instagram Business!) */}
-          <div className="rounded-2xl border border-blue-500/30 bg-[#10141F] p-5 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5">
-                <SocialBadgeIcon platform="facebook" size="sm" />
-                <SocialBadgeIcon platform="instagram" size="sm" />
-                <div>
-                  <h3 className="text-xs font-extrabold text-white">
-                    {langUI === 'bn'
-                      ? '১-ক্লিক Meta লগইন (একসাথে Facebook Page + Instagram অটো-কানেক্ট!)'
-                      : '1-Click Meta Login (Auto-Connects BOTH Facebook Page + Instagram!)'}
-                  </h3>
-                  <p className="text-[11px] text-slate-400">
-                    {langUI === 'bn'
-                      ? 'Page ID, IG ID বা এক্সপায়ারিং টোকেন আলাদা করে খুঁজতে হবে না — Meta App ID/Secret দিয়ে লগইন করলেই সব অটো সেভ হবে।'
-                      : 'Automatically fetches your Page ID, never-expiring Page Token, and linked Instagram Business ID in 1 click.'}
-                  </p>
-                </div>
-              </div>
-              <span className="font-mono text-[10px] text-slate-400">
-                Redirect: <span className="text-[#C8FF00]">{metaRedirectUri}</span>
-              </span>
-            </div>
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
-              <input
-                type="text"
-                name="vault_field_meta_app_id"
-                autoComplete="off"
-                spellCheck={false}
-                data-lpignore="true"
-                data-1p-ignore="true"
-                value={form.meta_app_id || ''}
-                onChange={(e) => setVal('meta_app_id', e.target.value)}
-                placeholder="Meta App ID"
-                className="md:col-span-4 rounded-xl border border-slate-800 bg-[#080B12] px-3 py-2 font-mono text-xs text-white focus:border-[#C8FF00] focus:outline-none"
-              />
-              <input
-                type="text"
-                name="vault_secret_meta_app_sec"
-                autoComplete="off"
-                spellCheck={false}
-                data-lpignore="true"
-                data-1p-ignore="true"
-                value={form.meta_app_secret || ''}
-                onChange={(e) => setVal('meta_app_secret', e.target.value)}
-                placeholder="Meta App Secret"
-                className="secret-mask-input md:col-span-4 rounded-xl border border-slate-800 bg-[#080B12] px-3 py-2 font-mono text-xs text-white focus:border-[#C8FF00] focus:outline-none"
-              />
-              <button
-                type="button"
-                disabled={connectingMetaOAuth}
-                onClick={handleConnectMetaOAuth}
-                className="md:col-span-4 inline-flex items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-extrabold text-white hover:bg-blue-500 disabled:opacity-60 cursor-pointer"
-              >
-                {connectingMetaOAuth ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Share2 className="h-3.5 w-3.5" />}
-                {langUI === 'bn' ? 'Facebook + Instagram কানেক্ট করুন' : 'Connect Facebook + Instagram'}
-              </button>
-            </div>
-          </div>
-
-          {/* 4 Dedicated Social Channel Cards */}
-          <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
-            {/* FACEBOOK PAGE REELS */}
-            <div className="rounded-2xl border border-slate-800 bg-[#10141F] overflow-hidden shadow-sm transition hover:border-blue-500/40">
-              <div className="flex items-center justify-between gap-2 border-b border-slate-800/80 px-5 py-4">
-                <div className="flex items-center gap-3 min-w-0">
-                  <SocialBadgeIcon platform="facebook" />
-                  <div className="min-w-0">
-                    <h3 className="truncate text-sm font-extrabold text-white">Facebook Page Reels</h3>
-                    <p className="truncate text-[11px] text-slate-400">
-                      {langUI === 'bn' ? 'ফেসবুক পেজে সরাসরি রিলস অটো-পোস্ট' : 'Auto-publish reels directly to your Facebook Page'}
-                    </p>
-                  </div>
-                </div>
-                <div className="flex shrink-0 items-center gap-2">
-                  {guideButton('facebook')}
-                  {statusPill(!!metaByKey.facebook_page_access_token?.configured)}
-                </div>
-              </div>
-              <div className="space-y-4 p-5">
-                <div>
-                  <label className="mb-1.5 block text-xs font-semibold text-slate-300">Facebook Page ID</label>
-                  <input
-                    type="text"
-                    name="vault_field_fb_page_num"
-                    autoComplete="off"
-                    spellCheck={false}
-                    data-lpignore="true"
-                    data-1p-ignore="true"
-                    value={form.facebook_page_id || ''}
-                    onChange={(e) => setVal('facebook_page_id', e.target.value)}
-                    placeholder="e.g. 1048291042..."
-                    className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3.5 py-2.5 font-mono text-xs text-white focus:border-[#C8FF00] focus:outline-none"
-                  />
-                </div>
-                {renderSecretInput('facebook_page_access_token', 'Facebook Page Access Token', 'Paste your Page token...', 'facebook')}
-              </div>
-            </div>
-
-            {/* INSTAGRAM REELS & AUTO-DM */}
-            <div className="rounded-2xl border border-slate-800 bg-[#10141F] overflow-hidden shadow-sm transition hover:border-pink-500/40">
-              <div className="flex items-center justify-between gap-2 border-b border-slate-800/80 px-5 py-4">
-                <div className="flex items-center gap-3 min-w-0">
-                  <SocialBadgeIcon platform="instagram" />
-                  <div className="min-w-0">
-                    <h3 className="truncate text-sm font-extrabold text-white">Instagram Reels & Auto-DM</h3>
-                    <p className="truncate text-[11px] text-slate-400">
-                      {langUI === 'bn' ? 'রিলস অটো-পোস্ট ও কমেন্টে নিরাপদ অটো-DM' : 'Auto-post reels & reply to keyword comments safely'}
-                    </p>
-                  </div>
-                </div>
-                <div className="flex shrink-0 items-center gap-2">
-                  {guideButton('instagram')}
-                  {statusPill(!!metaByKey.meta_access_token?.configured || !!metaByKey.manychat_api_key?.configured)}
-                </div>
-              </div>
-              <div className="space-y-4 p-5">
-                <div>
-                  <label className="mb-1.5 block text-xs font-semibold text-slate-300">Instagram Business Account ID</label>
-                  <input
-                    type="text"
-                    name="vault_field_ig_biz_num"
-                    autoComplete="off"
-                    spellCheck={false}
-                    data-lpignore="true"
-                    data-1p-ignore="true"
-                    value={form.meta_ig_account_id || ''}
-                    onChange={(e) => setVal('meta_ig_account_id', e.target.value)}
-                    placeholder="e.g. 17841400..."
-                    className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3.5 py-2.5 font-mono text-xs text-white focus:border-[#C8FF00] focus:outline-none"
-                  />
-                </div>
-                {renderSecretInput('meta_access_token', 'Instagram / Meta Access Token', 'Paste your Meta token...', 'instagram')}
-                {renderSecretInput('manychat_api_key', 'ManyChat Key (Safe Keyword Auto-DM)', 'Optional — sends guides to commenters', 'manychat')}
-              </div>
-            </div>
-
-            {/* YOUTUBE SHORTS */}
-            <div className="rounded-2xl border border-slate-800 bg-[#10141F] overflow-hidden shadow-sm transition hover:border-red-500/40">
-              <div className="flex items-center justify-between gap-2 border-b border-slate-800/80 px-5 py-4">
-                <div className="flex items-center gap-3 min-w-0">
-                  <SocialBadgeIcon platform="youtube" />
-                  <div className="min-w-0">
-                    <h3 className="truncate text-sm font-extrabold text-white">YouTube Shorts</h3>
-                    <p className="truncate text-[11px] text-slate-400">
-                      {langUI === 'bn'
-                        ? 'চ্যানেলে অটো-আপলোড (OAuth) + ট্রেন্ড রিসার্চ (API Key)'
-                        : 'Direct Channel Auto-Upload (OAuth) + Trend Radar (API Key)'}
-                    </p>
-                  </div>
-                </div>
-                <div className="flex shrink-0 items-center gap-2">
-                  {guideButton('youtube')}
-                  {statusPill(!!metaByKey.youtube_refresh_token?.configured || !!metaByKey.youtube_api_key?.configured)}
-                </div>
-              </div>
-              <div className="space-y-4 p-5">
-                {/* Part 1: YouTube Channel OAuth 2.0 (REQUIRED FOR VIDEO UPLOADS) */}
-                <div className="rounded-xl border border-red-500/25 bg-[#0A0D14] p-3.5 space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="text-xs font-extrabold text-white">
-                      {langUI === 'bn' ? '১. ইউটিউব চ্যানেল অটো-আপলোড (OAuth 2.0)' : '1. Channel Video Upload (OAuth 2.0)'}
-                    </div>
-                    {metaByKey.youtube_refresh_token?.configured ? (
-                      <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-bold text-emerald-400">
-                        <CheckCircle2 className="h-3 w-3" />
-                        {form.youtube_channel_title || 'Upload Ready ✓'}
-                      </span>
-                    ) : (
-                      <span className="rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-400">
-                        {langUI === 'bn' ? 'আপলোডের জন্য জরুরি' : 'Required to Upload'}
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                    <div>
-                      <label className="mb-1 block text-[11px] font-semibold text-slate-300">Google OAuth Client ID</label>
-                      <input
-                        type="text"
-                        name="vault_field_yt_client_id"
-                        autoComplete="off"
-                        spellCheck={false}
-                        data-lpignore="true"
-                        data-1p-ignore="true"
-                        value={form.youtube_client_id || ''}
-                        onChange={(e) => setVal('youtube_client_id', e.target.value)}
-                        placeholder="xxxx.apps.googleusercontent.com"
-                        className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3 py-2 font-mono text-[11px] text-white focus:border-[#C8FF00] focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-[11px] font-semibold text-slate-300">Google OAuth Client Secret</label>
-                      <input
-                        type="text"
-                        name="vault_secret_yt_client_sec"
-                        autoComplete="off"
-                        spellCheck={false}
-                        data-lpignore="true"
-                        data-1p-ignore="true"
-                        value={form.youtube_client_secret || ''}
-                        onChange={(e) => setVal('youtube_client_secret', e.target.value)}
-                        placeholder="GOCSPX-..."
-                        className={`w-full rounded-xl border border-slate-800 bg-[#080B12] px-3 py-2 font-mono text-[11px] text-white focus:border-[#C8FF00] focus:outline-none ${
-                          revealed.youtube_client_secret ? '' : 'secret-mask-input'
-                        }`}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800 bg-[#080B12] px-2.5 py-1.5 text-[10px]">
-                    <span className="truncate font-mono text-slate-400">
-                      Redirect URI: <span className="text-[#C8FF00]">{ytRedirectUri}</span>
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        navigator.clipboard?.writeText(ytRedirectUri);
-                        swal.toast(langUI === 'bn' ? 'Redirect URI কপি হয়েছে ✓' : 'Redirect URI copied ✓', 'success');
-                      }}
-                      className="shrink-0 rounded bg-slate-800 px-2 py-0.5 font-bold text-slate-200 hover:text-[#C8FF00] cursor-pointer"
-                    >
-                      Copy
-                    </button>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={connectingYtOAuth}
-                      onClick={handleConnectYouTubeOAuth}
-                      className="glow-lime inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#C8FF00] px-3.5 py-2 text-xs font-extrabold text-slate-950 hover:bg-[#d8ff40] disabled:opacity-60 cursor-pointer"
-                    >
-                      {connectingYtOAuth ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <UploadCloud className="h-3.5 w-3.5" />}
-                      {metaByKey.youtube_refresh_token?.configured
-                        ? langUI === 'bn'
-                          ? 'চ্যানেল রি-কানেক্ট করুন'
-                          : 'Reconnect YouTube Channel'
+          {/* 4 Minimalist, Buffer/Canva-Style 1-Click Login Cards */}
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            {/* 1. FACEBOOK PAGE */}
+            <div className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-800 bg-[#10141F] p-5 transition hover:border-blue-500/50">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <SocialBadgeIcon platform="facebook" size="md" />
+                  <div>
+                    <h3 className="text-sm font-extrabold text-white">Facebook Page</h3>
+                    <p className="text-xs text-slate-400">
+                      {metaByKey.facebook_page_access_token?.configured
+                        ? form.facebook_page_name || `Page ID: ${form.facebook_page_id}`
                         : langUI === 'bn'
-                        ? 'ইউটিউব চ্যানেল কানেক্ট করুন (Google)'
-                        : 'Connect YouTube Channel (Google)'}
-                    </button>
-                    {metaByKey.youtube_refresh_token?.configured && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => handleTest('youtube_oauth')}
-                          className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-bold text-slate-200 hover:border-[#C8FF00]/60 cursor-pointer"
-                        >
-                          Test Upload Auth
-                        </button>
-                        <button
-                          type="button"
-                          onClick={handleDisconnectYouTubeOAuth}
-                          className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-2.5 py-2 text-xs font-bold text-rose-400 hover:bg-rose-500/20 cursor-pointer"
-                          title="Disconnect Channel"
-                        >
-                          <XCircle className="h-4 w-4" />
-                        </button>
-                      </>
-                    )}
+                        ? 'ফেসবুক দিয়ে লগইন করে পেজ সিলেক্ট করুন'
+                        : 'Sign in with Facebook & pick your Page'}
+                    </p>
                   </div>
-                  {testResult.youtube_oauth && (
-                    <div className={`text-[11px] font-semibold ${testResult.youtube_oauth.ok ? 'text-emerald-400' : 'text-rose-400'}`}>
-                      {testResult.youtube_oauth.message}
-                    </div>
-                  )}
                 </div>
+                {statusPill(!!metaByKey.facebook_page_access_token?.configured)}
+              </div>
 
-                {/* Part 2: Read-Only YouTube API Key (For Trending Ideas Scanner) */}
-                {renderSecretInput(
-                  'youtube_api_key',
-                  langUI === 'bn' ? '২. YouTube API Key (শুধু ট্রেন্ড খোঁজার জন্য — Read-Only)' : '2. YouTube Data API Key (Trends Search Only — Read-Only)',
-                  'AIzaSy...',
-                  'youtube'
+              <div className="flex flex-wrap items-center gap-2">
+                {metaByKey.facebook_page_access_token?.configured ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={openPagePicker}
+                      className="flex-1 rounded-xl border border-slate-700 bg-[#0A0D14] px-3.5 py-2.5 text-xs font-bold text-white hover:border-[#C8FF00]/60 cursor-pointer"
+                    >
+                      {langUI === 'bn' ? 'পেজ পরিবর্তন করুন' : 'Switch Page'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleOneClickSocialLogin('meta')}
+                      className="rounded-xl border border-blue-500/40 bg-blue-500/10 px-3 py-2.5 text-xs font-bold text-blue-400 hover:bg-blue-500/20 cursor-pointer"
+                    >
+                      {langUI === 'bn' ? 'রি-লগইন' : 'Reconnect'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDisconnectChannel('facebook')}
+                      className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2.5 text-xs font-bold text-rose-400 hover:bg-rose-500/20 cursor-pointer"
+                    >
+                      {langUI === 'bn' ? 'বিচ্ছিন্ন' : 'Disconnect'}
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={connectingProvider === 'meta'}
+                    onClick={() => handleOneClickSocialLogin('meta')}
+                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#1877F2] px-4 py-3 text-xs font-extrabold text-white shadow-sm transition hover:bg-[#166fe5] disabled:opacity-60 cursor-pointer"
+                  >
+                    {connectingProvider === 'meta' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Share2 className="h-4 w-4" />}
+                    {langUI === 'bn' ? 'Facebook দিয়ে লগইন ও পেজ সিলেক্ট করুন' : 'Continue with Facebook'}
+                  </button>
                 )}
               </div>
             </div>
 
-            {/* TIKTOK */}
-            <div className="rounded-2xl border border-slate-800 bg-[#10141F] overflow-hidden shadow-sm transition hover:border-slate-600">
-              <div className="flex items-center justify-between gap-2 border-b border-slate-800/80 px-5 py-4">
-                <div className="flex items-center gap-3 min-w-0">
-                  <SocialBadgeIcon platform="tiktok" />
-                  <div className="min-w-0">
-                    <h3 className="truncate text-sm font-extrabold text-white">TikTok</h3>
-                    <p className="truncate text-[11px] text-slate-400">
-                      {langUI === 'bn' ? 'সরাসরি টিকটক ফিড বা ড্রাফটে ভিডিও পাঠান' : 'Send vertical videos directly to TikTok drafts or feed'}
+            {/* 2. INSTAGRAM BUSINESS */}
+            <div className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-800 bg-[#10141F] p-5 transition hover:border-pink-500/50">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <SocialBadgeIcon platform="instagram" size="md" />
+                  <div>
+                    <h3 className="text-sm font-extrabold text-white">Instagram Reels</h3>
+                    <p className="text-xs text-slate-400">
+                      {metaByKey.meta_access_token?.configured
+                        ? form.instagram_username
+                          ? `@${form.instagram_username}`
+                          : `IG ID: ${form.meta_ig_account_id}`
+                        : langUI === 'bn'
+                        ? 'ইনস্টাগ্রাম অ্যাকাউন্ট লগইন ও পারমিশন দিন'
+                        : 'Connect Instagram Business in 1 click'}
                     </p>
                   </div>
                 </div>
-                <div className="flex shrink-0 items-center gap-2">
-                  {guideButton('tiktok')}
-                  {statusPill(!!metaByKey.tiktok_access_token?.configured)}
-                </div>
+                {statusPill(!!metaByKey.meta_access_token?.configured)}
               </div>
-              <div className="space-y-4 p-5">
-                {renderSecretInput('tiktok_access_token', 'TikTok Access Token', 'Paste your TikTok creator token...', 'tiktok')}
+
+              <div className="flex flex-wrap items-center gap-2">
+                {metaByKey.meta_access_token?.configured ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={openPagePicker}
+                      className="flex-1 rounded-xl border border-slate-700 bg-[#0A0D14] px-3.5 py-2.5 text-xs font-bold text-white hover:border-[#C8FF00]/60 cursor-pointer"
+                    >
+                      {langUI === 'bn' ? 'অ্যাকাউন্ট পরিবর্তন করুন' : 'Switch Account'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDisconnectChannel('instagram')}
+                      className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2.5 text-xs font-bold text-rose-400 hover:bg-rose-500/20 cursor-pointer"
+                    >
+                      {langUI === 'bn' ? 'বিচ্ছিন্ন' : 'Disconnect'}
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={connectingProvider === 'meta'}
+                    onClick={() => handleOneClickSocialLogin('meta')}
+                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#833AB4] via-[#FD1D1D] to-[#F77737] px-4 py-3 text-xs font-extrabold text-white shadow-sm transition hover:opacity-95 disabled:opacity-60 cursor-pointer"
+                  >
+                    {connectingProvider === 'meta' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Share2 className="h-4 w-4" />}
+                    {langUI === 'bn' ? 'Instagram দিয়ে কানেক্ট করুন' : 'Continue with Instagram'}
+                  </button>
+                )}
               </div>
             </div>
+
+            {/* 3. YOUTUBE CHANNEL */}
+            <div className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-800 bg-[#10141F] p-5 transition hover:border-red-500/50">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <SocialBadgeIcon platform="youtube" size="md" />
+                  <div>
+                    <h3 className="text-sm font-extrabold text-white">YouTube Shorts</h3>
+                    <p className="text-xs text-slate-400">
+                      {metaByKey.youtube_refresh_token?.configured
+                        ? form.youtube_channel_title || 'YouTube Channel Connected'
+                        : langUI === 'bn'
+                        ? 'Google দিয়ে লগইন করে ইউটিউব চ্যানেল কানেক্ট করুন'
+                        : 'Sign in with Google to auto-upload Shorts'}
+                    </p>
+                  </div>
+                </div>
+                {statusPill(!!metaByKey.youtube_refresh_token?.configured)}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {metaByKey.youtube_refresh_token?.configured ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => handleTest('youtube_oauth')}
+                      className="flex-1 rounded-xl border border-slate-700 bg-[#0A0D14] px-3.5 py-2.5 text-xs font-bold text-white hover:border-[#C8FF00]/60 cursor-pointer"
+                    >
+                      {langUI === 'bn' ? 'কানেকশন চেক করুন' : 'Verify Channel'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleOneClickSocialLogin('youtube')}
+                      className="rounded-xl border border-red-500/40 bg-red-500/10 px-3 py-2.5 text-xs font-bold text-red-400 hover:bg-red-500/20 cursor-pointer"
+                    >
+                      {langUI === 'bn' ? 'চ্যানেল বদলান' : 'Switch'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDisconnectChannel('youtube')}
+                      className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2.5 text-xs font-bold text-rose-400 hover:bg-rose-500/20 cursor-pointer"
+                    >
+                      {langUI === 'bn' ? 'বিচ্ছিন্ন' : 'Disconnect'}
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={connectingProvider === 'youtube'}
+                    onClick={() => handleOneClickSocialLogin('youtube')}
+                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#FF0000] px-4 py-3 text-xs font-extrabold text-white shadow-sm transition hover:bg-[#e00000] disabled:opacity-60 cursor-pointer"
+                  >
+                    {connectingProvider === 'youtube' ? <Loader2 className="h-4 w-4 animate-spin" /> : <UploadCloud className="h-4 w-4" />}
+                    {langUI === 'bn' ? 'YouTube (Google) দিয়ে লগইন করুন' : 'Continue with YouTube'}
+                  </button>
+                )}
+              </div>
+              {testResult.youtube_oauth && (
+                <div className={`text-[11px] font-semibold ${testResult.youtube_oauth.ok ? 'text-emerald-400' : 'text-rose-400'}`}>
+                  {testResult.youtube_oauth.message}
+                </div>
+              )}
+            </div>
+
+            {/* 4. TIKTOK ACCOUNT */}
+            <div className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-800 bg-[#10141F] p-5 transition hover:border-cyan-500/50">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <SocialBadgeIcon platform="tiktok" size="md" />
+                  <div>
+                    <h3 className="text-sm font-extrabold text-white">TikTok</h3>
+                    <p className="text-xs text-slate-400">
+                      {metaByKey.tiktok_access_token?.configured
+                        ? form.tiktok_display_name || 'TikTok Account Connected'
+                        : langUI === 'bn'
+                        ? 'টিকটক দিয়ে লগইন করে পারমিশন দিন'
+                        : 'Sign in with TikTok to post or send drafts'}
+                    </p>
+                  </div>
+                </div>
+                {statusPill(!!metaByKey.tiktok_access_token?.configured)}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {metaByKey.tiktok_access_token?.configured ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => handleOneClickSocialLogin('tiktok')}
+                      className="flex-1 rounded-xl border border-slate-700 bg-[#0A0D14] px-3.5 py-2.5 text-xs font-bold text-white hover:border-[#C8FF00]/60 cursor-pointer"
+                    >
+                      {langUI === 'bn' ? 'অ্যাকাউন্ট বদলান' : 'Switch Account'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDisconnectChannel('tiktok')}
+                      className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2.5 text-xs font-bold text-rose-400 hover:bg-rose-500/20 cursor-pointer"
+                    >
+                      {langUI === 'bn' ? 'বিচ্ছিন্ন' : 'Disconnect'}
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={connectingProvider === 'tiktok'}
+                    onClick={() => handleOneClickSocialLogin('tiktok')}
+                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 border border-slate-700 px-4 py-3 text-xs font-extrabold text-white shadow-sm transition hover:border-cyan-400/70 disabled:opacity-60 cursor-pointer"
+                  >
+                    {connectingProvider === 'tiktok' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Share2 className="h-4 w-4 text-cyan-400" />}
+                    {langUI === 'bn' ? 'TikTok দিয়ে লগইন করুন' : 'Continue with TikTok'}
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Slim Collapsible Footer for Alternative Hubs & Advanced/Manual Setup (Closed by default!) */}
+          <div className="rounded-2xl border border-slate-800 bg-[#10141F] overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setAdvancedOpen((o) => !o)}
+              className="flex w-full items-center justify-between px-5 py-3.5 text-left transition hover:bg-[#0A0D14]/50 cursor-pointer"
+            >
+              <div className="flex items-center gap-2.5">
+                <Sliders className="h-4 w-4 text-[#C8FF00]" />
+                <div>
+                  <span className="text-xs font-extrabold text-white">
+                    {langUI === 'bn'
+                      ? 'অতিরিক্ত অপশন: ১-কী হাব (Upload-Post / Postiz / Webhook), অ্যাডমিন OAuth অ্যাপ ও ম্যানুয়াল টোকেন'
+                      : 'More Options: 1-Key Hub (Upload-Post / Postiz / Webhook), Admin OAuth Apps & Manual Keys'}
+                  </span>
+                </div>
+              </div>
+              <span className="rounded-lg border border-slate-700 bg-[#0A0D14] px-2.5 py-1 text-[11px] font-bold text-slate-300">
+                {advancedOpen ? (langUI === 'bn' ? 'বন্ধ করুন ▲' : 'Hide ▲') : langUI === 'bn' ? 'খুলুন ▼' : 'Show ▼'}
+              </span>
+            </button>
+
+            {advancedOpen && (
+              <div className="space-y-5 border-t border-slate-800 p-5">
+                {/* 1-Time Admin OAuth App Shortcuts */}
+                <div className="rounded-2xl border border-slate-800 bg-[#0A0D14] p-4 space-y-3">
+                  <div className="text-xs font-extrabold text-white">
+                    {langUI === 'bn'
+                      ? 'অ্যাডমিন ১-কালীন OAuth অ্যাপ কনফিগারেশন (একবার সেভ করলে সব ইউজার ১-ক্লিকে লগইন করতে পারবে)'
+                      : '1-Time Admin OAuth App Setup (Set once — unlocks 1-click Login for all users)'}
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOauthAppIdInput(form.meta_app_id || '');
+                        setOauthAppSecInput('');
+                        setOauthSetupModal({ provider: 'meta', redirectUri: `${window.location.origin}/api/oauth/meta/callback` });
+                      }}
+                      className="rounded-xl border border-blue-500/40 bg-blue-500/10 px-3.5 py-2 text-xs font-bold text-blue-400 hover:bg-blue-500/20 cursor-pointer"
+                    >
+                      Meta App (FB + IG)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOauthAppIdInput(form.youtube_client_id || '');
+                        setOauthAppSecInput('');
+                        setOauthSetupModal({ provider: 'youtube', redirectUri: `${window.location.origin}/api/oauth/youtube/callback` });
+                      }}
+                      className="rounded-xl border border-red-500/40 bg-red-500/10 px-3.5 py-2 text-xs font-bold text-red-400 hover:bg-red-500/20 cursor-pointer"
+                    >
+                      Google OAuth App (YouTube)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOauthAppIdInput(form.tiktok_client_key || '');
+                        setOauthAppSecInput('');
+                        setOauthSetupModal({ provider: 'tiktok', redirectUri: `${window.location.origin}/api/oauth/tiktok/callback` });
+                      }}
+                      className="rounded-xl border border-cyan-500/40 bg-cyan-500/10 px-3.5 py-2 text-xs font-bold text-cyan-400 hover:bg-cyan-500/20 cursor-pointer"
+                    >
+                      TikTok OAuth App
+                    </button>
+                  </div>
+                </div>
+
+                {/* Alternative 1-Key Hub (Upload-Post / Postiz / Webhook) */}
+                <div className="rounded-2xl border border-slate-800 bg-[#0A0D14] p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-extrabold text-white">
+                      {langUI === 'bn' ? 'বিকল্প: ১-কী মাল্টি-পাবলিশার হাব' : 'Alternative: 1-Key Multi-Publisher Hub'}
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(['upload_post', 'postiz', 'webhook'] as const).map((id) => (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => setEasyHubMode(id)}
+                          className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold cursor-pointer ${
+                            easyHubMode === id
+                              ? 'border-[#C8FF00] bg-[#C8FF00] text-slate-950'
+                              : 'border-slate-700 bg-[#10141F] text-slate-300'
+                          }`}
+                        >
+                          {id === 'upload_post' ? 'Upload-Post' : id === 'postiz' ? 'Postiz' : 'Webhook'}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {easyHubMode === 'upload_post' && (
+                    <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-slate-300">Upload-Post Profile</label>
+                        <input
+                          type="text"
+                          name="vault_field_up_profile"
+                          autoComplete="off"
+                          spellCheck={false}
+                          data-lpignore="true"
+                          value={form.upload_post_user || ''}
+                          onChange={(e) => setVal('upload_post_user', e.target.value)}
+                          placeholder="e.g. my_brand_studio"
+                          className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3 py-2 font-mono text-xs text-white"
+                        />
+                      </div>
+                      {renderSecretInput('upload_post_api_key', 'Upload-Post API Key', 'Paste key...', 'upload_post')}
+                    </div>
+                  )}
+
+                  {easyHubMode === 'postiz' && (
+                    <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                      {renderSecretInput('postiz_api_key', 'Postiz API Key', 'Paste key...', 'postiz')}
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-slate-300">Postiz URL</label>
+                        <input
+                          type="text"
+                          name="vault_field_postiz_url"
+                          autoComplete="off"
+                          value={form.postiz_endpoint || ''}
+                          onChange={(e) => setVal('postiz_endpoint', e.target.value)}
+                          className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3 py-2 font-mono text-xs text-white"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {easyHubMode === 'webhook' && (
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        name="vault_field_webhook_url"
+                        autoComplete="off"
+                        value={form.custom_webhook_url || ''}
+                        onChange={(e) => setVal('custom_webhook_url', e.target.value)}
+                        placeholder="https://hook.eu2.make.com/..."
+                        className="flex-1 rounded-xl border border-slate-800 bg-[#080B12] px-3 py-2 font-mono text-xs text-white"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleTest('webhook')}
+                        className="rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-bold text-slate-200 cursor-pointer"
+                      >
+                        Verify
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Optional YouTube Trends Search Key & ManyChat Auto-DM */}
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  {renderSecretInput('youtube_api_key', 'YouTube Trends Key (Optional — Trend Radar)', 'AIzaSy...', 'youtube')}
+                  {renderSecretInput('manychat_api_key', 'ManyChat Key (Optional — IG Comment Auto-DM)', 'Paste ManyChat key...', 'manychat')}
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -1839,6 +1835,197 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
           </div>
         </div>
       )}
+
+      {/* Facebook Page & Instagram Picker Modal (opens right after Continue with Facebook / Instagram!) */}
+      <DetailModal
+        open={pagePickerOpen}
+        onClose={() => setPagePickerOpen(false)}
+        maxWidthClass="max-w-lg"
+        badge="META ACCOUNT PICKER"
+        title={langUI === 'bn' ? 'আপনার Facebook পেজ সিলেক্ট করুন' : 'Select Your Facebook Page'}
+        subtitle={
+          langUI === 'bn'
+            ? 'যে পেজে রিলস পোস্ট করতে চান সেটি সিলেক্ট করুন (লিংক করা Instagram অটো কানেক্ট হবে)'
+            : 'Choose which Facebook Page to publish to (linked Instagram Business connects automatically)'
+        }
+      >
+        <div className="space-y-2.5">
+          {availablePages.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-slate-800 bg-[#0A0D14] p-6 text-center text-xs text-slate-400">
+              {langUI === 'bn'
+                ? 'কোনো পেজ পাওয়া যায়নি। আবার "Facebook দিয়ে লগইন" বাটনে ক্লিক করুন।'
+                : 'No pages cached yet. Click "Continue with Facebook" to fetch your Pages.'}
+            </div>
+          ) : (
+            availablePages.map((pg) => {
+              const selected = pg.id === form.facebook_page_id;
+              return (
+                <button
+                  key={pg.id}
+                  type="button"
+                  disabled={selectingPageId === pg.id}
+                  onClick={() => handleSelectMetaPage(pg.id)}
+                  className={`flex w-full items-center justify-between gap-3 rounded-2xl border p-3.5 text-left transition cursor-pointer ${
+                    selected
+                      ? 'border-[#C8FF00] bg-[#C8FF00]/10'
+                      : 'border-slate-800 bg-[#0A0D14] hover:border-[#C8FF00]/50'
+                  }`}
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    {pg.picture ? (
+                      <img src={pg.picture} alt={pg.name} className="h-10 w-10 rounded-full object-cover border border-slate-700" />
+                    ) : (
+                      <SocialBadgeIcon platform="facebook" size="md" />
+                    )}
+                    <div className="min-w-0">
+                      <div className="truncate text-sm font-extrabold text-white">{pg.name}</div>
+                      <div className="truncate text-[11px] text-slate-400">
+                        {pg.category || 'Facebook Page'}
+                        {pg.ig_username ? ` · IG @${pg.ig_username}` : ''}
+                      </div>
+                    </div>
+                  </div>
+                  <span className="shrink-0 rounded-xl bg-[#C8FF00] px-3 py-1.5 text-[11px] font-extrabold text-slate-950">
+                    {selectingPageId === pg.id
+                      ? '...'
+                      : selected
+                      ? langUI === 'bn'
+                        ? 'সিলেক্টেড ✓'
+                        : 'Active ✓'
+                      : langUI === 'bn'
+                      ? 'সিলেক্ট'
+                      : 'Select'}
+                  </span>
+                </button>
+              );
+            })
+          )}
+        </div>
+      </DetailModal>
+
+      {/* 1-Time Admin OAuth App Setup Modal (only appears once before first login if not configured yet) */}
+      <DetailModal
+        open={!!oauthSetupModal}
+        onClose={() => setOauthSetupModal(null)}
+        maxWidthClass="max-w-lg"
+        badge="1-TIME APP SETUP (ADMIN)"
+        title={
+          oauthSetupModal?.provider === 'youtube'
+            ? langUI === 'bn'
+              ? 'YouTube ১-কালীন লগইন সেটআপ'
+              : '1-Time YouTube Login Setup'
+            : oauthSetupModal?.provider === 'meta'
+            ? langUI === 'bn'
+              ? 'Facebook ও Instagram ১-কালীন লগইন সেটআপ'
+              : '1-Time Facebook & Instagram Login Setup'
+            : langUI === 'bn'
+            ? 'TikTok ১-কালীন লগইন সেটআপ'
+            : '1-Time TikTok Login Setup'
+        }
+        subtitle={
+          langUI === 'bn'
+            ? 'এটা শুধু একবারই সেভ করতে হবে — এরপর আপনি ও আপনার টিমের সবাই ১-ক্লিকে সরাসরি লগইন করতে পারবে!'
+            : 'Set this ONCE for your server — after that, every user connects in 1 click without ever seeing keys!'
+        }
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setOauthSetupModal(null)}
+              className="rounded-xl border border-slate-700 bg-slate-900 px-4 py-2 text-xs font-bold text-slate-300 cursor-pointer"
+            >
+              {langUI === 'bn' ? 'বাতিল' : 'Cancel'}
+            </button>
+            <button
+              type="button"
+              disabled={!!connectingProvider}
+              onClick={handleSubmitOAuthAppSetup}
+              className="glow-lime inline-flex items-center gap-1.5 rounded-xl bg-[#C8FF00] px-5 py-2 text-xs font-extrabold text-slate-950 cursor-pointer"
+            >
+              {connectingProvider && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              {langUI === 'bn' ? 'সেভ করে লগইনে যান →' : 'Save & Continue to Login →'}
+            </button>
+          </>
+        }
+      >
+        {oauthSetupModal && (
+          <div className="space-y-4">
+            <div className="rounded-xl border border-slate-800 bg-[#0A0D14] p-3 text-xs space-y-2">
+              <div className="font-bold text-slate-300">
+                {langUI === 'bn' ? '১. আপনার অ্যাপে এই Redirect URI-টি বসান:' : '1. Add this Redirect URI in your developer app:'}
+              </div>
+              <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-[#080B12] px-3 py-2">
+                <span className="truncate font-mono text-[11px] text-[#C8FF00]">{oauthSetupModal.redirectUri}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(oauthSetupModal.redirectUri);
+                    swal.toast('Copied ✓', 'success');
+                  }}
+                  className="shrink-0 rounded bg-slate-800 px-2.5 py-1 text-[10px] font-bold text-white cursor-pointer"
+                >
+                  Copy
+                </button>
+              </div>
+              <a
+                href={
+                  oauthSetupModal.provider === 'youtube'
+                    ? 'https://console.cloud.google.com/apis/credentials'
+                    : oauthSetupModal.provider === 'meta'
+                    ? 'https://developers.facebook.com/apps/'
+                    : 'https://developers.tiktok.com/apps/'
+                }
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-block text-[11px] font-bold text-sky-400 hover:underline"
+              >
+                {oauthSetupModal.provider === 'youtube'
+                  ? 'Open Google Cloud Credentials ↗'
+                  : oauthSetupModal.provider === 'meta'
+                  ? 'Open Meta Developer Apps ↗'
+                  : 'Open TikTok Developer Apps ↗'}
+              </a>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-300">
+                  {oauthSetupModal.provider === 'youtube'
+                    ? 'Google OAuth Client ID'
+                    : oauthSetupModal.provider === 'meta'
+                    ? 'Meta App ID'
+                    : 'TikTok Client Key'}
+                </label>
+                <input
+                  type="text"
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={oauthAppIdInput}
+                  onChange={(e) => setOauthAppIdInput(e.target.value)}
+                  className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3.5 py-2.5 font-mono text-xs text-white focus:border-[#C8FF00] focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-300">
+                  {oauthSetupModal.provider === 'youtube'
+                    ? 'Google OAuth Client Secret'
+                    : oauthSetupModal.provider === 'meta'
+                    ? 'Meta App Secret'
+                    : 'TikTok Client Secret'}
+                </label>
+                <input
+                  type="text"
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={oauthAppSecInput}
+                  onChange={(e) => setOauthAppSecInput(e.target.value)}
+                  className="secret-mask-input w-full rounded-xl border border-slate-800 bg-[#080B12] px-3.5 py-2.5 font-mono text-xs text-white focus:border-[#C8FF00] focus:outline-none"
+                />
+              </div>
+            </div>
+          </div>
+        )}
+      </DetailModal>
 
       {/* Step-by-step Setup Guide Modal for Every Platform & AI App */}
       <ConnectionGuideModal

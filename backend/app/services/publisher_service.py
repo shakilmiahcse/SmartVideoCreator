@@ -408,16 +408,47 @@ async def upload_to_instagram_reels(reel: Dict[str, Any], settings: Dict[str, st
         return {"ok": False, "error": f"Instagram Reels exception: {str(exc)[:170]}"}
 
 
+async def refresh_tiktok_access_token(settings: Dict[str, str]) -> Optional[str]:
+    """Refreshes an expired TikTok OAuth access token automatically using tiktok_refresh_token."""
+    ck = (settings.get("tiktok_client_key") or os.getenv("TIKTOK_CLIENT_KEY", "")).strip()
+    cs = (settings.get("tiktok_client_secret") or os.getenv("TIKTOK_CLIENT_SECRET", "")).strip()
+    rt = settings.get("tiktok_refresh_token", "").strip()
+    if not (ck and cs and rt):
+        return None
+    try:
+        async with httpx.AsyncClient(timeout=20) as client:
+            r = await client.post(
+                "https://open.tiktokapis.com/v2/oauth/token/",
+                headers={"Content-Type": "application/x-www-form-urlencoded"},
+                data={
+                    "client_key": ck,
+                    "client_secret": cs,
+                    "grant_type": "refresh_token",
+                    "refresh_token": rt,
+                },
+            )
+            data = r.json()
+            if r.status_code == 200 and data.get("access_token"):
+                return str(data["access_token"])
+    except Exception:
+        pass
+    return None
+
+
 async def upload_to_tiktok(reel: Dict[str, Any], settings: Dict[str, str]) -> Dict[str, Any]:
     """
     Performs real TikTok Content Posting API v2 binary FILE_UPLOAD:
+      - Auto-refreshes TikTok OAuth token if refresh_token is available
       - Tries Direct Post (/v2/post/publish/video/init/) first
       - Automatically falls back to TikTok Inbox Draft (/v2/post/publish/inbox/video/init/)
         if the TikTok Developer App is unaudited or only has video.upload scope!
     """
     token = settings.get("tiktok_access_token", "").strip()
+    refreshed = await refresh_tiktok_access_token(settings)
+    if refreshed:
+        token = refreshed
     if not token:
-        return {"ok": False, "error": "TikTok Access Token not connected."}
+        return {"ok": False, "error": "TikTok account not connected. Click 'Continue with TikTok' in Settings."}
 
     vfile = _resolve_video_file(reel)
     if not vfile:

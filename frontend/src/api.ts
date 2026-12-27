@@ -183,15 +183,45 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ provider, overrides: overrides || {} }),
     }),
-  startYouTubeOAuth: (data: { youtube_client_id: string; youtube_client_secret: string }) =>
-    request<{ auth_url: string; redirect_uri: string }>('/api/oauth/youtube/start', {
+  getOAuthStatus: () =>
+    request<{
+      youtube: { app_ready: boolean; redirect_uri: string };
+      meta: { app_ready: boolean; redirect_uri: string };
+      tiktok: { app_ready: boolean; redirect_uri: string };
+    }>('/api/oauth/status'),
+  startYouTubeOAuth: (data?: { youtube_client_id?: string; youtube_client_secret?: string }) =>
+    request<{ needs_app_setup?: boolean; auth_url?: string; redirect_uri: string }>('/api/oauth/youtube/start', {
       method: 'POST',
-      body: JSON.stringify(data),
+      body: JSON.stringify(data || {}),
     }),
-  startMetaOAuth: (data: { meta_app_id: string; meta_app_secret: string }) =>
-    request<{ auth_url: string; redirect_uri: string }>('/api/oauth/meta/start', {
+  startMetaOAuth: (data?: { meta_app_id?: string; meta_app_secret?: string }) =>
+    request<{ needs_app_setup?: boolean; auth_url?: string; redirect_uri: string }>('/api/oauth/meta/start', {
       method: 'POST',
-      body: JSON.stringify(data),
+      body: JSON.stringify(data || {}),
+    }),
+  getMetaPages: () =>
+    request<{
+      items: Array<{
+        id: string;
+        name: string;
+        category: string;
+        picture: string;
+        ig_id: string;
+        ig_username: string;
+        ig_picture: string;
+      }>;
+      selected_page_id: string;
+      selected_ig_id: string;
+    }>('/api/oauth/meta/pages'),
+  selectMetaPage: (page_id: string) =>
+    request<{ ok: boolean; page_name: string; ig_username: string; message: string }>('/api/oauth/meta/select-page', {
+      method: 'POST',
+      body: JSON.stringify({ page_id }),
+    }),
+  startTikTokOAuth: (data?: { tiktok_client_key?: string; tiktok_client_secret?: string }) =>
+    request<{ needs_app_setup?: boolean; auth_url?: string; redirect_uri: string }>('/api/oauth/tiktok/start', {
+      method: 'POST',
+      body: JSON.stringify(data || {}),
     }),
 
   // Hooks
