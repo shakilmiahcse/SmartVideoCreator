@@ -75,7 +75,7 @@ from app.services.auth_service import (
 from app.services.bgm_service import BGM_MOODS
 from app.services.demo_seed_service import seed_rich_demo_data
 from app.services.diagnostics_service import AGENT_TO_STEP_KEY, PIPELINE_NODES, diagnose_error
-from app.services.llm_service import generate_analytics_feedback, resolve_active_llm, test_llm_provider
+from app.services.llm_service import generate_analytics_feedback, resolve_active_llm, resolve_agent_model_map, test_llm_provider
 from app.services.pipeline_service import execute_reel_pipeline, rerender_reel_from_saved_script
 from app.services.publisher_service import (
     dispatch_publish,
@@ -881,6 +881,7 @@ async def health(request: Request, user: Dict[str, Any] = Depends(require_approv
         "status": "online",
         "ffmpeg_available": ffmpeg_ok,
         "active_llm": {"provider": provider, "model": model},
+        "agent_models": resolve_agent_model_map(settings),
         "tts_provider": settings.get("tts_provider", "edge_tts"),
         "image_provider": settings.get("image_provider", "motion_cards"),
         "configured_api_count": len(configured_keys),

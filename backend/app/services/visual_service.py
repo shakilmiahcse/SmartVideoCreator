@@ -147,38 +147,44 @@ def _draw_style_artwork(
 async def _try_generate_ai_image(
     prompt: str,
     settings: Dict[str, str],
-) -> Optional[Image.Image]:
-    provider = settings.get("image_provider", "motion_cards")
+) -> Tuple[Optional[Image.Image], str]:
+    req_prov = (settings.get("agent_provider_visual") or "auto").strip().lower()
+    provider = settings.get("image_provider", "motion_cards") if req_prov in ("", "auto") else req_prov
+    custom_model = (settings.get("agent_model_visual") or "").strip()
+    art_dir = (settings.get("agent_prompt_visual") or "").strip()
+    full_prompt = f"{art_dir} {prompt}".strip() if art_dir else prompt
     try:
         if provider == "gemini_imagen" and settings.get("gemini_api_key", "").strip():
             from google import genai
             from google.genai import types
 
+            img_model = custom_model or "imagen-3.0-generate-002"
             client = genai.Client(api_key=settings["gemini_api_key"].strip())
             res = client.models.generate_images(
-                model="imagen-3.0-generate-002",
-                prompt=f"Vertical 9:16 modern minimal editorial graphic, dark obsidian background, crisp lighting: {prompt}",
+                model=img_model,
+                prompt=f"Vertical 9:16 modern minimal editorial graphic, dark obsidian background, crisp lighting: {full_prompt}",
                 config=types.GenerateImagesConfig(number_of_images=1, aspect_ratio="1:1"),
             )
             if res.generated_images:
                 img_bytes = res.generated_images[0].image.image_bytes
-                return Image.open(BytesIO(img_bytes)).convert("RGBA")
+                return Image.open(BytesIO(img_bytes)).convert("RGBA"), f"gemini_imagen:{img_model}"
 
         if provider == "openai_image" and settings.get("openai_api_key", "").strip():
             from openai import AsyncOpenAI
 
+            img_model = custom_model or "gpt-image-1"
             client = AsyncOpenAI(api_key=settings["openai_api_key"].strip())
             res = await client.images.generate(
-                model="gpt-image-1",
-                prompt=f"Clean modern dark-mode tech illustration, high contrast, no garbled text: {prompt}",
+                model=img_model,
+                prompt=f"Clean modern dark-mode tech illustration, high contrast, no garbled text: {full_prompt}",
                 size="1024x1024",
             )
             b64 = res.data[0].b64_json
             if b64:
-                return Image.open(BytesIO(base64.b64decode(b64))).convert("RGBA")
+                return Image.open(BytesIO(base64.b64decode(b64))).convert("RGBA"), f"openai_image:{img_model}"
     except Exception:
-        return None
-    return None
+        return None, "procedural_vector"
+    return None, "procedural_vector"
 
 
 async def render_scene_frame(
@@ -270,10 +276,8 @@ async def render_scene_frame(
     stage_box = (116, 610, W - 116, 985)
     _draw_rounded_rect(draw, stage_box, radius=26, fill=(12, 16, 24, 255), outline=(45, 56, 76, 220), width=2)
 
-    ai_img = await _try_generate_ai_image(scene.get("visual_prompt", headline), settings)
-    rendered_source = "procedural_vector"
+    ai_img, rendered_source = await _try_generate_ai_image(scene.get("visual_prompt", headline), settings)
     if ai_img is not None:
-        rendered_source = settings.get("image_provider", "ai_image")
         ai_resized = ai_img.resize((stage_box[2] - stage_box[0] - 8, stage_box[3] - stage_box[1] - 8))
         # Rounded mask
         mask = Image.new("L", ai_resized.size, 0)

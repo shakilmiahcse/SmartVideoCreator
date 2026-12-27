@@ -73,10 +73,19 @@ export interface UserProfile {
   last_login_at: string;
 }
 
+export interface AgentModelRoute {
+  requested_provider: string;
+  requested_model: string;
+  active_provider: string;
+  active_model: string;
+  using_fallback: boolean;
+}
+
 export interface HealthData {
   status: string;
   ffmpeg_available: boolean;
   active_llm: { provider: string; model: string };
+  agent_models?: Record<string, AgentModelRoute>;
   tts_provider: string;
   image_provider: string;
   configured_api_count: number;

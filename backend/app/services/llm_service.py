@@ -44,22 +44,71 @@ def _gemini_candidate_models(preferred: str) -> List[str]:
     return out
 
 
-def resolve_active_llm(settings: Dict[str, str]) -> Tuple[str, str, str]:
-    """Returns (provider, api_key, model)."""
-    preferred = settings.get("primary_llm", "claude")
-    order = [preferred, "claude", "gemini", "openai"]
+def resolve_active_llm(
+    settings: Dict[str, str],
+    agent_role: Optional[str] = None,
+) -> Tuple[str, str, str]:
+    """Returns (provider, api_key, model). Supports per-agent multi-vendor routing (n8n-style)."""
+    role_provider = ""
+    role_model = ""
+    if agent_role:
+        role_provider = (settings.get(f"agent_provider_{agent_role}") or "").strip().lower()
+        role_model = (settings.get(f"agent_model_{agent_role}") or "").strip()
+        if role_provider == "auto":
+            role_provider = ""
+
+    preferred = role_provider or (settings.get("primary_llm") or "claude").strip().lower()
+    order = [preferred, settings.get("primary_llm", "claude"), "claude", "gemini", "openai"]
     seen = set()
     for p in order:
-        if p in seen:
+        if not p or p in seen:
             continue
         seen.add(p)
+        use_override_model = bool(role_model and (not role_provider or p == role_provider))
         if p == "claude" and settings.get("anthropic_api_key", "").strip():
-            return ("claude", settings["anthropic_api_key"].strip(), settings.get("claude_model") or "claude-sonnet-4-20250514")
+            m = role_model if use_override_model else (settings.get("claude_model") or "claude-sonnet-4-20250514")
+            return ("claude", settings["anthropic_api_key"].strip(), m)
         if p == "gemini" and settings.get("gemini_api_key", "").strip():
-            return ("gemini", settings["gemini_api_key"].strip(), _gemini_candidate_models(settings.get("gemini_model", ""))[0])
+            raw_m = role_model if use_override_model else settings.get("gemini_model", "")
+            return ("gemini", settings["gemini_api_key"].strip(), _gemini_candidate_models(raw_m)[0])
         if p == "openai" and settings.get("openai_api_key", "").strip():
-            return ("openai", settings["openai_api_key"].strip(), settings.get("openai_model") or "gpt-4o-mini")
+            m = role_model if use_override_model else (settings.get("openai_model") or "gpt-4o-mini")
+            return ("openai", settings["openai_api_key"].strip(), m)
     return ("local_smart_demo", "", "built-in-template")
+
+
+def resolve_agent_model_map(settings: Dict[str, str]) -> Dict[str, Dict[str, Any]]:
+    """Returns effective provider/model routing for all 4 autonomous agents (for UI visibility)."""
+    out: Dict[str, Dict[str, Any]] = {}
+    for role in ("script", "factcheck", "analytics"):
+        req_prov = (settings.get(f"agent_provider_{role}") or "auto").strip().lower() or "auto"
+        req_model = (settings.get(f"agent_model_{role}") or "").strip()
+        eff_prov, _, eff_model = resolve_active_llm(settings, agent_role=role)
+        out[role] = {
+            "requested_provider": req_prov,
+            "requested_model": req_model,
+            "active_provider": eff_prov,
+            "active_model": eff_model,
+            "using_fallback": req_prov not in ("", "auto") and eff_prov != req_prov,
+        }
+
+    req_v = (settings.get("agent_provider_visual") or "auto").strip().lower() or "auto"
+    req_vm = (settings.get("agent_model_visual") or "").strip()
+    target_v = settings.get("image_provider", "motion_cards") if req_v == "auto" else req_v
+    if target_v == "gemini_imagen" and settings.get("gemini_api_key", "").strip():
+        eff_v, eff_vm = "gemini_imagen", req_vm or "imagen-3.0-generate-002"
+    elif target_v == "openai_image" and settings.get("openai_api_key", "").strip():
+        eff_v, eff_vm = "openai_image", req_vm or "gpt-image-1"
+    else:
+        eff_v, eff_vm = "motion_cards", "procedural-hd"
+    out["visual"] = {
+        "requested_provider": req_v,
+        "requested_model": req_vm,
+        "active_provider": eff_v,
+        "active_model": eff_vm,
+        "using_fallback": req_v not in ("", "auto", "motion_cards") and eff_v != req_v,
+    }
+    return out
 
 
 async def call_llm_json(
@@ -67,9 +116,10 @@ async def call_llm_json(
     system_prompt: str,
     user_prompt: str,
     max_tokens: int = 2000,
+    agent_role: Optional[str] = None,
 ) -> Tuple[Optional[Any], str]:
-    """Calls active LLM and parses JSON. Returns (parsed_json_or_None, provider_used)."""
-    provider, api_key, model = resolve_active_llm(settings)
+    """Calls active LLM (honoring per-agent provider/model override) and parses JSON."""
+    provider, api_key, model = resolve_active_llm(settings, agent_role=agent_role)
     if provider == "local_smart_demo":
         return None, provider
 
@@ -238,7 +288,7 @@ Return strictly this JSON structure:
 }}
 Generate exactly {scene_count} scenes flowing from Hook -> Problem/Discovery -> Core System -> Proof -> CTA."""
 
-    parsed, provider_used = await call_llm_json(settings, system_prompt, user_prompt)
+    parsed, provider_used = await call_llm_json(settings, system_prompt, user_prompt, agent_role="script")
     if isinstance(parsed, dict) and parsed.get("scenes"):
         return parsed, provider_used
 
@@ -386,7 +436,7 @@ Return strictly JSON:
   "updated_scenes": [ ...same scenes array with any overstated narration fixed... ]
 }}"""
 
-    parsed, provider_used = await call_llm_json(settings, system_prompt, user_prompt)
+    parsed, provider_used = await call_llm_json(settings, system_prompt, user_prompt, agent_role="factcheck")
     if isinstance(parsed, dict) and parsed.get("checks"):
         updated = dict(script_data)
         if isinstance(parsed.get("updated_scenes"), list) and len(parsed["updated_scenes"]) == len(script_data.get("scenes", [])):
@@ -459,7 +509,7 @@ Return JSON:
   "lesson_category": "hook" | "pacing" | "topic" | "visual"
 }}"""
 
-    parsed, provider_used = await call_llm_json(settings, system_prompt, user_prompt, max_tokens=700)
+    parsed, provider_used = await call_llm_json(settings, system_prompt, user_prompt, max_tokens=700, agent_role="analytics")
     if isinstance(parsed, dict) and (parsed.get("ab_hooks") or parsed.get("lesson")):
         return parsed, provider_used
 

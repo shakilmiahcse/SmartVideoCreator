@@ -217,6 +217,14 @@ DEFAULT_SETTINGS: Dict[str, Dict[str, Any]] = {
         "label": "Growth & Analytics Agent System Prompt",
         "recommended": "Recommended 3-day feedback loop prompt",
     },
+    "agent_provider_script": {"value": "auto", "category": "strategy", "secret": False, "label": "Script & Hook Agent Provider", "recommended": "auto (uses Primary Brain)"},
+    "agent_model_script": {"value": "", "category": "strategy", "secret": False, "label": "Script & Hook Agent Model", "recommended": "Provider default"},
+    "agent_provider_factcheck": {"value": "auto", "category": "strategy", "secret": False, "label": "Fact-Check QA Agent Provider", "recommended": "auto (uses Primary Brain)"},
+    "agent_model_factcheck": {"value": "", "category": "strategy", "secret": False, "label": "Fact-Check QA Agent Model", "recommended": "Provider default"},
+    "agent_provider_visual": {"value": "auto", "category": "strategy", "secret": False, "label": "Visual & Cover Agent Provider", "recommended": "auto (uses Video Engine)"},
+    "agent_model_visual": {"value": "", "category": "strategy", "secret": False, "label": "Visual & Cover Agent Model", "recommended": "Provider default"},
+    "agent_provider_analytics": {"value": "auto", "category": "strategy", "secret": False, "label": "Growth Coach Agent Provider", "recommended": "auto (uses Primary Brain)"},
+    "agent_model_analytics": {"value": "", "category": "strategy", "secret": False, "label": "Growth Coach Agent Model", "recommended": "Provider default"},
     "agent_skills_json": {
         "value": json.dumps(
             [

@@ -53,13 +53,30 @@ export const ActiveEnginesBar: React.FC<Props> = ({ health, langUI, onOpenSettin
       ? 'openai_tts'
       : 'edge_tts';
 
-  const imgProv = (health?.image_provider || 'motion_cards').toLowerCase();
+  const imgProv = (health?.agent_models?.visual?.active_provider || health?.image_provider || 'motion_cards').toLowerCase();
   const activeVisual =
     imgProv === 'gemini_imagen' && hasGemini
       ? 'gemini_imagen'
       : imgProv === 'openai_image' && hasOpenAI
       ? 'openai_image'
       : 'local_vector';
+
+  const am = health?.agent_models;
+  const customAgentSummary = am
+    ? [
+        am.script?.requested_provider && am.script.requested_provider !== 'auto'
+          ? `Script: ${am.script.active_provider}`
+          : null,
+        am.factcheck?.requested_provider && am.factcheck.requested_provider !== 'auto'
+          ? `QA: ${am.factcheck.active_provider}`
+          : null,
+        am.analytics?.requested_provider && am.analytics.requested_provider !== 'auto'
+          ? `Growth: ${am.analytics.active_provider}`
+          : null,
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : '';
 
   const stages: Array<{
     num: string;
@@ -86,7 +103,9 @@ export const ActiveEnginesBar: React.FC<Props> = ({ health, langUI, onOpenSettin
           state: !hasLiveLlm ? 'active' : 'fallback',
         },
       ],
-      summary: hasLiveLlm
+      summary: customAgentSummary
+        ? `${customAgentSummary} (per-agent routing)`
+        : hasLiveLlm
         ? langUI === 'bn'
           ? 'কানেক্টেড AI কাজ করছে; বন্ধ হলে পরেরটি অটো চলবে'
           : 'Live AI active; auto-falls back if quota/key fails'
