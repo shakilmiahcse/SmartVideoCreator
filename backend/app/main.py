@@ -1028,6 +1028,7 @@ async def oauth_platform_status(
     origin = _build_public_origin(request)
     yt = get_platform_oauth_config("youtube", user["id"])
     meta = get_platform_oauth_config("meta", user["id"])
+    ig = get_platform_oauth_config("instagram", user["id"])
     tt = get_platform_oauth_config("tiktok", user["id"])
     return {
         "youtube": {
@@ -1037,6 +1038,10 @@ async def oauth_platform_status(
         "meta": {
             "app_ready": bool(meta["client_id"] and meta["client_secret"]),
             "redirect_uri": f"{origin}/api/oauth/meta/callback",
+        },
+        "instagram": {
+            "app_ready": bool(ig["client_id"] and ig["client_secret"]),
+            "redirect_uri": f"{origin}/api/oauth/instagram/callback",
         },
         "tiktok": {
             "app_ready": bool(tt["client_id"] and tt["client_secret"]),
@@ -1337,6 +1342,7 @@ async def meta_select_page(
         updates["meta_ig_account_id"] = chosen["ig_id"]
         updates["instagram_username"] = chosen.get("ig_username") or chosen["ig_id"]
         updates["meta_access_token"] = chosen["access_token"]
+        updates["instagram_auth_type"] = "fb_login"
     update_settings(updates, user_id=user["id"])
     return {
         "ok": True,
@@ -1346,6 +1352,125 @@ async def meta_select_page(
         + (f" + Instagram @{chosen['ig_username']}" if chosen.get("ig_username") else "")
         + " ✓",
     }
+
+
+# ---------------- DIRECT INSTAGRAM LOGIN OAUTH 2.0 (NO FACEBOOK PAGE REQUIRED!) ---------------- #
+@app.post("/api/oauth/instagram/start")
+async def instagram_oauth_start(
+    request: Request,
+    payload: Dict[str, str],
+    user: Dict[str, Any] = Depends(require_approved_user),
+) -> Dict[str, Any]:
+    cfg = get_platform_oauth_config("instagram", user["id"])
+    app_id = (payload.get("instagram_app_id") or cfg["client_id"]).strip()
+    sec_in = (payload.get("instagram_app_secret") or "").strip()
+    app_sec = cfg["client_secret"] if ("•" in sec_in or not sec_in) else sec_in
+    redirect_uri = f"{_build_public_origin(request)}/api/oauth/instagram/callback"
+
+    if not app_id or not app_sec:
+        return {"needs_app_setup": True, "provider": "instagram", "redirect_uri": redirect_uri}
+
+    update_settings({"instagram_app_id": app_id, "instagram_app_secret": app_sec}, user_id=user["id"])
+    if user.get("role") == "admin":
+        update_settings({"instagram_app_id": app_id, "instagram_app_secret": app_sec}, user_id=None)
+
+    state = create_access_token(user["id"], redirect_uri, "ig_oauth")
+    params = urlencode(
+        {
+            "enable_fb_login": "0",
+            "force_authentication": "1",
+            "client_id": app_id,
+            "redirect_uri": redirect_uri,
+            "response_type": "code",
+            "scope": "instagram_business_basic,instagram_business_content_publish",
+            "state": state,
+        }
+    )
+    return {
+        "needs_app_setup": False,
+        "auth_url": f"https://www.instagram.com/oauth/authorize?{params}",
+        "redirect_uri": redirect_uri,
+    }
+
+
+@app.get("/api/oauth/instagram/callback")
+async def instagram_oauth_callback(
+    request: Request,
+    code: str = "",
+    state: str = "",
+    error: str = "",
+    error_description: str = "",
+):
+    if error or error_description:
+        return RedirectResponse(url=f"/?tab=settings&ig_oauth=error&msg={quote((error_description or error)[:140])}")
+
+    payload = decode_access_token(state) if state else None
+    if not payload or payload.get("role") != "ig_oauth" or not code:
+        return RedirectResponse(url="/?tab=settings&ig_oauth=error&msg=Invalid+or+expired+Instagram+OAuth+state")
+
+    uid = int(payload["uid"])
+    redirect_uri = str(payload.get("email") or f"{_build_public_origin(request)}/api/oauth/instagram/callback")
+    cfg = get_platform_oauth_config("instagram", uid)
+    app_id = cfg["client_id"]
+    app_sec = cfg["client_secret"]
+    clean_code = code.rstrip("#_")
+
+    try:
+        async with httpx.AsyncClient(timeout=20) as client:
+            # 1. Exchange code for short-lived Instagram token
+            t1 = await client.post(
+                "https://api.instagram.com/oauth/access_token",
+                data={
+                    "client_id": app_id,
+                    "client_secret": app_sec,
+                    "grant_type": "authorization_code",
+                    "redirect_uri": redirect_uri,
+                    "code": clean_code,
+                },
+            )
+            d1 = t1.json()
+            short_tok = d1.get("access_token") or ""
+            ig_user_id = str(d1.get("user_id") or "")
+            if t1.status_code != 200 or not short_tok:
+                err = d1.get("error_message") or d1.get("error", {}).get("message") or f"HTTP {t1.status_code}"
+                return RedirectResponse(url=f"/?tab=settings&ig_oauth=error&msg={quote(str(err)[:140])}")
+
+            # 2. Upgrade to 60-day long-lived Instagram token
+            final_tok = short_tok
+            t2 = await client.get(
+                "https://graph.instagram.com/access_token",
+                params={
+                    "grant_type": "ig_exchange_token",
+                    "client_secret": app_sec,
+                    "access_token": short_tok,
+                },
+            )
+            if t2.status_code == 200 and t2.json().get("access_token"):
+                final_tok = t2.json()["access_token"]
+
+            # 3. Fetch Instagram @username & canonical IG User ID
+            ig_username = ig_user_id
+            me_r = await client.get(
+                "https://graph.instagram.com/v20.0/me",
+                params={"fields": "user_id,username", "access_token": final_tok},
+            )
+            if me_r.status_code == 200:
+                me_data = me_r.json()
+                ig_user_id = str(me_data.get("user_id") or me_data.get("id") or ig_user_id)
+                ig_username = str(me_data.get("username") or ig_username)
+
+            update_settings(
+                {
+                    "meta_ig_account_id": ig_user_id,
+                    "instagram_username": ig_username,
+                    "meta_access_token": final_tok,
+                    "instagram_auth_type": "ig_login",
+                },
+                user_id=uid,
+            )
+            return RedirectResponse(url=f"/?tab=settings&ig_oauth=ok&username={quote(ig_username)}")
+    except Exception as exc:
+        return RedirectResponse(url=f"/?tab=settings&ig_oauth=error&msg={quote(str(exc)[:140])}")
 
 
 # ---------------- TIKTOK 1-CLICK OAUTH 2.0 ---------------- #

@@ -213,7 +213,10 @@ DEFAULT_SETTINGS: Dict[str, Dict[str, Any]] = {
     "meta_app_secret": {"value": "", "category": "publishing", "secret": True, "label": "Meta App Secret (1-Click FB + IG Login)", "recommended": "Generates never-expiring Page Token"},
     "meta_access_token": {"value": "", "category": "publishing", "secret": True, "label": "Instagram / Meta Access Token", "recommended": "Optional IG Business"},
     "meta_ig_account_id": {"value": "", "category": "publishing", "secret": False, "label": "Instagram Business Account ID", "recommended": "Numeric IG Business ID"},
-    "instagram_username": {"value": "", "category": "publishing", "secret": False, "label": "Connected Instagram Handle", "recommended": "Auto-detected via Meta Login"},
+    "instagram_username": {"value": "", "category": "publishing", "secret": False, "label": "Connected Instagram Handle", "recommended": "Auto-detected via Instagram Login"},
+    "instagram_app_id": {"value": "", "category": "publishing", "secret": False, "label": "Instagram App ID (Direct Instagram Login)", "recommended": "1-time setup for direct Instagram login"},
+    "instagram_app_secret": {"value": "", "category": "publishing", "secret": True, "label": "Instagram App Secret (Direct Instagram Login)", "recommended": "1-time setup for direct Instagram login"},
+    "instagram_auth_type": {"value": "fb_login", "category": "publishing", "secret": False, "label": "Instagram OAuth Mode", "recommended": "ig_login or fb_login"},
     "facebook_page_id": {"value": "", "category": "publishing", "secret": False, "label": "Facebook Page ID", "recommended": "Your Facebook Page ID"},
     "facebook_page_name": {"value": "", "category": "publishing", "secret": False, "label": "Connected Facebook Page Name", "recommended": "Auto-detected via Facebook Login"},
     "facebook_page_access_token": {"value": "", "category": "publishing", "secret": True, "label": "Facebook Page Access Token", "recommended": "Meta Page Token for Reels"},
@@ -903,6 +906,7 @@ def get_platform_oauth_config(provider: str, user_id: Optional[int] = None) -> D
     mapping = {
         "youtube": ("youtube_client_id", "youtube_client_secret", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"),
         "meta": ("meta_app_id", "meta_app_secret", "META_APP_ID", "META_APP_SECRET"),
+        "instagram": ("instagram_app_id", "instagram_app_secret", "INSTAGRAM_APP_ID", "INSTAGRAM_APP_SECRET"),
         "tiktok": ("tiktok_client_key", "tiktok_client_secret", "TIKTOK_CLIENT_KEY", "TIKTOK_CLIENT_SECRET"),
     }
     id_key, sec_key, env_id, env_sec = mapping[provider]

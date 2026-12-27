@@ -337,12 +337,17 @@ async def upload_to_instagram_reels(reel: Dict[str, Any], settings: Dict[str, st
         }
 
     caption = (reel.get("caption") or reel.get("title") or "")[:2100]
+    graph_host = (
+        "https://graph.instagram.com/v20.0"
+        if settings.get("instagram_auth_type", "fb_login") == "ig_login"
+        else "https://graph.facebook.com/v20.0"
+    )
 
     try:
         async with httpx.AsyncClient(timeout=60) as client:
             # Step 1: Create Reels media container
             c_r = await client.post(
-                f"https://graph.facebook.com/v20.0/{ig_id}/media",
+                f"{graph_host}/{ig_id}/media",
                 data={
                     "media_type": "REELS",
                     "video_url": public_url,
@@ -364,7 +369,7 @@ async def upload_to_instagram_reels(reel: Dict[str, Any], settings: Dict[str, st
             for _ in range(20):
                 await asyncio.sleep(3)
                 st_r = await client.get(
-                    f"https://graph.facebook.com/v20.0/{creation_id}",
+                    f"{graph_host}/{creation_id}",
                     params={"fields": "status_code,status", "access_token": token},
                 )
                 st_data = st_r.json()
@@ -383,7 +388,7 @@ async def upload_to_instagram_reels(reel: Dict[str, Any], settings: Dict[str, st
 
             # Step 3: Publish Reel live
             p_r = await client.post(
-                f"https://graph.facebook.com/v20.0/{ig_id}/media_publish",
+                f"{graph_host}/{ig_id}/media_publish",
                 data={"creation_id": creation_id, "access_token": token},
             )
             p_data = p_r.json()
@@ -395,7 +400,7 @@ async def upload_to_instagram_reels(reel: Dict[str, Any], settings: Dict[str, st
             permalink = f"https://www.instagram.com/reel/{media_id}/"
             try:
                 pm_r = await client.get(
-                    f"https://graph.facebook.com/v20.0/{media_id}",
+                    f"{graph_host}/{media_id}",
                     params={"fields": "permalink", "access_token": token},
                 )
                 if pm_r.status_code == 200 and pm_r.json().get("permalink"):
@@ -876,14 +881,17 @@ async def test_instagram_connection(settings: Dict[str, str]) -> Dict[str, Any]:
     token = settings.get("meta_access_token", "").strip()
     if not ig_id or not token:
         return {"ok": False, "message": "Enter both Instagram Business Account ID and Access Token."}
+    is_ig_login = settings.get("instagram_auth_type", "fb_login") == "ig_login"
+    graph_url = "https://graph.instagram.com/v20.0/me" if is_ig_login else f"https://graph.facebook.com/v20.0/{ig_id}"
+    fields = "user_id,username" if is_ig_login else "id,username"
     try:
         async with httpx.AsyncClient(timeout=12) as client:
             r = await client.get(
-                f"https://graph.facebook.com/v20.0/{ig_id}",
-                params={"fields": "id,username", "access_token": token},
+                graph_url,
+                params={"fields": fields, "access_token": token},
             )
             data = r.json()
-            if r.status_code == 200 and data.get("id"):
+            if r.status_code == 200 and (data.get("id") or data.get("user_id")):
                 uname = data.get("username", ig_id)
                 return {"ok": True, "message": f"Connected to Instagram @{uname} ✓"}
             err = data.get("error", {}).get("message", f"HTTP {r.status_code}")

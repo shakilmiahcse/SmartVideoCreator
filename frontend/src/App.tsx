@@ -214,6 +214,16 @@ export default function App() {
         swal.toast(`Meta connect error: ${msg}`, 'danger');
         window.history.replaceState({}, '', '/');
       }
+      const igStatus = params.get('ig_oauth');
+      if (igStatus === 'ok') {
+        const uname = params.get('username') || 'Instagram';
+        swal.toast(`Instagram @${uname} connected ✓`, 'success');
+        window.history.replaceState({}, '', '/');
+      } else if (igStatus === 'error') {
+        const msg = params.get('msg') || 'Instagram OAuth failed';
+        swal.toast(`Instagram connect error: ${msg}`, 'danger');
+        window.history.replaceState({}, '', '/');
+      }
       const ttStatus = params.get('tt_oauth');
       if (ttStatus === 'ok') {
         const name = params.get('name') || 'TikTok';

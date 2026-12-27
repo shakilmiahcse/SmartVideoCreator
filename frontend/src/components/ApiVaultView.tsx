@@ -76,7 +76,7 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
 
   // 1-Time OAuth App Setup Modal (only shown if Admin hasn't configured platform OAuth App ID/Secret yet)
   const [oauthSetupModal, setOauthSetupModal] = useState<null | {
-    provider: 'meta' | 'youtube' | 'tiktok';
+    provider: 'meta' | 'instagram' | 'youtube' | 'tiktok';
     redirectUri: string;
   }>(null);
   const [oauthAppIdInput, setOauthAppIdInput] = useState('');
@@ -121,7 +121,7 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
     }
   };
 
-  const handleOneClickSocialLogin = async (provider: 'meta' | 'youtube' | 'tiktok') => {
+  const handleOneClickSocialLogin = async (provider: 'meta' | 'instagram' | 'youtube' | 'tiktok') => {
     setConnectingProvider(provider);
     try {
       const res =
@@ -129,6 +129,8 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
           ? await api.startYouTubeOAuth()
           : provider === 'meta'
           ? await api.startMetaOAuth()
+          : provider === 'instagram'
+          ? await api.startInstagramOAuth()
           : await api.startTikTokOAuth();
 
       if (res.needs_app_setup) {
@@ -137,6 +139,8 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
             ? form.youtube_client_id || ''
             : provider === 'meta'
             ? form.meta_app_id || ''
+            : provider === 'instagram'
+            ? form.instagram_app_id || ''
             : form.tiktok_client_key || ''
         );
         setOauthAppSecInput('');
@@ -172,6 +176,11 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
           ? await api.startMetaOAuth({
               meta_app_id: oauthAppIdInput.trim(),
               meta_app_secret: oauthAppSecInput.trim(),
+            })
+          : prov === 'instagram'
+          ? await api.startInstagramOAuth({
+              instagram_app_id: oauthAppIdInput.trim(),
+              instagram_app_secret: oauthAppSecInput.trim(),
             })
           : await api.startTikTokOAuth({
               tiktok_client_key: oauthAppIdInput.trim(),
@@ -649,7 +658,7 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
                   <>
                     <button
                       type="button"
-                      onClick={openPagePicker}
+                      onClick={() => handleOneClickSocialLogin('instagram')}
                       className="flex-1 rounded-xl border border-slate-700 bg-[#0A0D14] px-3.5 py-2.5 text-xs font-bold text-white hover:border-[#C8FF00]/60 cursor-pointer"
                     >
                       {langUI === 'bn' ? 'অ্যাকাউন্ট পরিবর্তন করুন' : 'Switch Account'}
@@ -665,12 +674,12 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
                 ) : (
                   <button
                     type="button"
-                    disabled={connectingProvider === 'meta'}
-                    onClick={() => handleOneClickSocialLogin('meta')}
+                    disabled={connectingProvider === 'instagram'}
+                    onClick={() => handleOneClickSocialLogin('instagram')}
                     className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#833AB4] via-[#FD1D1D] to-[#F77737] px-4 py-3 text-xs font-extrabold text-white shadow-sm transition hover:opacity-95 disabled:opacity-60 cursor-pointer"
                   >
-                    {connectingProvider === 'meta' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Share2 className="h-4 w-4" />}
-                    {langUI === 'bn' ? 'Instagram দিয়ে কানেক্ট করুন' : 'Continue with Instagram'}
+                    {connectingProvider === 'instagram' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Share2 className="h-4 w-4" />}
+                    {langUI === 'bn' ? 'Instagram দিয়ে সরাসরি লগইন করুন' : 'Continue with Instagram'}
                   </button>
                 )}
               </div>
@@ -832,7 +841,18 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
                       }}
                       className="rounded-xl border border-blue-500/40 bg-blue-500/10 px-3.5 py-2 text-xs font-bold text-blue-400 hover:bg-blue-500/20 cursor-pointer"
                     >
-                      Meta App (FB + IG)
+                      Facebook App
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOauthAppIdInput(form.instagram_app_id || '');
+                        setOauthAppSecInput('');
+                        setOauthSetupModal({ provider: 'instagram', redirectUri: `${window.location.origin}/api/oauth/instagram/callback` });
+                      }}
+                      className="rounded-xl border border-pink-500/40 bg-pink-500/10 px-3.5 py-2 text-xs font-bold text-pink-400 hover:bg-pink-500/20 cursor-pointer"
+                    >
+                      Instagram App
                     </button>
                     <button
                       type="button"
@@ -1916,8 +1936,12 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
               : '1-Time YouTube Login Setup Guide'
             : oauthSetupModal?.provider === 'meta'
             ? langUI === 'bn'
-              ? 'Facebook ও Instagram ১-কালীন লগইন সেটআপ গাইড'
-              : '1-Time Facebook & Instagram Login Setup Guide'
+              ? 'Facebook ১-কালীন লগইন সেটআপ গাইড'
+              : '1-Time Facebook Login Setup Guide'
+            : oauthSetupModal?.provider === 'instagram'
+            ? langUI === 'bn'
+              ? 'Instagram সরাসরি লগইন সেটআপ গাইড'
+              : '1-Time Direct Instagram Login Setup Guide'
             : langUI === 'bn'
             ? 'TikTok ১-কালীন লগইন সেটআপ গাইড'
             : '1-Time TikTok Login Setup Guide'
@@ -1988,6 +2012,33 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
                     bn: 'নিচের দুটি ঘরে App ID ও App Secret বসিয়ে "সেভ করে লগইনে যান →" ক্লিক করুন। Facebook লগইন করে পারমিশন দিলেই আপনার সব পেজ ও লিংক করা Instagram চলে আসবে!',
                     en: 'Paste App ID & App Secret below and click "Save & Continue to Login →". Approve permissions and pick your Facebook Page (+ linked Instagram)!',
                     path: 'ReelForge → Save & Login → Pick Your Page ✓',
+                  },
+                ]
+              : prov === 'instagram'
+              ? [
+                  {
+                    bn: 'আপনার Meta Developer অ্যাপটি খুলুন → ড্যাশবোর্ড থেকে "Instagram" প্রোডাক্টের পাশে Set up ক্লিক করুন → বাম মেনুতে "API setup with Instagram login"-এ যান।',
+                    en: 'Open your Meta Developer App → add the "Instagram" product → open "API setup with Instagram login" in the left menu.',
+                    path: 'Meta App → Add Product → Instagram → API setup with Instagram login',
+                    linkUrl: 'https://developers.facebook.com/apps/',
+                    linkLabelBn: 'Meta অ্যাপ খুলুন ↗',
+                    linkLabelEn: 'Open Meta App ↗',
+                  },
+                  {
+                    bn: 'নিচে "Set up Instagram business login"-এ ক্লিক করুন → OAuth Redirect URIs ঘরে নিচের লিংকটি হুবহু বসিয়ে Save করুন (এতে Facebook পেজ ছাড়াই সরাসরি Instagram-এ লগইন হবে!):',
+                    en: 'Click "Set up Instagram business login" → paste this exact URL into OAuth Redirect URIs and Save (logs straight into Instagram without needing a Facebook Page!):',
+                    path: 'Instagram → API setup with Instagram login → OAuth Redirect URIs',
+                    copyText: rUri,
+                  },
+                  {
+                    bn: 'একই পেজের উপরে থাকা "Instagram App ID" এবং "Instagram App Secret" কপি করুন *(সতর্কতা: এটি Facebook App ID থেকে আলাদা — Instagram পেজের ভেতরেরটাই নিতে হবে!)*।',
+                    en: 'Copy the "Instagram App ID" and "Instagram App Secret" shown at the top of that exact Instagram page (note: separate from Facebook App ID!).',
+                    path: 'Instagram → API setup with Instagram login → Instagram App ID & Secret',
+                  },
+                  {
+                    bn: 'নিচের দুটি ঘরে Instagram App ID ও Secret বসিয়ে "সেভ করে লগইনে যান →" ক্লিক করুন — সরাসরি instagram.com লগইন স্ক্রিন খুলবে! *(অ্যাকাউন্টটি Professional/Creator হতে হবে)*।',
+                    en: 'Paste Instagram App ID & Secret below and click "Save & Continue to Login →" — instagram.com login opens directly! (Make sure your IG is Professional/Creator).',
+                    path: 'ReelForge → Save → Instagram.com Login → Allow ✓',
                   },
                 ]
               : prov === 'youtube'
@@ -2114,7 +2165,13 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
               <div className="grid grid-cols-1 gap-3 rounded-2xl border border-[#C8FF00]/30 bg-[#0A0D14] p-4 sm:grid-cols-2">
                 <div>
                   <label className="mb-1.5 block text-xs font-bold text-white">
-                    {prov === 'youtube' ? 'Google OAuth Client ID' : prov === 'meta' ? 'Meta App ID' : 'TikTok Client Key'}
+                    {prov === 'youtube'
+                      ? 'Google OAuth Client ID'
+                      : prov === 'meta'
+                      ? 'Facebook (Meta) App ID'
+                      : prov === 'instagram'
+                      ? 'Instagram App ID'
+                      : 'TikTok Client Key'}
                   </label>
                   <input
                     type="text"
@@ -2123,13 +2180,19 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
                     data-lpignore="true"
                     value={oauthAppIdInput}
                     onChange={(e) => setOauthAppIdInput(e.target.value)}
-                    placeholder={prov === 'youtube' ? 'xxxx.apps.googleusercontent.com' : prov === 'meta' ? 'e.g. 9284719204...' : 'aw...'}
+                    placeholder={prov === 'youtube' ? 'xxxx.apps.googleusercontent.com' : prov === 'tiktok' ? 'aw...' : 'e.g. 9284719204...'}
                     className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3.5 py-2.5 font-mono text-xs text-white focus:border-[#C8FF00] focus:outline-none"
                   />
                 </div>
                 <div>
                   <label className="mb-1.5 block text-xs font-bold text-white">
-                    {prov === 'youtube' ? 'Google OAuth Client Secret' : prov === 'meta' ? 'Meta App Secret' : 'TikTok Client Secret'}
+                    {prov === 'youtube'
+                      ? 'Google OAuth Client Secret'
+                      : prov === 'meta'
+                      ? 'Facebook (Meta) App Secret'
+                      : prov === 'instagram'
+                      ? 'Instagram App Secret'
+                      : 'TikTok Client Secret'}
                   </label>
                   <input
                     type="text"

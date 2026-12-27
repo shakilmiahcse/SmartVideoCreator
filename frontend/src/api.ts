@@ -187,6 +187,7 @@ export const api = {
     request<{
       youtube: { app_ready: boolean; redirect_uri: string };
       meta: { app_ready: boolean; redirect_uri: string };
+      instagram: { app_ready: boolean; redirect_uri: string };
       tiktok: { app_ready: boolean; redirect_uri: string };
     }>('/api/oauth/status'),
   startYouTubeOAuth: (data?: { youtube_client_id?: string; youtube_client_secret?: string }) =>
@@ -196,6 +197,11 @@ export const api = {
     }),
   startMetaOAuth: (data?: { meta_app_id?: string; meta_app_secret?: string }) =>
     request<{ needs_app_setup?: boolean; auth_url?: string; redirect_uri: string }>('/api/oauth/meta/start', {
+      method: 'POST',
+      body: JSON.stringify(data || {}),
+    }),
+  startInstagramOAuth: (data?: { instagram_app_id?: string; instagram_app_secret?: string }) =>
+    request<{ needs_app_setup?: boolean; auth_url?: string; redirect_uri: string }>('/api/oauth/instagram/start', {
       method: 'POST',
       body: JSON.stringify(data || {}),
     }),
