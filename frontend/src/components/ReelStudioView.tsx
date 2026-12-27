@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   CheckCircle2,
   Clapperboard,
+  CopyPlus,
   Download,
   Edit3,
   FileText,
@@ -11,12 +12,14 @@ import {
   Music,
   Play,
   RefreshCw,
+  RotateCcw,
   Send,
   ShieldCheck,
   Terminal,
   Trash2,
   UploadCloud,
   Wand2,
+  Workflow,
 } from 'lucide-react';
 import { api } from '../api';
 import type { HealthData, HookItem, ReelItem, TabKey, TopicItem } from '../types';
@@ -26,6 +29,7 @@ import { BGM_OPTIONS, QuickEditReelModal } from './ui/QuickEditReelModal';
 import { Select2 } from './ui/Select2';
 import { PLATFORM_META, SocialBadgeIcon } from './ui/SocialIcons';
 import { useSwal } from './ui/SweetAlert';
+import { WorkflowNodeCanvas } from './ui/WorkflowNodeCanvas';
 
 interface Props {
   health: HealthData | null;
@@ -118,17 +122,6 @@ const renderStyleCards = (isLight: boolean) => {
   ];
 };
 
-const PIPELINE_STEPS = [
-  { key: 'strategy_hook', label: 'Idea' },
-  { key: 'script_agent', label: 'Script' },
-  { key: 'fact_check', label: 'Check' },
-  { key: 'voiceover_agent', label: 'Voice' },
-  { key: 'visual_agent', label: 'Visuals' },
-  { key: 'frame_check', label: 'Review' },
-  { key: 'ffmpeg_render', label: 'Export' },
-  { key: 'awaiting_approval', label: 'Ready' },
-];
-
 export const ReelStudioView: React.FC<Props> = ({
   health,
   reels,
@@ -180,8 +173,10 @@ export const ReelStudioView: React.FC<Props> = ({
   const [syncingTg, setSyncingTg] = useState(false);
 
   const [activeReel, setActiveReel] = useState<ReelItem | null>(null);
-  const [inspectorTab, setInspectorTab] = useState<'preview' | 'script' | 'qa' | 'logs'>('preview');
+  const [inspectorTab, setInspectorTab] = useState<'preview' | 'flow' | 'script' | 'qa' | 'logs'>('preview');
   const [previewMode, setPreviewMode] = useState<'video' | 'cover'>('video');
+  const [retrying, setRetrying] = useState(false);
+  const [cloning, setCloning] = useState(false);
 
   useEffect(() => {
     if (!selectedReelId && reels.length > 0) {
@@ -370,6 +365,39 @@ export const ReelStudioView: React.FC<Props> = ({
       }
     } finally {
       setSyncingTg(false);
+    }
+  };
+
+  const handleRetryActive = async () => {
+    if (!activeReel) return;
+    setRetrying(true);
+    try {
+      const updated = await api.retryReel(activeReel.id);
+      setActiveReel(updated);
+      setInspectorTab('flow');
+      swal.toast(langUI === 'bn' ? `ভিডিও #${activeReel.id} আবার রান হচ্ছে ↻` : `Retrying Reel #${activeReel.id} ↻`, 'success');
+      onRefreshAll();
+    } catch (err) {
+      swal.toast(err instanceof Error ? err.message : 'Retry failed', 'danger');
+    } finally {
+      setRetrying(false);
+    }
+  };
+
+  const handleCloneActive = async () => {
+    if (!activeReel) return;
+    setCloning(true);
+    try {
+      const created = await api.duplicateReel(activeReel.id);
+      setActiveReel(created);
+      onSelectReel(created.id);
+      setInspectorTab('flow');
+      swal.toast(langUI === 'bn' ? `নতুন ক্লোন #${created.id} তৈরি হচ্ছে ✓` : `Cloned into Reel #${created.id} ✓`, 'success');
+      onRefreshAll();
+    } catch (err) {
+      swal.toast(err instanceof Error ? err.message : 'Clone failed', 'danger');
+    } finally {
+      setCloning(false);
     }
   };
 
@@ -900,8 +928,29 @@ export const ReelStudioView: React.FC<Props> = ({
                     className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-bold text-[#C8FF00] hover:border-[#C8FF00]/60 cursor-pointer"
                   >
                     <Edit3 className="h-3.5 w-3.5" />
-                    {langUI === 'bn' ? 'এডিট করুন' : 'Quick Edit'}
+                    {langUI === 'bn' ? 'এডিট' : 'Edit'}
                   </button>
+                  <button
+                    type="button"
+                    disabled={cloning}
+                    onClick={handleCloneActive}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-bold text-slate-200 hover:border-sky-400/60 cursor-pointer"
+                    title={langUI === 'bn' ? 'একই সেটিংসে নতুন ভার্সন বানান' : 'Clone settings into a fresh V2 video'}
+                  >
+                    <CopyPlus className="h-3.5 w-3.5 text-sky-400" />
+                    {langUI === 'bn' ? 'ক্লোন' : 'Clone'}
+                  </button>
+                  {activeReel.status === 'failed' && (
+                    <button
+                      type="button"
+                      disabled={retrying}
+                      onClick={handleRetryActive}
+                      className="glow-lime inline-flex items-center gap-1.5 rounded-xl bg-[#C8FF00] px-3.5 py-2 text-xs font-extrabold text-slate-950 hover:bg-[#d8ff40] cursor-pointer"
+                    >
+                      <RotateCcw className={`h-3.5 w-3.5 ${retrying ? 'animate-spin' : ''}`} />
+                      {langUI === 'bn' ? 'আবার চেষ্টা করুন' : 'Retry'}
+                    </button>
+                  )}
                   {activeReel.status === 'ready_for_approval' && (
                     <>
                       <button
@@ -923,34 +972,33 @@ export const ReelStudioView: React.FC<Props> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-8">
-                {PIPELINE_STEPS.map((st, idx) => {
-                  const pct = ((idx + 1) / PIPELINE_STEPS.length) * 100;
-                  const done = activeReel.progress >= pct - 4;
-                  const current = activeReel.current_step === st.key;
-                  return (
-                    <div
-                      key={st.key}
-                      className={`rounded-lg border px-1.5 py-1.5 text-center text-[10px] font-bold transition ${
-                        current
-                          ? 'border-[#C8FF00] bg-[#C8FF00]/15 text-[#C8FF00] animate-pulse'
-                          : done
-                          ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
-                          : 'border-slate-800 bg-slate-900/60 text-slate-500'
-                      }`}
-                    >
-                      {st.label}
-                    </div>
-                  );
-                })}
-              </div>
+              {/* Live n8n-Style Node Flow automatically expands when Running or Failed! */}
+              {(activeReel.status === 'running' || activeReel.status === 'queued' || activeReel.status === 'failed') &&
+                activeReel.execution_nodes &&
+                activeReel.execution_nodes.length > 0 && (
+                  <WorkflowNodeCanvas
+                    reelId={activeReel.id}
+                    title={activeReel.title}
+                    nodes={activeReel.execution_nodes}
+                    failedNode={activeReel.failed_node}
+                    errorMessage={activeReel.error_message}
+                    diagnosis={activeReel.error_diagnosis}
+                    totalDurationMs={activeReel.total_duration_ms}
+                    theme={theme}
+                    langUI={langUI}
+                    retrying={retrying}
+                    onRetry={handleRetryActive}
+                    onFixNavigate={onNavigate}
+                  />
+                )}
 
-              <div className="flex gap-1.5 border-b border-slate-800 pb-2.5">
+              <div className="flex flex-wrap gap-1.5 border-b border-slate-800 pb-2.5">
                 {[
                   { id: 'preview', label: 'Preview', icon: Play },
+                  { id: 'flow', label: langUI === 'bn' ? 'নোড ফ্লো (n8n)' : 'Node Flow', icon: Workflow },
                   { id: 'script', label: `Scenes (${activeReel.script?.scenes?.length || 0})`, icon: FileText },
                   { id: 'qa', label: 'QA Audit', icon: ShieldCheck },
-                  { id: 'logs', label: 'Logs', icon: Terminal },
+                  { id: 'logs', label: `Logs (${activeReel.logs?.length || 0})`, icon: Terminal },
                 ].map((t) => {
                   const Icon = t.icon;
                   return (
@@ -969,6 +1017,23 @@ export const ReelStudioView: React.FC<Props> = ({
                   );
                 })}
               </div>
+
+              {inspectorTab === 'flow' && activeReel.execution_nodes && activeReel.execution_nodes.length > 0 && (
+                <WorkflowNodeCanvas
+                  reelId={activeReel.id}
+                  title={activeReel.title}
+                  nodes={activeReel.execution_nodes}
+                  failedNode={activeReel.failed_node}
+                  errorMessage={activeReel.error_message}
+                  diagnosis={activeReel.error_diagnosis}
+                  totalDurationMs={activeReel.total_duration_ms}
+                  theme={theme}
+                  langUI={langUI}
+                  retrying={retrying}
+                  onRetry={handleRetryActive}
+                  onFixNavigate={onNavigate}
+                />
+              )}
 
               {inspectorTab === 'preview' && (
                 <div className="grid grid-cols-1 gap-5 md:grid-cols-12">

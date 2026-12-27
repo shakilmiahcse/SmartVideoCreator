@@ -157,6 +157,48 @@ export interface PipelineLog {
   created_at: string;
 }
 
+export interface ExecutionNode {
+  key: string;
+  num: string;
+  label: string;
+  bn: string;
+  agent: string;
+  status: 'completed' | 'running' | 'failed' | 'skipped' | 'pending';
+  message: string;
+  duration_ms: number;
+  engine: string;
+  timestamp: string;
+  meta: Record<string, unknown>;
+}
+
+export interface ErrorDiagnosis {
+  category: string;
+  title_en: string;
+  title_bn: string;
+  fix_en: string;
+  fix_bn: string;
+  fix_tab: TabKey;
+}
+
+export interface WorkflowExecution {
+  id: number;
+  title: string;
+  topic: string;
+  style: string;
+  language: string;
+  status: string;
+  progress: number;
+  current_step: string;
+  failed_node: string;
+  error_message: string;
+  error_diagnosis?: ErrorDiagnosis | null;
+  total_duration_ms: number;
+  nodes: ExecutionNode[];
+  logs: PipelineLog[];
+  created_at: string;
+  updated_at: string;
+}
+
 export interface ReelItem {
   id: number;
   title: string;
@@ -202,6 +244,10 @@ export interface ReelItem {
   created_at: string;
   updated_at: string;
   logs?: PipelineLog[];
+  execution_nodes?: ExecutionNode[];
+  failed_node?: string;
+  error_diagnosis?: ErrorDiagnosis | null;
+  total_duration_ms?: number;
 }
 
-export type TabKey = 'dashboard' | 'studio' | 'calendar' | 'strategy' | 'approvals' | 'analytics' | 'settings' | 'admin';
+export type TabKey = 'dashboard' | 'studio' | 'calendar' | 'executions' | 'strategy' | 'approvals' | 'analytics' | 'settings' | 'admin';

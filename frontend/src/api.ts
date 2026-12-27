@@ -6,10 +6,12 @@ import type {
   ReelItem,
   ReelScene,
   ResearchOutlier,
+  SchedulerRunItem,
   SchedulerStatus,
   SettingItem,
   TopicItem,
   UserProfile,
+  WorkflowExecution,
   WorkspaceItem,
 } from './types';
 
@@ -127,6 +129,18 @@ export const api = {
 
   // 24/7 Scheduler & Live Metrics Sync
   getSchedulerStatus: () => request<SchedulerStatus>('/api/scheduler/status'),
+  getExecutions: (params?: { status?: string; search?: string; limit?: number }) => {
+    const qs = new URLSearchParams();
+    if (params?.status) qs.set('status', params.status);
+    if (params?.search) qs.set('search', params.search);
+    if (params?.limit) qs.set('limit', String(params.limit));
+    const q = qs.toString();
+    return request<{
+      items: WorkflowExecution[];
+      scheduler_runs: SchedulerRunItem[];
+      summary: { total: number; success: number; failed: number; running: number };
+    }>(`/api/executions${q ? `?${q}` : ''}`);
+  },
   syncLiveMetrics: () =>
     request<{
       ok: boolean;
@@ -285,6 +299,8 @@ export const api = {
   ) => request<ReelItem>(`/api/reels/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
   rerenderReel: (id: number) =>
     request<{ ok: boolean; reel_id: number; message: string }>(`/api/reels/${id}/rerender`, { method: 'POST' }),
+  retryReel: (id: number) => request<ReelItem>(`/api/reels/${id}/retry`, { method: 'POST' }),
+  duplicateReel: (id: number) => request<ReelItem>(`/api/reels/${id}/duplicate`, { method: 'POST' }),
   approveReel: (
     id: number,
     payload: { action: 'approve' | 'reject'; scheduled_date?: string; scheduled_time?: string; platforms?: string[] }

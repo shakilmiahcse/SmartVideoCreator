@@ -66,6 +66,7 @@ from app.services.auth_service import (
 )
 from app.services.bgm_service import BGM_MOODS
 from app.services.demo_seed_service import seed_rich_demo_data
+from app.services.diagnostics_service import AGENT_TO_STEP_KEY, PIPELINE_NODES, diagnose_error
 from app.services.llm_service import generate_analytics_feedback, resolve_active_llm, test_llm_provider
 from app.services.pipeline_service import execute_reel_pipeline, rerender_reel_from_saved_script
 from app.services.publisher_service import (
@@ -134,6 +135,99 @@ def _set_auth_cookie(response: Response, token: str) -> None:
     )
 
 
+def _build_execution_nodes(reel_dict: Dict[str, Any], logs: list[Dict[str, Any]]) -> Dict[str, Any]:
+    """Builds an n8n-style structured node graph status & smart error diagnosis from a reel's logs."""
+    log_by_step: Dict[str, Dict[str, Any]] = {}
+    failed_step_key = ""
+    total_ms = 0
+
+    for l in logs:
+        meta = l.get("meta") or {}
+        skey = meta.get("step_key") or AGENT_TO_STEP_KEY.get(l.get("agent_name", ""), "")
+        if l.get("status") == "failed":
+            failed_step_key = meta.get("failed_step") or skey or reel_dict.get("current_step") or "script_agent"
+            log_by_step[failed_step_key] = l
+        elif skey:
+            log_by_step[skey] = l
+        if isinstance(meta.get("duration_ms"), (int, float)):
+            total_ms += int(meta["duration_ms"])
+
+    reel_status = reel_dict.get("status", "")
+    cur_step = reel_dict.get("current_step", "")
+    progress = int(reel_dict.get("progress") or 0)
+    is_direct = reel_dict.get("style") == "direct_upload"
+
+    if reel_status == "failed" and not failed_step_key:
+        failed_step_key = cur_step or "ffmpeg_render"
+
+    nodes = []
+    cur_idx = next((i for i, n in enumerate(PIPELINE_NODES) if n["key"] == cur_step), -1)
+    fail_idx = next((i for i, n in enumerate(PIPELINE_NODES) if n["key"] == failed_step_key), -1)
+
+    for idx, nd in enumerate(PIPELINE_NODES):
+        key = nd["key"]
+        l = log_by_step.get(key)
+        meta = (l.get("meta") or {}) if l else {}
+
+        if is_direct and key not in ("ffmpeg_render", "awaiting_approval"):
+            st = "skipped"
+            msg = "Direct uploaded video (AI generation skipped)"
+        elif l and l.get("status") == "failed":
+            st = "failed"
+            msg = l.get("message") or reel_dict.get("error_message") or "Node execution failed"
+        elif reel_status == "failed" and idx == fail_idx:
+            st = "failed"
+            msg = reel_dict.get("error_message") or "Stopped at this node"
+        elif reel_status == "failed" and fail_idx >= 0 and idx > fail_idx:
+            st = "pending"
+            msg = "Not reached (blocked by earlier error)"
+        elif l and l.get("status") == "skipped":
+            st = "skipped"
+            msg = l.get("message", "Skipped")
+        elif l and l.get("status") == "completed":
+            st = "completed"
+            msg = l.get("message", "Completed ✓")
+        elif reel_status in ("running", "queued") and key == cur_step:
+            st = "running"
+            msg = "Processing live right now..."
+        elif reel_status in ("ready_for_approval", "published") or (progress >= 100 and reel_status != "failed"):
+            st = "completed"
+            msg = "Completed ✓"
+        elif cur_idx > idx:
+            st = "completed"
+            msg = "Completed ✓"
+        else:
+            st = "pending"
+            msg = "Waiting for previous node..."
+
+        nodes.append(
+            {
+                "key": key,
+                "num": nd["num"],
+                "label": nd["label"],
+                "bn": nd["bn"],
+                "agent": nd["agent"],
+                "status": st,
+                "message": msg,
+                "duration_ms": int(meta.get("duration_ms") or 0),
+                "engine": str(meta.get("engine") or ""),
+                "timestamp": l.get("created_at", "") if l else "",
+                "meta": meta,
+            }
+        )
+
+    diagnosis = None
+    if reel_status == "failed" or reel_dict.get("error_message"):
+        diagnosis = diagnose_error(reel_dict.get("error_message") or "", failed_step_key)
+
+    return {
+        "nodes": nodes,
+        "failed_node": failed_step_key if reel_status == "failed" else "",
+        "total_duration_ms": total_ms,
+        "diagnosis": diagnosis,
+    }
+
+
 def _serialize_reel(row: Any, include_logs: bool = False) -> Dict[str, Any]:
     d = dict(row)
     for jf, target, default in [
@@ -155,7 +249,7 @@ def _serialize_reel(row: Any, include_logs: bool = False) -> Dict[str, Any]:
             (d["id"],),
         ).fetchall()
         conn.close()
-        d["logs"] = [
+        serialized_logs = [
             {
                 "id": l["id"],
                 "agent_name": l["agent_name"],
@@ -166,6 +260,12 @@ def _serialize_reel(row: Any, include_logs: bool = False) -> Dict[str, Any]:
             }
             for l in logs
         ]
+        d["logs"] = serialized_logs
+        exec_info = _build_execution_nodes(d, serialized_logs)
+        d["execution_nodes"] = exec_info["nodes"]
+        d["failed_node"] = exec_info["failed_node"]
+        d["error_diagnosis"] = exec_info["diagnosis"]
+        d["total_duration_ms"] = exec_info["total_duration_ms"]
     return d
 
 
@@ -539,6 +639,78 @@ async def api_sync_live_metrics(
 ) -> Dict[str, Any]:
     ws_id = _get_workspace_id(request, user)
     return await sync_live_metrics_for_user(user["id"], ws_id)
+
+
+# ---------------- N8N-STYLE EXECUTIONS & ERROR LOGS ---------------- #
+@app.get("/api/executions")
+async def list_executions(
+    request: Request,
+    status: str = "",
+    search: str = "",
+    limit: int = 30,
+    user: Dict[str, Any] = Depends(require_approved_user),
+) -> Dict[str, Any]:
+    """Returns n8n-style workflow execution history with per-node visual states & smart error diagnostics."""
+    ws_id = _get_workspace_id(request, user)
+    conn = get_connection()
+    where, params = ["user_id = ?", "workspace_id = ?"], [user["id"], ws_id]
+    if status.strip():
+        if status == "success":
+            where.append("status IN ('ready_for_approval', 'published')")
+        elif status == "running":
+            where.append("status IN ('queued', 'running')")
+        else:
+            where.append("status = ?")
+            params.append(status.strip())
+    if search.strip():
+        where.append("(title LIKE ? OR topic LIKE ? OR error_message LIKE ?)")
+        q = f"%{search.strip()}%"
+        params.extend([q, q, q])
+    clause = f"WHERE {' AND '.join(where)}"
+    rows = conn.execute(
+        f"SELECT * FROM reels {clause} ORDER BY updated_at DESC, id DESC LIMIT ?",
+        [*params, max(1, min(100, limit))],
+    ).fetchall()
+    sched_rows = conn.execute(
+        "SELECT * FROM scheduler_runs WHERE user_id = ? OR user_id = 0 ORDER BY id DESC LIMIT 25",
+        (user["id"],),
+    ).fetchall()
+    conn.close()
+
+    executions = []
+    for r in rows:
+        item = _serialize_reel(r, include_logs=True)
+        executions.append(
+            {
+                "id": item["id"],
+                "title": item["title"],
+                "topic": item["topic"],
+                "style": item["style"],
+                "language": item["language"],
+                "status": item["status"],
+                "progress": item["progress"],
+                "current_step": item["current_step"],
+                "failed_node": item.get("failed_node", ""),
+                "error_message": item.get("error_message", ""),
+                "error_diagnosis": item.get("error_diagnosis"),
+                "total_duration_ms": item.get("total_duration_ms", 0),
+                "nodes": item.get("execution_nodes", []),
+                "logs": item.get("logs", []),
+                "created_at": item["created_at"],
+                "updated_at": item["updated_at"],
+            }
+        )
+
+    return {
+        "items": executions,
+        "scheduler_runs": [dict(sr) for sr in sched_rows],
+        "summary": {
+            "total": len(executions),
+            "success": sum(1 for e in executions if e["status"] in ("ready_for_approval", "published")),
+            "failed": sum(1 for e in executions if e["status"] == "failed"),
+            "running": sum(1 for e in executions if e["status"] in ("queued", "running")),
+        },
+    }
 
 
 # ---------------- STUDIO HEALTH (APPROVED USERS ONLY) ---------------- #
@@ -1110,6 +1282,85 @@ async def rerender_reel(
         raise HTTPException(404, "Reel not found")
     background_tasks.add_task(rerender_reel_from_saved_script, reel_id, user["id"])
     return {"ok": True, "reel_id": reel_id, "message": "Re-rendering video with your updated script & BGM..."}
+
+
+@app.post("/api/reels/{reel_id}/retry")
+async def retry_reel_pipeline(
+    reel_id: int,
+    background_tasks: BackgroundTasks,
+    user: Dict[str, Any] = Depends(require_approved_user),
+) -> Dict[str, Any]:
+    """1-Click Retry: resets a failed/stuck workflow run and re-executes the full node pipeline."""
+    conn = get_connection()
+    row = conn.execute("SELECT * FROM reels WHERE id = ? AND user_id = ?", (reel_id, user["id"])).fetchone()
+    if not row:
+        conn.close()
+        raise HTTPException(404, "Reel not found")
+    conn.execute(
+        """
+        UPDATE reels SET status = 'queued', current_step = 'strategy_hook', progress = 5,
+                         error_message = '', updated_at = ?
+        WHERE id = ? AND user_id = ?
+        """,
+        (utc_now(), reel_id, user["id"]),
+    )
+    conn.commit()
+    updated = conn.execute("SELECT * FROM reels WHERE id = ?", (reel_id,)).fetchone()
+    conn.close()
+    log_pipeline(reel_id, "Retry Trigger", "completed", "Manual retry initiated from Workflow Inspector ↻")
+    background_tasks.add_task(execute_reel_pipeline, reel_id, True, user["id"])
+    return _serialize_reel(updated, include_logs=True)
+
+
+@app.post("/api/reels/{reel_id}/duplicate")
+async def duplicate_reel(
+    reel_id: int,
+    background_tasks: BackgroundTasks,
+    user: Dict[str, Any] = Depends(require_approved_user),
+) -> Dict[str, Any]:
+    """1-Click Clone: duplicates a winning video's settings/topic/channels into a fresh run."""
+    conn = get_connection()
+    row = conn.execute("SELECT * FROM reels WHERE id = ? AND user_id = ?", (reel_id, user["id"])).fetchone()
+    if not row:
+        conn.close()
+        raise HTTPException(404, "Reel not found")
+    orig = dict(row)
+    now = utc_now()
+    today_iso = datetime.now(timezone.utc).date().isoformat()
+    cur = conn.execute(
+        """
+        INSERT INTO reels (
+            user_id, workspace_id, title, topic, niche, language, style, hook_used, cta_keyword,
+            status, current_step, progress, platforms_json, scheduled_date, scheduled_time,
+            bgm_mood, bgm_volume, approval_status, created_at, updated_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', 'queued', 5, ?, ?, ?, ?, ?, 'pending', ?, ?)
+        """,
+        (
+            user["id"],
+            orig.get("workspace_id") or 1,
+            f"{orig['title'][:46]} (V2)",
+            orig["topic"],
+            orig["niche"],
+            orig["language"],
+            "motion_cards" if orig["style"] == "direct_upload" else orig["style"],
+            orig["hook_used"],
+            orig["cta_keyword"],
+            orig["platforms_json"],
+            today_iso,
+            orig["scheduled_time"],
+            orig.get("bgm_mood") or "tech_pulse",
+            float(orig.get("bgm_volume") or 0.14),
+            now,
+            now,
+        ),
+    )
+    new_id = cur.lastrowid
+    conn.commit()
+    created = conn.execute("SELECT * FROM reels WHERE id = ?", (new_id,)).fetchone()
+    conn.close()
+    background_tasks.add_task(execute_reel_pipeline, new_id, True, user["id"])
+    return _serialize_reel(created, include_logs=True)
 
 
 @app.post("/api/reels/generate")

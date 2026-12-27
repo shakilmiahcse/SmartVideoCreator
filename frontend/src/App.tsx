@@ -14,10 +14,12 @@ import {
   Moon,
   Plus,
   RefreshCw,
+  Search,
   ShieldCheck,
   Sliders,
   Sun,
   TrendingUp,
+  Workflow,
   X,
 } from 'lucide-react';
 import { api, getStoredToken, getStoredWorkspaceId, setStoredToken, setStoredWorkspaceId } from './api';
@@ -28,10 +30,12 @@ import { ApprovalsView } from './components/ApprovalsView';
 import { AuthGate } from './components/AuthGate';
 import { CalendarView, type CalendarScheduleSelection } from './components/CalendarView';
 import { DashboardView } from './components/DashboardView';
+import { ExecutionsView } from './components/ExecutionsView';
 import { ReelStudioView } from './components/ReelStudioView';
 import { StrategyView } from './components/StrategyView';
 import { TechTourModal } from './components/TechTourModal';
 import { BrandLogo } from './components/ui/BrandLogo';
+import { CommandPalette } from './components/ui/CommandPalette';
 import { DetailModal } from './components/ui/DetailModal';
 import { useSwal } from './components/ui/SweetAlert';
 import type {
@@ -63,8 +67,20 @@ export default function App() {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [pendingUsersCount, setPendingUsersCount] = useState(0);
 
-  // Tech Tour state
+  // Tech Tour & Global Ctrl+K Command Palette state
   const [tourOpen, setTourOpen] = useState(false);
+  const [cmdOpen, setCmdOpen] = useState(false);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCmdOpen((o) => !o);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   // Studio data
   const [health, setHealth] = useState<HealthData | null>(null);
@@ -239,6 +255,13 @@ export default function App() {
     { key: 'dashboard', label: 'Home', bnLabel: 'হোম', icon: LayoutDashboard },
     { key: 'studio', label: 'Create Video', bnLabel: 'ভিডিও বানান', icon: Clapperboard, badge: reels.length || undefined },
     { key: 'calendar', label: 'Calendar', bnLabel: 'কনটেন্ট ক্যালেন্ডার', icon: CalendarDays },
+    {
+      key: 'executions',
+      label: 'Runs & Logs',
+      bnLabel: 'রান ও এরর লগস',
+      icon: Workflow,
+      badge: reels.filter((r) => r.status === 'failed').length || undefined,
+    },
     { key: 'strategy', label: 'Trending Ideas', bnLabel: 'ট্রেন্ডিং আইডিয়া', icon: Flame },
     {
       key: 'approvals',
@@ -458,6 +481,18 @@ export default function App() {
           </div>
 
           <div data-tour="topbar-controls" className="flex items-center gap-2">
+            {/* Global Ctrl+K Command Palette Trigger */}
+            <button
+              type="button"
+              onClick={() => setCmdOpen(true)}
+              className="hidden items-center gap-2 rounded-xl border border-slate-800 bg-[#10141F] px-3 py-1.5 text-xs font-semibold text-slate-400 transition hover:border-[#C8FF00]/50 hover:text-white md:inline-flex cursor-pointer"
+              title="Quick Jump & Actions (Ctrl+K)"
+            >
+              <Search className="h-3.5 w-3.5 text-[#C8FF00]" />
+              <span>{langUI === 'bn' ? 'কুইক সার্চ...' : 'Quick Jump...'}</span>
+              <kbd className="rounded bg-[#0A0D14] px-1.5 py-0.5 font-mono text-[9px] text-slate-400">Ctrl K</kbd>
+            </button>
+
             {/* Quick Guide Tour Button */}
             <button
               onClick={() => setTourOpen(true)}
@@ -568,6 +603,16 @@ export default function App() {
             />
           )}
 
+          {activeTab === 'executions' && (
+            <ExecutionsView
+              theme={theme}
+              langUI={langUI}
+              onOpenReel={openReelInStudio}
+              onNavigate={setActiveTab}
+              onRefreshAll={refreshAll}
+            />
+          )}
+
           {activeTab === 'studio' && (
             <ReelStudioView
               health={health}
@@ -626,6 +671,24 @@ export default function App() {
         onClose={() => setTourOpen(false)}
         onSwitchTab={setActiveTab}
         onOpenMobileMenu={setMobileMenu}
+      />
+
+      {/* Global Ctrl+K Command Palette */}
+      <CommandPalette
+        open={cmdOpen}
+        theme={theme}
+        langUI={langUI}
+        reels={reels}
+        onClose={() => setCmdOpen(false)}
+        onNavigate={setActiveTab}
+        onOpenReel={openReelInStudio}
+        onToggleTheme={toggleTheme}
+        onOpenTour={() => setTourOpen(true)}
+        onSyncTelegram={async () => {
+          const res = await api.syncTelegram();
+          swal.toast(res.message, res.ok ? 'success' : 'warning');
+          if (res.imported_videos > 0 || res.approvals_processed > 0) refreshAll();
+        }}
       />
 
       {/* Create Brand Workspace Modal */}

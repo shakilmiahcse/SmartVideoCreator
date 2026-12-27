@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from app.database import MEDIA_DIR, get_all_settings, get_connection, log_pipeline, utc_now
+from app.services.diagnostics_service import diagnose_error
 from app.services.llm_service import fact_check_script, generate_reel_script
 from app.services.telegram_service import send_reel_for_approval
 from app.services.tts_service import synthesize_scene_audio
@@ -54,19 +56,29 @@ async def execute_reel_pipeline(
 
     work_dir = MEDIA_DIR / f"reel_{reel_id}"
     work_dir.mkdir(parents=True, exist_ok=True)
+    current_step_key = "strategy_hook"
 
     try:
         # STEP 1: Strategy & Hook Lock
-        _update_reel(reel_id, status="running", current_step="strategy_hook", progress=12)
+        t0 = time.perf_counter()
+        current_step_key = "strategy_hook"
+        _update_reel(reel_id, status="running", current_step="strategy_hook", progress=12, error_message="")
         log_pipeline(
             reel_id,
             "Strategy Agent",
             "completed",
             f"Locked topic '{reel_dict['topic']}' with winning hook and {len(lessons)} past lesson(s).",
-            {"hook": reel_dict["hook_used"], "language": reel_dict["language"]},
+            {
+                "step_key": "strategy_hook",
+                "duration_ms": max(12, int((time.perf_counter() - t0) * 1000)),
+                "hook": reel_dict["hook_used"],
+                "language": reel_dict["language"],
+            },
         )
 
         # STEP 2: Script Agent (Claude / Gemini / OpenAI / Local)
+        t0 = time.perf_counter()
+        current_step_key = "script_agent"
         _update_reel(reel_id, current_step="script_agent", progress=25)
         script_data, llm_used = await generate_reel_script(
             settings=settings,
@@ -90,10 +102,17 @@ async def execute_reel_pipeline(
             "Script Agent",
             "completed",
             f"Generated {len(script_data.get('scenes', []))}-scene script via {llm_used}.",
-            {"engine": llm_used, "title": script_data.get("title")},
+            {
+                "step_key": "script_agent",
+                "duration_ms": int((time.perf_counter() - t0) * 1000),
+                "engine": llm_used,
+                "title": script_data.get("title"),
+            },
         )
 
         # STEP 3: Fact-Check & Auto-Rewrite Agent (honors enable_fact_check setting)
+        t0 = time.perf_counter()
+        current_step_key = "fact_check"
         _update_reel(reel_id, current_step="fact_check", progress=46)
         if settings.get("enable_fact_check", "true").lower() == "true":
             checks, verified_script, fc_engine = await fact_check_script(settings, script_data, reel_dict["language"])
@@ -109,14 +128,28 @@ async def execute_reel_pipeline(
                 "Fact-Check Agent",
                 "completed",
                 f"Audited {len(checks)} claim(s) via {fc_engine} ({rewritten_cnt} rewritten for accuracy).",
-                {"total_claims": len(checks), "rewritten": rewritten_cnt},
+                {
+                    "step_key": "fact_check",
+                    "duration_ms": int((time.perf_counter() - t0) * 1000),
+                    "engine": fc_engine,
+                    "total_claims": len(checks),
+                    "rewritten": rewritten_cnt,
+                },
             )
         else:
             verified_script = script_data
             _update_reel(reel_id, fact_check_json="[]", progress=54)
-            log_pipeline(reel_id, "Fact-Check Agent", "skipped", "Fact-check disabled in user Settings.")
+            log_pipeline(
+                reel_id,
+                "Fact-Check Agent",
+                "skipped",
+                "Fact-check disabled in user Settings.",
+                {"step_key": "fact_check", "duration_ms": 0},
+            )
 
         # STEP 4: Voiceover & Word Timing Synthesis
+        t0 = time.perf_counter()
+        current_step_key = "voiceover_agent"
         _update_reel(reel_id, current_step="voiceover_agent", progress=62)
         scenes = verified_script.get("scenes", [])
         scene_items: List[Dict[str, Any]] = []
@@ -149,10 +182,17 @@ async def execute_reel_pipeline(
             "Voiceover Agent",
             "completed",
             f"Synthesized {len(scenes)} narration tracks ({round(time_cursor, 1)}s total, {len(all_words)} synced words) via {tts_engine_used}.",
-            {"engine": tts_engine_used, "duration_sec": round(time_cursor, 2)},
+            {
+                "step_key": "voiceover_agent",
+                "duration_ms": int((time.perf_counter() - t0) * 1000),
+                "engine": tts_engine_used,
+                "duration_sec": round(time_cursor, 2),
+            },
         )
 
         # STEP 5: Visual Frame Renderer
+        t0 = time.perf_counter()
+        current_step_key = "visual_agent"
         _update_reel(reel_id, current_step="visual_agent", progress=74)
         frame_paths: List[Path] = []
         sources_used = set()
@@ -177,9 +217,17 @@ async def execute_reel_pipeline(
             "Visual Agent",
             "completed",
             f"Rendered {len(frame_paths)} frames in '{reel_dict['style']}' style ({', '.join(sources_used)}).",
+            {
+                "step_key": "visual_agent",
+                "duration_ms": int((time.perf_counter() - t0) * 1000),
+                "engine": ", ".join(sources_used),
+                "frames": len(frame_paths),
+            },
         )
 
         # STEP 6: Frame QA Check Agent
+        t0 = time.perf_counter()
+        current_step_key = "frame_check"
         _update_reel(reel_id, current_step="frame_check", progress=82)
         qa_results = await run_vision_frame_check(frame_paths, settings)
         _update_reel(reel_id, frame_check_json=json.dumps(qa_results, ensure_ascii=False))
@@ -188,9 +236,16 @@ async def execute_reel_pipeline(
             "Frame Check Agent",
             "completed",
             f"Verified all {len(qa_results)} frames — passed quality inspection.",
+            {
+                "step_key": "frame_check",
+                "duration_ms": int((time.perf_counter() - t0) * 1000),
+                "checked": len(qa_results),
+            },
         )
 
         # STEP 7: Cover Thumbnail + FFmpeg Video Compositor (honors resolution, FPS, CRF, captions!)
+        t0 = time.perf_counter()
+        current_step_key = "ffmpeg_render"
         _update_reel(reel_id, current_step="ffmpeg_render", progress=88)
         cover_path = work_dir / "cover.png"
         render_cover_thumbnail(
@@ -233,9 +288,17 @@ async def execute_reel_pipeline(
             "FFmpeg Compositor",
             "completed",
             f"Exported {settings.get('video_resolution', '1080x1920')} @ {settings.get('video_fps', '30')}fps MP4 ({total_dur}s) with BGM '{bgm_label}' (auto-ducked).",
+            {
+                "step_key": "ffmpeg_render",
+                "duration_ms": int((time.perf_counter() - t0) * 1000),
+                "bgm_mood": bgm_label,
+                "duration_sec": total_dur,
+            },
         )
 
         # STEP 8: Telegram Approval Notification
+        t0 = time.perf_counter()
+        current_step_key = "awaiting_approval"
         _update_reel(
             reel_id,
             current_step="awaiting_approval",
@@ -258,9 +321,21 @@ async def execute_reel_pipeline(
             )
             if tg_res.get("sent"):
                 tg_sent = 1
-                log_pipeline(reel_id, "Telegram Approval", "completed", "Sent rendered reel to Telegram for 1-tap approval.")
+                log_pipeline(
+                    reel_id,
+                    "Telegram Approval",
+                    "completed",
+                    "Sent rendered reel to Telegram for 1-tap approval.",
+                    {"step_key": "awaiting_approval", "duration_ms": int((time.perf_counter() - t0) * 1000)},
+                )
             else:
-                log_pipeline(reel_id, "Telegram Approval", "skipped", f"Ready in dashboard ({tg_res.get('reason')}).")
+                log_pipeline(
+                    reel_id,
+                    "Telegram Approval",
+                    "skipped",
+                    f"Ready in dashboard ({tg_res.get('reason')}).",
+                    {"step_key": "awaiting_approval", "duration_ms": int((time.perf_counter() - t0) * 1000)},
+                )
 
         _update_reel(
             reel_id,
@@ -272,8 +347,24 @@ async def execute_reel_pipeline(
 
     except Exception as exc:
         err = str(exc)
-        log_pipeline(reel_id, "Pipeline Error", "failed", err[:300])
-        _update_reel(reel_id, status="failed", error_message=err[:400])
+        diag = diagnose_error(err, current_step_key)
+        log_pipeline(
+            reel_id,
+            "Pipeline Error",
+            "failed",
+            err[:350],
+            {
+                "step_key": current_step_key,
+                "failed_step": current_step_key,
+                "diagnosis": diag,
+            },
+        )
+        _update_reel(
+            reel_id,
+            status="failed",
+            current_step=current_step_key,
+            error_message=err[:400],
+        )
 
 
 async def rerender_reel_from_saved_script(reel_id: int, user_id: Optional[int] = None) -> None:

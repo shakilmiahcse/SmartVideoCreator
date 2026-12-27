@@ -1,9 +1,9 @@
-# ReelForge AI — One-Click Local Studio Launcher
+# ReelForge AI - One-Click Local Studio Launcher
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 
 Write-Host "=============================================" -ForegroundColor Green
-Write-Host "  ReelForge AI — Autonomous Reel Studio      " -ForegroundColor Green
+Write-Host "  ReelForge AI - Autonomous Reel Studio      " -ForegroundColor Green
 Write-Host "=============================================" -ForegroundColor Green
 
 $BackendPython = Join-Path $Root "backend\.venv\Scripts\python.exe"
