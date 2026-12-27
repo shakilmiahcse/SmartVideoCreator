@@ -3,9 +3,11 @@ import {
   CheckCircle2,
   Clapperboard,
   CopyPlus,
+  Cpu,
   Download,
   Edit3,
   FileText,
+  Film,
   Image as ImageIcon,
   Info,
   Loader2,
@@ -142,6 +144,8 @@ export const ReelStudioView: React.FC<Props> = ({
   const styleCards = renderStyleCards(isLight);
   const configuredApis = new Set(health?.configured_apis || []);
   const [channelTipOpen, setChannelTipOpen] = useState(false);
+  const [showEnginesDrawer, setShowEnginesDrawer] = useState(false);
+  const [showRecentStrip, setShowRecentStrip] = useState(false);
 
   const [topic, setTopic] = useState(prefillTopic || '');
   const [customHook, setCustomHook] = useState('');
@@ -512,17 +516,69 @@ export const ReelStudioView: React.FC<Props> = ({
   );
 
   return (
-    <div className="space-y-5 animate-fade-up">
-      {/* Live Studio Engines & Connected APIs Transparency Panel */}
-      <ActiveEnginesBar
-        health={health}
-        langUI={langUI}
-        onOpenSettings={() => onNavigate('settings')}
-      />
+    <div className="space-y-4 animate-fade-up">
+      {/* Compact Optional Toolbar (Engines & Recent Videos tucked cleanly behind toggle buttons!) */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowEnginesDrawer((v) => !v)}
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
+              showEnginesDrawer
+                ? 'border-[#C8FF00] bg-[#C8FF00]/15 text-[#C8FF00]'
+                : 'border-slate-800 bg-[#10141F] text-slate-300 hover:border-[#C8FF00]/50'
+            }`}
+          >
+            <Cpu className="h-3.5 w-3.5 text-[#C8FF00]" />
+            <span>{langUI === 'bn' ? 'অ্যাক্টিভ ইঞ্জিন ও API' : 'Engines & APIs'}</span>
+            <span className="rounded-full bg-[#0A0D14] px-1.5 py-0.5 font-mono text-[10px] text-emerald-400">
+              {health?.configured_api_count ?? 0}
+            </span>
+          </button>
 
-      {/* Visual Horizontal 9:16 Filmstrip */}
-      {reels.length > 0 && (
-        <div className="flex items-center gap-3 overflow-x-auto pb-1">
+          {reels.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowRecentStrip((v) => !v)}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
+                showRecentStrip
+                  ? 'border-[#C8FF00] bg-[#C8FF00]/15 text-[#C8FF00]'
+                  : 'border-slate-800 bg-[#10141F] text-slate-300 hover:border-[#C8FF00]/50'
+              }`}
+            >
+              <Film className="h-3.5 w-3.5 text-[#C8FF00]" />
+              <span>{langUI === 'bn' ? 'সাম্প্রতিক ভিডিও' : 'Recent Videos'}</span>
+              <span className="rounded-full bg-[#0A0D14] px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
+                {reels.length}
+              </span>
+            </button>
+          )}
+        </div>
+
+        <button
+          type="button"
+          onClick={() => onNavigate('executions')}
+          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-800 bg-[#10141F] px-3 py-1.5 text-xs font-bold text-slate-300 hover:border-[#C8FF00]/50 hover:text-[#C8FF00] cursor-pointer"
+        >
+          <Workflow className="h-3.5 w-3.5 text-[#C8FF00]" />
+          <span>{langUI === 'bn' ? 'সব রান ও ২৪/৭ লগস →' : 'All Runs & 24/7 Logs →'}</span>
+        </button>
+      </div>
+
+      {/* Expandable Active Video Engines & Connected APIs Panel */}
+      {showEnginesDrawer && (
+        <div className="animate-fade-up">
+          <ActiveEnginesBar
+            health={health}
+            langUI={langUI}
+            onOpenSettings={() => onNavigate('settings')}
+          />
+        </div>
+      )}
+
+      {/* Expandable Horizontal 9:16 Filmstrip */}
+      {showRecentStrip && reels.length > 0 && (
+        <div className="animate-fade-up flex items-center gap-3 overflow-x-auto pb-1">
           {reels.map((r) => {
             const selected = selectedReelId === r.id;
             return (

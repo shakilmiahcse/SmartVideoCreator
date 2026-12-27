@@ -33,6 +33,30 @@ export interface SchedulerStatus {
   recent_runs: SchedulerRunItem[];
 }
 
+export interface SystemWorkflowNode {
+  key: string;
+  num: string;
+  label: string;
+  bn: string;
+  schedule: string;
+  status: 'completed' | 'running' | 'failed' | 'skipped' | 'pending';
+  metric: string;
+  message: string;
+  last_run_at: string;
+  error_message: string;
+  diagnosis?: ErrorDiagnosis | null;
+  logs: SchedulerRunItem[];
+}
+
+export interface SystemWorkflowResponse {
+  engine_running: boolean;
+  started_at: string;
+  last_tick_at: string;
+  last_event: string;
+  failed_count: number;
+  nodes: SystemWorkflowNode[];
+}
+
 export interface BackupItem {
   filename: string;
   size_kb: number;

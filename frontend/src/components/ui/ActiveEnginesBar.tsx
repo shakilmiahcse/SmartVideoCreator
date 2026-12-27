@@ -34,8 +34,8 @@ const APP_MAP: Array<{ key: string; label: string; group: 'ai' | 'social' }> = [
 export const ActiveEnginesBar: React.FC<Props> = ({ health, langUI, onOpenSettings }) => {
   const [expanded, setExpanded] = useState(true);
   const configured = new Set(health?.configured_apis || []);
-  const llmProv = health?.active_llm?.provider || 'local_smart';
-  const hasLiveLlm = llmProv !== 'local_smart' && llmProv !== 'local';
+  const llmProv = (health?.active_llm?.provider || 'local_smart').toLowerCase();
+  const hasLiveLlm = !llmProv.startsWith('local') && llmProv !== '';
   const hasProVoice = health?.tts_provider === 'elevenlabs' && configured.has('elevenlabs_api_key');
   const hasAiArt =
     (health?.image_provider === 'gemini_imagen' && configured.has('gemini_api_key')) ||
@@ -129,7 +129,7 @@ export const ActiveEnginesBar: React.FC<Props> = ({ health, langUI, onOpenSettin
 
       {/* Visual 4-Engine Breakdown + Connected Apps Matrix */}
       {expanded && (
-        <div className="border-t border-slate-800/80 bg-[#0A0D14]/70 px-4 py-3.5 space-y-3">
+        <div className="border-t border-slate-800/80 bg-[#0A0D14] px-4 py-3.5 space-y-3">
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
             {[
               {

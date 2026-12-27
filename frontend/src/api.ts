@@ -9,6 +9,7 @@ import type {
   SchedulerRunItem,
   SchedulerStatus,
   SettingItem,
+  SystemWorkflowResponse,
   TopicItem,
   UserProfile,
   WorkflowExecution,
@@ -129,6 +130,11 @@ export const api = {
 
   // 24/7 Scheduler & Live Metrics Sync
   getSchedulerStatus: () => request<SchedulerStatus>('/api/scheduler/status'),
+  getSystemWorkflow: () => request<SystemWorkflowResponse>('/api/scheduler/workflow'),
+  triggerSystemNode: (jobKey: string) =>
+    request<{ ok: boolean; message: string; reel_id?: number }>(`/api/scheduler/trigger/${jobKey}`, {
+      method: 'POST',
+    }),
   getExecutions: (params?: { status?: string; search?: string; limit?: number }) => {
     const qs = new URLSearchParams();
     if (params?.status) qs.set('status', params.status);

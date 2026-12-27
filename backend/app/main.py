@@ -81,9 +81,11 @@ from app.services.publisher_service import (
 )
 from app.services.scheduler_service import (
     get_scheduler_status,
+    get_system_workflow_status,
     start_scheduler,
     stop_scheduler,
     sync_live_metrics_for_user,
+    trigger_system_node_now,
 )
 from app.services.telegram_service import (
     extract_video_metadata_and_cover,
@@ -625,6 +627,25 @@ async def api_delete_workspace(ws_id: int, user: Dict[str, Any] = Depends(requir
 @app.get("/api/scheduler/status")
 async def scheduler_status(user: Dict[str, Any] = Depends(require_approved_user)) -> Dict[str, Any]:
     return get_scheduler_status(user["id"])
+
+
+@app.get("/api/scheduler/workflow")
+async def scheduler_workflow(
+    request: Request,
+    user: Dict[str, Any] = Depends(require_approved_user),
+) -> Dict[str, Any]:
+    ws_id = _get_workspace_id(request, user)
+    return get_system_workflow_status(user["id"], ws_id)
+
+
+@app.post("/api/scheduler/trigger/{job_key}")
+async def scheduler_trigger_node(
+    job_key: str,
+    request: Request,
+    user: Dict[str, Any] = Depends(require_approved_user),
+) -> Dict[str, Any]:
+    ws_id = _get_workspace_id(request, user)
+    return await trigger_system_node_now(job_key, user["id"], ws_id)
 
 
 @app.get("/api/bgm/moods")
