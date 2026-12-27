@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { CheckCircle2, Clock, Eye, RefreshCw, Search, Send, ThumbsDown, Video } from 'lucide-react';
+import { CheckCircle2, Clock, ExternalLink, Eye, Loader2, RefreshCw, Search, Send, ThumbsDown, UploadCloud, Video } from 'lucide-react';
 import { Bar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis } from 'recharts';
 import { api } from '../api';
 import type { ReelItem } from '../types';
@@ -83,13 +83,44 @@ export const ApprovalsView: React.FC<Props> = ({ reels, settingsMap, theme, lang
 
     setBusyId(reel.id);
     try {
-      await api.approveReel(reel.id, { action, scheduled_time: reel.scheduled_time, platforms: reel.platforms });
+      await api.approveReel(reel.id, { action, scheduled_date: reel.scheduled_date, scheduled_time: reel.scheduled_time, platforms: reel.platforms });
       swal.toast(
         action === 'approve' ? `Reel #${reel.id} Approved for ${reel.scheduled_time} ✓` : `Reel #${reel.id} Rejected`,
         action === 'approve' ? 'success' : 'info'
       );
       setInspectReel(null);
       onRefreshAll();
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handlePublishNow = async (reel: ReelItem) => {
+    const ok = await swal.confirm({
+      title: langUI === 'bn' ? 'এখনই লাইভ পাবলিশ করবেন?' : 'Publish Live Right Now?',
+      text:
+        langUI === 'bn'
+          ? `"${reel.title}" সরাসরি আপনার কানেক্টেড ইউটিউব/ফেসবুক চ্যানেলে আপলোড হবে।`
+          : `"${reel.title}" will upload live immediately to your connected YouTube / Facebook channels.`,
+      variant: 'question',
+      confirmText: langUI === 'bn' ? 'হ্যাঁ, এখনই আপলোড করুন' : 'Upload Live Now',
+    });
+    if (!ok) return;
+    setBusyId(reel.id);
+    try {
+      const updated = await api.publishReelNow(reel.id);
+      const pub = (updated.publish_result || {}) as Record<string, any>;
+      if (pub.mode === 'live_published') {
+        swal.toast(langUI === 'bn' ? 'ভিডিও সফলভাবে লাইভ আপলোড হয়েছে! 🎉' : 'Video uploaded live! 🎉', 'success');
+      } else if (pub.errors && Object.keys(pub.errors).length > 0) {
+        const firstErr = Object.values(pub.errors)[0] as string;
+        swal.toast(firstErr, 'warning');
+      } else {
+        swal.toast(langUI === 'bn' ? 'পাবলিশ স্ট্যাটাস আপডেট হয়েছে' : 'Publish status updated', 'info');
+      }
+      onRefreshAll();
+    } catch (err) {
+      swal.toast(err instanceof Error ? err.message : 'Publish failed', 'danger');
     } finally {
       setBusyId(null);
     }
@@ -361,6 +392,97 @@ export const ApprovalsView: React.FC<Props> = ({ reels, settingsMap, theme, lang
           )}
         </div>
       </SectionBlock>
+
+      {/* Block 3: Scheduled & Live Published Dispatch Monitor */}
+      {publishedReels.length > 0 && (
+        <SectionBlock
+          icon={<UploadCloud className="h-4 w-4" />}
+          title={langUI === 'bn' ? 'শিডিউল ও লাইভ পাবলিশ স্ট্যাটাস' : 'Scheduled & Live Publish Status'}
+          count={publishedReels.length}
+        >
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+            {publishedReels.slice(0, 8).map((reel) => {
+              const pub = (reel.publish_result || {}) as Record<string, any>;
+              const liveUrls = (pub.live_urls || {}) as Record<string, string>;
+              const pubErrors = (pub.errors || {}) as Record<string, string>;
+              const isWaiting = pub.mode === 'scheduled_waiting' || pub.dispatched === false;
+              const isLive = pub.mode === 'live_published' && Object.keys(liveUrls).length > 0;
+              return (
+                <div
+                  key={reel.id}
+                  className="flex flex-col justify-between gap-3 rounded-2xl border border-slate-800 bg-[#0A0D14] p-4"
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-xs font-bold text-[#C8FF00]">
+                        #{reel.id} · {reel.scheduled_date || 'Today'} {reel.scheduled_time}
+                      </span>
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-[10px] font-extrabold ${
+                          isLive
+                            ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
+                            : isWaiting
+                            ? 'bg-sky-500/15 text-sky-400 border border-sky-500/30'
+                            : Object.keys(pubErrors).length > 0
+                            ? 'bg-amber-500/15 text-amber-400 border border-amber-500/30'
+                            : 'bg-slate-800 text-slate-300 border border-slate-700'
+                        }`}
+                      >
+                        {isLive
+                          ? langUI === 'bn'
+                            ? 'লাইভ আপলোড হয়েছে ✓'
+                            : 'LIVE UPLOADED ✓'
+                          : isWaiting
+                          ? langUI === 'bn'
+                            ? 'শিডিউলের অপেক্ষায়'
+                            : 'WAITING FOR SCHEDULE'
+                          : Object.keys(pubErrors).length > 0
+                          ? langUI === 'bn'
+                            ? 'OAuth / সেটআপ প্রয়োজন'
+                            : 'NEEDS CHANNEL OAUTH'
+                          : langUI === 'bn'
+                          ? 'স্টুডিওতে রেডি'
+                          : 'READY IN STUDIO'}
+                      </span>
+                    </div>
+                    <h4 className="text-sm font-bold text-white">{reel.title}</h4>
+                    {Object.entries(liveUrls).map(([ch, url]) => (
+                      <a
+                        key={ch}
+                        href={url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-bold text-emerald-400 hover:bg-emerald-500/20"
+                      >
+                        <ExternalLink className="h-3 w-3" />
+                        <span>{ch.replace('_', ' ')}: {url}</span>
+                      </a>
+                    ))}
+                    {Object.entries(pubErrors).map(([ch, err]) => (
+                      <div key={ch} className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-300">
+                        <strong className="uppercase">{ch.replace('_', ' ')}:</strong> {err}
+                      </div>
+                    ))}
+                  </div>
+                  {!isLive && (
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        disabled={busyId === reel.id}
+                        onClick={() => handlePublishNow(reel)}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-[#C8FF00]/50 bg-[#C8FF00]/15 px-3.5 py-1.5 text-xs font-extrabold text-[#C8FF00] hover:bg-[#C8FF00]/25 disabled:opacity-50 cursor-pointer"
+                      >
+                        {busyId === reel.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <UploadCloud className="h-3.5 w-3.5" />}
+                        {langUI === 'bn' ? 'এখনই লাইভ পাবলিশ করুন' : 'Publish Live Now'}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </SectionBlock>
+      )}
 
       {/* Detail Inspection Modal */}
       <DetailModal

@@ -8,10 +8,12 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+from urllib.parse import quote, urlencode
 
+import httpx
 from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.database import (
@@ -59,6 +61,7 @@ from app.services.auth_service import (
     check_login_rate_limit,
     clear_login_failures,
     create_access_token,
+    decode_access_token,
     ensure_default_admin,
     get_current_user,
     hash_password,
@@ -81,7 +84,10 @@ from app.services.publisher_service import (
     test_manychat_connection,
     test_postiz_connection,
     test_tiktok_connection,
+    test_upload_post_connection,
+    test_webhook_connection,
     test_youtube_connection,
+    test_youtube_oauth_connection,
 )
 from app.services.scheduler_service import (
     get_scheduler_status,
@@ -321,6 +327,24 @@ async def serve_protected_media(
     if not str(target).startswith(str(MEDIA_DIR.resolve())) or not target.is_file():
         raise HTTPException(404, "Media file not found")
     return FileResponse(str(target))
+
+
+@app.get("/api/public-media/{reel_id}/{sig}/{filename}")
+async def serve_signed_public_media(reel_id: int, sig: str, filename: str):
+    """Serves a time-limited HMAC-signed MP4 URL so Instagram Graph API & Postiz can fetch videos over HTTPS."""
+    payload = decode_access_token(sig)
+    if (
+        not payload
+        or payload.get("role") != "public_media"
+        or int(payload.get("uid", -1)) != int(reel_id)
+        or str(payload.get("email", "")) != filename
+    ):
+        raise HTTPException(403, "Invalid or expired signed media URL")
+    safe_dir = (MEDIA_DIR / f"reel_{reel_id}").resolve()
+    target = (safe_dir / filename).resolve()
+    if not str(target).startswith(str(MEDIA_DIR.resolve())) or not target.is_file():
+        raise HTTPException(404, "Media file not found")
+    return FileResponse(str(target), media_type="video/mp4")
 
 
 # ---------------- AUTHENTICATION & APPROVAL GATE ---------------- #
@@ -833,6 +857,9 @@ async def health(request: Request, user: Dict[str, Any] = Depends(require_approv
             "elevenlabs_api_key",
             "telegram_bot_token",
             "youtube_api_key",
+            "youtube_refresh_token",
+            "upload_post_api_key",
+            "custom_webhook_url",
             "postiz_api_key",
             "meta_access_token",
             "facebook_page_access_token",
@@ -871,6 +898,8 @@ PROVIDER_CREDENTIAL_KEYS: Dict[str, List[str]] = {
     "instagram": ["meta_ig_account_id", "meta_access_token"],
     "tiktok": ["tiktok_access_token"],
     "postiz": ["postiz_api_key", "postiz_endpoint"],
+    "upload_post": ["upload_post_api_key", "upload_post_user"],
+    "webhook": ["custom_webhook_url"],
     "manychat": ["manychat_api_key"],
 }
 
@@ -885,6 +914,8 @@ async def _run_provider_test(provider: str, settings: Dict[str, str]) -> Dict[st
         return await test_telegram_connection(settings)
     if p == "youtube":
         return await test_youtube_connection(settings)
+    if p == "youtube_oauth":
+        return await test_youtube_oauth_connection(settings)
     if p == "facebook":
         return await test_facebook_connection(settings)
     if p == "instagram":
@@ -893,6 +924,10 @@ async def _run_provider_test(provider: str, settings: Dict[str, str]) -> Dict[st
         return await test_tiktok_connection(settings)
     if p == "postiz":
         return await test_postiz_connection(settings)
+    if p == "upload_post":
+        return await test_upload_post_connection(settings)
+    if p == "webhook":
+        return await test_webhook_connection(settings)
     if p == "manychat":
         return await test_manychat_connection(settings)
     return {"ok": False, "message": f"Test not supported for '{p}'."}
@@ -975,6 +1010,230 @@ async def test_connection(
 async def telegram_sync(user: Dict[str, Any] = Depends(require_approved_user)) -> Dict[str, Any]:
     settings = get_all_settings(raw=True, user_id=user["id"])
     return await sync_telegram_inbox(settings, user["id"])
+
+
+# ---------------- YOUTUBE OAUTH 2.0 (DIRECT SHORTS UPLOAD) ---------------- #
+def _build_public_origin(request: Request) -> str:
+    proto = (request.headers.get("x-forwarded-proto") or request.url.scheme or "http").split(",")[0].strip()
+    host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or request.url.netloc).split(",")[0].strip()
+    return f"{proto}://{host}"
+
+
+@app.post("/api/oauth/youtube/start")
+async def youtube_oauth_start(
+    request: Request,
+    payload: Dict[str, str],
+    user: Dict[str, Any] = Depends(require_approved_user),
+) -> Dict[str, Any]:
+    existing = get_all_settings(raw=True, user_id=user["id"])
+    cid = (payload.get("youtube_client_id") or existing.get("youtube_client_id") or "").strip()
+    csec_in = (payload.get("youtube_client_secret") or "").strip()
+    csec = existing.get("youtube_client_secret", "").strip() if ("•" in csec_in or not csec_in) else csec_in
+
+    if not cid or not csec:
+        raise HTTPException(400, "Enter both Google OAuth Client ID and Client Secret first.")
+
+    # Persist OAuth Client ID & Secret cleanly before redirecting to Google
+    update_settings({"youtube_client_id": cid, "youtube_client_secret": csec}, user_id=user["id"])
+
+    redirect_uri = f"{_build_public_origin(request)}/api/oauth/youtube/callback"
+    state = create_access_token(user["id"], redirect_uri, "yt_oauth")
+    params = urlencode(
+        {
+            "client_id": cid,
+            "redirect_uri": redirect_uri,
+            "response_type": "code",
+            "scope": "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly",
+            "access_type": "offline",
+            "prompt": "consent",
+            "include_granted_scopes": "true",
+            "state": state,
+        }
+    )
+    return {
+        "auth_url": f"https://accounts.google.com/o/oauth2/v2/auth?{params}",
+        "redirect_uri": redirect_uri,
+    }
+
+
+@app.get("/api/oauth/youtube/callback")
+async def youtube_oauth_callback(
+    request: Request,
+    code: str = "",
+    state: str = "",
+    error: str = "",
+):
+    if error:
+        return RedirectResponse(url=f"/?tab=settings&yt_oauth=error&msg={quote(error[:120])}")
+
+    payload = decode_access_token(state) if state else None
+    if not payload or payload.get("role") != "yt_oauth" or not code:
+        return RedirectResponse(url="/?tab=settings&yt_oauth=error&msg=Invalid+or+expired+OAuth+state")
+
+    uid = int(payload["uid"])
+    redirect_uri = str(payload.get("email") or f"{_build_public_origin(request)}/api/oauth/youtube/callback")
+    settings = get_all_settings(raw=True, user_id=uid)
+    cid = settings.get("youtube_client_id", "").strip()
+    csec = settings.get("youtube_client_secret", "").strip()
+
+    try:
+        async with httpx.AsyncClient(timeout=20) as client:
+            tok_r = await client.post(
+                "https://oauth2.googleapis.com/token",
+                data={
+                    "code": code,
+                    "client_id": cid,
+                    "client_secret": csec,
+                    "redirect_uri": redirect_uri,
+                    "grant_type": "authorization_code",
+                },
+            )
+            tok_data = tok_r.json()
+            if tok_r.status_code != 200 or not tok_data.get("access_token"):
+                err = tok_data.get("error_description") or tok_data.get("error") or f"HTTP {tok_r.status_code}"
+                return RedirectResponse(url=f"/?tab=settings&yt_oauth=error&msg={quote(str(err)[:140])}")
+
+            refresh_token = (tok_data.get("refresh_token") or settings.get("youtube_refresh_token") or "").strip()
+            if not refresh_token:
+                return RedirectResponse(
+                    url="/?tab=settings&yt_oauth=error&msg=Google+did+not+return+refresh+token.+Try+connecting+again."
+                )
+
+            # Fetch connected YouTube Channel title
+            ch_title = "YouTube Channel"
+            ch_r = await client.get(
+                "https://www.googleapis.com/youtube/v3/channels",
+                params={"part": "snippet", "mine": "true"},
+                headers={"Authorization": f"Bearer {tok_data['access_token']}"},
+            )
+            if ch_r.status_code == 200:
+                items = ch_r.json().get("items") or []
+                if items:
+                    ch_title = items[0].get("snippet", {}).get("title") or ch_title
+
+            update_settings(
+                {
+                    "youtube_refresh_token": refresh_token,
+                    "youtube_channel_title": ch_title,
+                },
+                user_id=uid,
+            )
+            return RedirectResponse(url=f"/?tab=settings&yt_oauth=ok&channel={quote(ch_title)}")
+    except Exception as exc:
+        return RedirectResponse(url=f"/?tab=settings&yt_oauth=error&msg={quote(str(exc)[:140])}")
+
+
+# ---------------- META (FACEBOOK + INSTAGRAM) 1-CLICK OAUTH 2.0 ---------------- #
+@app.post("/api/oauth/meta/start")
+async def meta_oauth_start(
+    request: Request,
+    payload: Dict[str, str],
+    user: Dict[str, Any] = Depends(require_approved_user),
+) -> Dict[str, Any]:
+    existing = get_all_settings(raw=True, user_id=user["id"])
+    app_id = (payload.get("meta_app_id") or existing.get("meta_app_id") or "").strip()
+    sec_in = (payload.get("meta_app_secret") or "").strip()
+    app_sec = existing.get("meta_app_secret", "").strip() if ("•" in sec_in or not sec_in) else sec_in
+
+    if not app_id or not app_sec:
+        raise HTTPException(400, "Enter both Meta App ID and Meta App Secret first.")
+
+    update_settings({"meta_app_id": app_id, "meta_app_secret": app_sec}, user_id=user["id"])
+
+    redirect_uri = f"{_build_public_origin(request)}/api/oauth/meta/callback"
+    state = create_access_token(user["id"], redirect_uri, "meta_oauth")
+    params = urlencode(
+        {
+            "client_id": app_id,
+            "redirect_uri": redirect_uri,
+            "response_type": "code",
+            "scope": "pages_show_list,pages_read_engagement,pages_manage_posts,instagram_basic,instagram_content_publish",
+            "state": state,
+        }
+    )
+    return {
+        "auth_url": f"https://www.facebook.com/v20.0/dialog/oauth?{params}",
+        "redirect_uri": redirect_uri,
+    }
+
+
+@app.get("/api/oauth/meta/callback")
+async def meta_oauth_callback(
+    request: Request,
+    code: str = "",
+    state: str = "",
+    error_message: str = "",
+):
+    if error_message:
+        return RedirectResponse(url=f"/?tab=settings&meta_oauth=error&msg={quote(error_message[:120])}")
+
+    payload = decode_access_token(state) if state else None
+    if not payload or payload.get("role") != "meta_oauth" or not code:
+        return RedirectResponse(url="/?tab=settings&meta_oauth=error&msg=Invalid+or+expired+Meta+OAuth+state")
+
+    uid = int(payload["uid"])
+    redirect_uri = str(payload.get("email") or f"{_build_public_origin(request)}/api/oauth/meta/callback")
+    settings = get_all_settings(raw=True, user_id=uid)
+    app_id = settings.get("meta_app_id", "").strip()
+    app_sec = settings.get("meta_app_secret", "").strip()
+
+    try:
+        async with httpx.AsyncClient(timeout=20) as client:
+            # 1. Exchange code for short-lived user token
+            t1 = await client.get(
+                "https://graph.facebook.com/v20.0/oauth/access_token",
+                params={"client_id": app_id, "client_secret": app_sec, "redirect_uri": redirect_uri, "code": code},
+            )
+            d1 = t1.json()
+            if t1.status_code != 200 or not d1.get("access_token"):
+                err = d1.get("error", {}).get("message", f"HTTP {t1.status_code}")
+                return RedirectResponse(url=f"/?tab=settings&meta_oauth=error&msg={quote(str(err)[:140])}")
+
+            user_tok = d1["access_token"]
+
+            # 2. Upgrade to 60-day long-lived user token (produces never-expiring Page Token!)
+            t2 = await client.get(
+                "https://graph.facebook.com/v20.0/oauth/access_token",
+                params={
+                    "grant_type": "fb_exchange_token",
+                    "client_id": app_id,
+                    "client_secret": app_sec,
+                    "fb_exchange_token": user_tok,
+                },
+            )
+            if t2.status_code == 200 and t2.json().get("access_token"):
+                user_tok = t2.json()["access_token"]
+
+            # 3. Auto-discover Facebook Page ID, never-expiring Page Token, & linked Instagram Business Account ID!
+            pages_r = await client.get(
+                "https://graph.facebook.com/v20.0/me/accounts",
+                params={
+                    "fields": "id,name,access_token,instagram_business_account{id,username}",
+                    "access_token": user_tok,
+                },
+            )
+            pages = (pages_r.json().get("data") or []) if pages_r.status_code == 200 else []
+            if not pages:
+                return RedirectResponse(
+                    url="/?tab=settings&meta_oauth=error&msg=No+Facebook+Page+found+on+this+account."
+                )
+
+            page = pages[0]
+            updates: Dict[str, str] = {
+                "facebook_page_id": str(page.get("id") or ""),
+                "facebook_page_access_token": str(page.get("access_token") or ""),
+            }
+            summary = f"FB: {page.get('name', 'Page')}"
+            ig = page.get("instagram_business_account") or {}
+            if ig.get("id"):
+                updates["meta_ig_account_id"] = str(ig["id"])
+                updates["meta_access_token"] = str(page.get("access_token") or user_tok)
+                summary += f" + IG: @{ig.get('username', ig['id'])}"
+
+            update_settings(updates, user_id=uid)
+            return RedirectResponse(url=f"/?tab=settings&meta_oauth=ok&summary={quote(summary)}")
+    except Exception as exc:
+        return RedirectResponse(url=f"/?tab=settings&meta_oauth=error&msg={quote(str(exc)[:140])}")
 
 
 # ---------------- HOOK BANK ---------------- #
@@ -1698,16 +1957,17 @@ async def upload_direct_video(
     tg_sent = 0
     if publish_mode == "schedule_now":
         pub_res = await dispatch_publish(
-            {"title": clean_title, "caption": caption.strip() or clean_title, "video_path": rel_v},
+            {"id": reel_id, "title": clean_title, "caption": caption.strip() or clean_title, "video_path": rel_v},
             plat_list,
             scheduled_time,
             settings,
+            scheduled_date=clean_date,
         )
         log_pipeline(
             reel_id,
             "Direct Upload Scheduler",
             "completed",
-            f"Uploaded ({dur}s) & scheduled for {scheduled_time} across {', '.join(plat_list)}.",
+            f"Uploaded ({dur}s) & scheduled for {clean_date} {scheduled_time} ({pub_res.get('mode')}).",
             pub_res,
         )
     else:
@@ -1767,10 +2027,10 @@ async def approve_reel(
         return {"ok": True, "status": "rejected"}
 
     settings = get_all_settings(raw=True, user_id=user["id"])
-    platforms = req.platforms or json.loads(reel["platforms_json"] or '["instagram","tiktok","youtube_shorts"]')
+    platforms = req.platforms or json.loads(reel["platforms_json"] or '["instagram","facebook_reels","tiktok","youtube_shorts"]')
     sched = req.scheduled_time or reel["scheduled_time"]
-    sched_date = req.scheduled_date or reel.get("scheduled_date") or datetime.now(timezone.utc).date().isoformat()
-    pub_res = await dispatch_publish(reel, platforms, sched, settings)
+    sched_date = req.scheduled_date or reel.get("scheduled_date") or datetime.now().date().isoformat()
+    pub_res = await dispatch_publish(reel, platforms, sched, settings, scheduled_date=sched_date, force_now=False)
 
     conn.execute(
         """
@@ -1791,13 +2051,73 @@ async def approve_reel(
     updated = conn.execute("SELECT * FROM reels WHERE id = ?", (reel_id,)).fetchone()
     conn.close()
 
+    if pub_res.get("mode") == "scheduled_waiting":
+        msg = f"Approved & queued for auto-publish on {sched_date} at {sched} across {', '.join(platforms)}."
+    elif pub_res.get("mode") == "live_published":
+        urls = ", ".join(pub_res.get("live_urls", {}).values())
+        msg = f"Published live to {', '.join(pub_res.get('live_urls', {}).keys())} ✓ {urls}".strip()
+    elif pub_res.get("errors"):
+        msg = "Approved, with channel notice: " + " | ".join(f"{k}: {v}" for k, v in pub_res["errors"].items())
+    else:
+        msg = f"Approved for {', '.join(platforms)} ({sched})."
+
     log_pipeline(
         reel_id,
         "Publisher Agent",
-        "completed",
-        f"Approved & dispatched to {', '.join(platforms)} for {sched} ({pub_res.get('mode')}).",
+        "completed" if not pub_res.get("errors") else "failed",
+        msg,
         pub_res,
     )
+    return _serialize_reel(updated, include_logs=True)
+
+
+@app.post("/api/reels/{reel_id}/publish-now")
+async def publish_reel_now(
+    reel_id: int,
+    user: Dict[str, Any] = Depends(require_approved_user),
+) -> Dict[str, Any]:
+    """Immediately uploads an approved/ready reel live to connected channels (YouTube Shorts, Facebook Reels, Postiz)."""
+    conn = get_connection()
+    row = conn.execute("SELECT * FROM reels WHERE id = ? AND user_id = ?", (reel_id, user["id"])).fetchone()
+    if not row:
+        conn.close()
+        raise HTTPException(404, "Reel not found")
+    reel = dict(row)
+    settings = get_all_settings(raw=True, user_id=user["id"])
+    platforms = json.loads(reel.get("platforms_json") or '["youtube_shorts","facebook_reels"]')
+    now_dt = datetime.now()
+    pub_res = await dispatch_publish(
+        reel,
+        platforms,
+        now_dt.strftime("%H:%M"),
+        settings,
+        scheduled_date=now_dt.date().isoformat(),
+        force_now=True,
+    )
+    conn.execute(
+        """
+        UPDATE reels
+        SET approval_status = 'approved',
+            status = 'published',
+            current_step = 'published',
+            publish_result_json = ?,
+            updated_at = ?
+        WHERE id = ?
+        """,
+        (json.dumps(pub_res, ensure_ascii=False), utc_now(), reel_id),
+    )
+    conn.commit()
+    updated = conn.execute("SELECT * FROM reels WHERE id = ?", (reel_id,)).fetchone()
+    conn.close()
+
+    if pub_res.get("mode") == "live_published":
+        urls = ", ".join(pub_res.get("live_urls", {}).values())
+        log_pipeline(reel_id, "Live Publisher", "completed", f"Published live now ✓ {urls}", pub_res)
+    elif pub_res.get("errors"):
+        err_msg = " | ".join(f"{k}: {v}" for k, v in pub_res["errors"].items())
+        log_pipeline(reel_id, "Live Publisher", "failed", err_msg, pub_res)
+    else:
+        log_pipeline(reel_id, "Live Publisher", "completed", "Dispatched live.", pub_res)
     return _serialize_reel(updated, include_logs=True)
 
 

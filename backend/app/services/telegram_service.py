@@ -2,12 +2,13 @@ from __future__ import annotations
 
 import json
 import subprocess
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List
 
 import httpx
 
-from app.database import MEDIA_DIR, get_connection, log_pipeline, update_settings, utc_now
+from app.database import MEDIA_DIR, ensure_user_default_workspace, get_connection, log_pipeline, update_settings, utc_now
 
 
 async def test_telegram_connection(settings: Dict[str, str]) -> Dict[str, Any]:
@@ -186,12 +187,22 @@ async def sync_telegram_inbox(settings: Dict[str, str], user_id: int) -> Dict[st
                             rid = int(rid_str)
                             conn = get_connection()
                             if act == "approve":
+                                today_s = datetime.now().date().isoformat()
                                 conn.execute(
-                                    "UPDATE reels SET approval_status='approved', status='published', current_step='published', updated_at=? WHERE id=?",
-                                    (utc_now(), rid),
+                                    """
+                                    UPDATE reels
+                                    SET approval_status='approved',
+                                        status='published',
+                                        current_step='published',
+                                        scheduled_date = CASE WHEN scheduled_date = '' OR scheduled_date IS NULL THEN ? ELSE scheduled_date END,
+                                        publish_result_json = '{}',
+                                        updated_at=?
+                                    WHERE id=?
+                                    """,
+                                    (today_s, utc_now(), rid),
                                 )
-                                log_pipeline(rid, "Telegram 1-Tap", "completed", "Approved directly from Telegram phone button ✓")
-                                reply_txt = f"✅ Video #{rid} approved & scheduled across all channels!"
+                                log_pipeline(rid, "Telegram 1-Tap", "completed", "Approved directly from Telegram phone button ✓ (queued for 24/7 Auto-Publisher)")
+                                reply_txt = f"✅ Video #{rid} approved & queued for auto-publish across all connected channels!"
                             else:
                                 conn.execute(
                                     "UPDATE reels SET approval_status='rejected', status='rejected', updated_at=? WHERE id=?",
@@ -229,17 +240,21 @@ async def sync_telegram_inbox(settings: Dict[str, str], user_id: int) -> Dict[st
                         if file_path_tg:
                             vid_bytes = (await client.get(f"https://api.telegram.org/file/bot{token}/{file_path_tg}")).content
                             now = utc_now()
+                            today_s = datetime.now().date().isoformat()
+                            ws = ensure_user_default_workspace(user_id)
                             conn = get_connection()
                             cur = conn.execute(
                                 """
                                 INSERT INTO reels (
-                                    title, topic, niche, language, style, hook_used, caption, cta_keyword,
-                                    status, current_step, progress, platforms_json, scheduled_time,
-                                    approval_status, telegram_sent, created_at, updated_at
+                                    user_id, workspace_id, title, topic, niche, language, style, hook_used, caption, cta_keyword,
+                                    status, current_step, progress, platforms_json, scheduled_date, scheduled_time,
+                                    approval_status, telegram_sent, publish_result_json, created_at, updated_at
                                 )
-                                VALUES (?, ?, ?, ?, 'direct_upload', ?, ?, '', 'published', 'published', 100, ?, ?, 'approved', 1, ?, ?)
+                                VALUES (?, ?, ?, ?, ?, ?, 'direct_upload', ?, ?, '', 'published', 'published', 100, ?, ?, ?, 'approved', 1, '{}', ?, ?)
                                 """,
                                 (
+                                    user_id,
+                                    int(ws["id"]),
                                     title,
                                     "Telegram Direct Upload",
                                     default_niche,
@@ -247,6 +262,7 @@ async def sync_telegram_inbox(settings: Dict[str, str], user_id: int) -> Dict[st
                                     "Uploaded via Telegram",
                                     caption or title,
                                     json.dumps(default_platforms),
+                                    today_s,
                                     default_sched,
                                     now,
                                     now,

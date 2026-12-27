@@ -278,17 +278,24 @@ async def _run_scheduler_tick(tick_count: int) -> None:
         if tick_count % 2 != 0:
             continue
 
-        # 3. Scheduled Auto-Publish Queue Check
+        # 3. Scheduled Auto-Publish Queue Check (picks up approved reels whose scheduled date+time is due!)
         conn = get_connection()
         due_reels = conn.execute(
             """
             SELECT * FROM reels
             WHERE user_id = ? AND approval_status = 'approved' AND status = 'published'
-              AND (publish_result_json = '{}' OR publish_result_json = '')
-              AND scheduled_date != '' AND scheduled_date <= ? AND scheduled_time <= ?
+              AND (
+                publish_result_json IS NULL
+                OR publish_result_json = '{}'
+                OR publish_result_json = ''
+                OR publish_result_json LIKE '%"dispatched": false%'
+                OR publish_result_json LIKE '%"scheduled_waiting"%'
+              )
+              AND scheduled_date != ''
+              AND (scheduled_date < ? OR (scheduled_date = ? AND scheduled_time <= ?))
             LIMIT 3
             """,
-            (uid, today_str, hhmm),
+            (uid, today_str, today_str, hhmm),
         ).fetchall()
         conn.close()
 
@@ -301,6 +308,8 @@ async def _run_scheduler_tick(tick_count: int) -> None:
                     platforms,
                     rdict["scheduled_time"],
                     settings,
+                    scheduled_date=rdict.get("scheduled_date") or today_str,
+                    force_now=True,
                 )
                 conn2 = get_connection()
                 conn2.execute(
@@ -309,11 +318,24 @@ async def _run_scheduler_tick(tick_count: int) -> None:
                 )
                 conn2.commit()
                 conn2.close()
-                log_pipeline(rdict["id"], "24/7 Auto-Publisher", "completed", f"Auto-dispatched at scheduled peak {rdict['scheduled_time']} ✓")
-                SCHEDULER_STATE["auto_publishes"] += 1
-                SCHEDULER_STATE["last_event"] = f"Auto-published Reel #{rdict['id']}"
-            except Exception:
-                pass
+                if pub.get("mode") == "live_published":
+                    urls = ", ".join(pub.get("live_urls", {}).values())
+                    msg = f"Uploaded live at scheduled time {rdict['scheduled_time']} ✓ {urls}".strip()
+                    log_pipeline(rdict["id"], "24/7 Auto-Publisher", "completed", msg, pub)
+                    _record_run(uid, "auto_publisher", today_str, "completed", f"Reel #{rdict['id']}: {msg[:200]}")
+                    SCHEDULER_STATE["auto_publishes"] += 1
+                    SCHEDULER_STATE["last_event"] = f"Live uploaded Reel #{rdict['id']}"
+                elif pub.get("errors"):
+                    err_summary = " | ".join(f"{k}: {v}" for k, v in pub["errors"].items())
+                    log_pipeline(rdict["id"], "24/7 Auto-Publisher", "failed", err_summary, pub)
+                    _record_run(uid, "auto_publisher", today_str, "failed", f"Reel #{rdict['id']}: {err_summary[:220]}")
+                    SCHEDULER_STATE["last_event"] = f"Publish warning Reel #{rdict['id']}"
+                else:
+                    log_pipeline(rdict["id"], "24/7 Auto-Publisher", "completed", f"Marked ready at scheduled time {rdict['scheduled_time']}", pub)
+                    SCHEDULER_STATE["auto_publishes"] += 1
+            except Exception as exc:
+                log_pipeline(rdict["id"], "24/7 Auto-Publisher", "failed", str(exc)[:220])
+                _record_run(uid, "auto_publisher", today_str, "failed", f"Reel #{rdict['id']}: {str(exc)[:200]}")
 
         # 4. Daily Auto-Pilot Generation (honors autopilot_enabled, frequency, daily_research_time)
         if settings.get("autopilot_enabled", "true").lower() == "true":

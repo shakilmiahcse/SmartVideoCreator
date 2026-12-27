@@ -183,6 +183,16 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ provider, overrides: overrides || {} }),
     }),
+  startYouTubeOAuth: (data: { youtube_client_id: string; youtube_client_secret: string }) =>
+    request<{ auth_url: string; redirect_uri: string }>('/api/oauth/youtube/start', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  startMetaOAuth: (data: { meta_app_id: string; meta_app_secret: string }) =>
+    request<{ auth_url: string; redirect_uri: string }>('/api/oauth/meta/start', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
 
   // Hooks
   getHooks: (params?: { page?: number; page_size?: number; search?: string; language?: string; category?: string }) => {
@@ -318,6 +328,7 @@ export const api = {
     id: number,
     payload: { action: 'approve' | 'reject'; scheduled_date?: string; scheduled_time?: string; platforms?: string[] }
   ) => request<ReelItem>(`/api/reels/${id}/approve`, { method: 'POST', body: JSON.stringify(payload) }),
+  publishReelNow: (id: number) => request<ReelItem>(`/api/reels/${id}/publish-now`, { method: 'POST' }),
   sendTelegram: (id: number) =>
     request<{ sent: boolean; reason?: string }>(`/api/reels/${id}/telegram`, { method: 'POST' }),
   syncTelegram: () =>

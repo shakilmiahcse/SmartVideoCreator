@@ -189,6 +189,31 @@ export default function App() {
   useEffect(() => {
     if (user && user.status === 'approved') {
       refreshAll();
+      // Handle Google YouTube OAuth callback return (?tab=settings&yt_oauth=ok|error)
+      const params = new URLSearchParams(window.location.search);
+      const ytStatus = params.get('yt_oauth');
+      if (params.get('tab') === 'settings') {
+        setActiveTab('settings');
+      }
+      if (ytStatus === 'ok') {
+        const ch = params.get('channel') || 'YouTube Channel';
+        swal.toast(`YouTube Channel "${ch}" connected for auto-uploads ✓`, 'success');
+        window.history.replaceState({}, '', '/');
+      } else if (ytStatus === 'error') {
+        const msg = params.get('msg') || 'YouTube OAuth failed';
+        swal.toast(`YouTube connect error: ${msg}`, 'danger');
+        window.history.replaceState({}, '', '/');
+      }
+      const metaStatus = params.get('meta_oauth');
+      if (metaStatus === 'ok') {
+        const sum = params.get('summary') || 'Facebook & Instagram';
+        swal.toast(`Meta connected (${sum}) ✓`, 'success');
+        window.history.replaceState({}, '', '/');
+      } else if (metaStatus === 'error') {
+        const msg = params.get('msg') || 'Meta OAuth failed';
+        swal.toast(`Meta connect error: ${msg}`, 'danger');
+        window.history.replaceState({}, '', '/');
+      }
       // Auto-launch Graphical Tech Tour on first visit
       if (!localStorage.getItem('reelforge_tour_seen')) {
         setTourOpen(true);
