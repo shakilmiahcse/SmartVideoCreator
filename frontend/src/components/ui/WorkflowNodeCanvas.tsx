@@ -31,18 +31,18 @@ interface Props {
   onFixNavigate?: (tab: TabKey) => void;
 }
 
-// Compact 2-row n8n S-curve node coordinates inside viewBox="0 0 704 166" (fits cleanly with ZERO horizontal scroll!)
-const NODE_W = 144;
-const NODE_H = 52;
+// Ultra-compact 2-row n8n S-curve micro-nodes inside viewBox="0 0 740 132" with crisp directional arrow spacing
+const NODE_W = 132;
+const NODE_H = 42;
 const NODE_POS: Array<{ x: number; y: number }> = [
-  { x: 16, y: 16 },   // 01
-  { x: 192, y: 16 },  // 02
-  { x: 368, y: 16 },  // 03
-  { x: 544, y: 16 },  // 04
-  { x: 544, y: 98 },  // 05 (flows down from 04)
-  { x: 368, y: 98 },  // 06
-  { x: 192, y: 98 },  // 07
-  { x: 16, y: 98 },   // 08
+  { x: 24, y: 12 },   // 01
+  { x: 204, y: 12 },  // 02
+  { x: 384, y: 12 },  // 03
+  { x: 564, y: 12 },  // 04
+  { x: 564, y: 78 },  // 05 (arrow down from 04)
+  { x: 384, y: 78 },  // 06 (arrow left)
+  { x: 204, y: 78 },  // 07 (arrow left)
+  { x: 24, y: 78 },   // 08 (arrow left)
 ];
 
 function formatMs(ms: number): string {
@@ -132,7 +132,7 @@ export const WorkflowNodeCanvas: React.FC<Props> = ({
     }
   };
 
-  // Edges animate ONLY when the target node is actively RUNNING right now!
+  // Edges animate ONLY when the target node is actively RUNNING right now, with directional arrowheads!
   const connectors = nodes.slice(0, -1).map((fromNode, idx) => {
     const toNode = nodes[idx + 1];
     const p1 = NODE_POS[idx];
@@ -141,29 +141,33 @@ export const WorkflowNodeCanvas: React.FC<Props> = ({
 
     let d = '';
     if (idx < 3) {
-      const x1 = p1.x + NODE_W;
+      // Row 1: Left -> Right (leave 6px room for crisp arrowhead)
+      const x1 = p1.x + NODE_W + 2;
       const y1 = p1.y + NODE_H / 2;
-      const x2 = p2.x;
+      const x2 = p2.x - 6;
       const y2 = p2.y + NODE_H / 2;
-      d = `M ${x1} ${y1} C ${x1 + 14} ${y1}, ${x2 - 14} ${y2}, ${x2} ${y2}`;
+      d = `M ${x1} ${y1} L ${x2} ${y2}`;
     } else if (idx === 3) {
+      // Turn: Node 04 bottom -> Node 05 top
       const x1 = p1.x + NODE_W / 2;
-      const y1 = p1.y + NODE_H;
+      const y1 = p1.y + NODE_H + 2;
       const x2 = p2.x + NODE_W / 2;
-      const y2 = p2.y;
-      d = `M ${x1} ${y1} C ${x1} ${y1 + 14}, ${x2} ${y2 - 14}, ${x2} ${y2}`;
+      const y2 = p2.y - 6;
+      d = `M ${x1} ${y1} L ${x2} ${y2}`;
     } else {
-      const x1 = p1.x;
+      // Row 2: Right -> Left (05 -> 06 -> 07 -> 08)
+      const x1 = p1.x - 2;
       const y1 = p1.y + NODE_H / 2;
-      const x2 = p2.x + NODE_W;
+      const x2 = p2.x + NODE_W + 6;
       const y2 = p2.y + NODE_H / 2;
-      d = `M ${x1} ${y1} C ${x1 - 14} ${y1}, ${x2 + 14} ${y2}, ${x2} ${y2}`;
+      d = `M ${x1} ${y1} L ${x2} ${y2}`;
     }
 
     const isRunningEdge = toNode.status === 'running';
     const isErrEdge = toNode.status === 'failed';
     const isDoneEdge = fromNode.status === 'completed' && (toNode.status === 'completed' || toNode.status === 'skipped');
 
+    const stateKey = isErrEdge ? 'err' : isRunningEdge ? 'run' : isDoneEdge ? 'done' : 'wait';
     const strokeColor = isErrEdge
       ? isLight
         ? '#E11D48'
@@ -178,12 +182,13 @@ export const WorkflowNodeCanvas: React.FC<Props> = ({
         : '#10B981'
       : isLight
       ? '#CBD5E1'
-      : '#2A344B';
+      : '#334155';
 
     return {
       id: `edge-${reelId}-${idx}`,
       d,
       strokeColor,
+      stateKey,
       isRunningEdge,
       isErrEdge,
       isDoneEdge,
@@ -307,20 +312,39 @@ export const WorkflowNodeCanvas: React.FC<Props> = ({
         </div>
 
         <div className="w-full overflow-x-auto">
-          <svg viewBox="0 0 704 166" className="w-full h-auto select-none">
+          <svg viewBox="0 0 720 132" className="mx-auto max-w-[660px] w-full h-auto select-none">
             <defs>
-              <filter id={`n8nShadow-${reelId}`} x="-10%" y="-10%" width="120%" height="130%">
+              <filter id={`n8nShadow-${reelId}`} x="-12%" y="-12%" width="124%" height="134%">
                 <feDropShadow
                   dx="0"
                   dy="2"
-                  stdDeviation="2.5"
+                  stdDeviation="2"
                   floodColor={isLight ? '#0F172A' : '#000000'}
-                  floodOpacity={isLight ? '0.08' : '0.45'}
+                  floodOpacity={isLight ? '0.07' : '0.45'}
                 />
               </filter>
+              {[
+                { key: 'done', color: isLight ? '#059669' : '#10B981' },
+                { key: 'run', color: isLight ? '#65A30D' : '#C8FF00' },
+                { key: 'err', color: isLight ? '#E11D48' : '#FB7185' },
+                { key: 'wait', color: isLight ? '#94A3B8' : '#475569' },
+              ].map((m) => (
+                <marker
+                  key={m.key}
+                  id={`arrow-${reelId}-${m.key}`}
+                  viewBox="0 0 10 10"
+                  refX="6"
+                  refY="5"
+                  markerWidth="6"
+                  markerHeight="6"
+                  orient="auto-start-reverse"
+                >
+                  <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill={m.color} />
+                </marker>
+              ))}
             </defs>
 
-            {/* Connectors: Static solid green when done, animated ONLY when actively running! */}
+            {/* Directional Arrow Connectors: Static solid when done, animated ONLY when actively running! */}
             {connectors.map(
               (edge) =>
                 edge && (
@@ -330,14 +354,15 @@ export const WorkflowNodeCanvas: React.FC<Props> = ({
                       d={edge.d}
                       fill="none"
                       stroke={edge.strokeColor}
-                      strokeWidth={edge.isRunningEdge || edge.isErrEdge ? '2.4' : '1.8'}
-                      strokeDasharray={edge.isRunningEdge ? '5 4' : edge.isErrEdge ? '4 4' : 'none'}
+                      strokeWidth={edge.isRunningEdge || edge.isErrEdge ? '2' : '1.6'}
+                      strokeDasharray={edge.isRunningEdge ? '4 3' : edge.isErrEdge ? '3 3' : 'none'}
                       className={edge.isRunningEdge ? 'animate-dash-flow' : ''}
-                      opacity={edge.isRunningEdge || edge.isErrEdge || edge.isDoneEdge ? '0.92' : '0.55'}
+                      markerEnd={`url(#arrow-${reelId}-${edge.stateKey})`}
+                      opacity={edge.isRunningEdge || edge.isErrEdge || edge.isDoneEdge ? '0.95' : '0.65'}
                     />
                     {edge.isRunningEdge && (
-                      <circle r="3.8" fill={isLight ? '#65A30D' : '#C8FF00'}>
-                        <animateMotion dur="1.3s" repeatCount="indefinite">
+                      <circle r="3" fill={isLight ? '#65A30D' : '#C8FF00'}>
+                        <animateMotion dur="1.1s" repeatCount="indefinite">
                           <mpath href={`#${edge.id}`} />
                         </animateMotion>
                       </circle>
@@ -346,17 +371,18 @@ export const WorkflowNodeCanvas: React.FC<Props> = ({
                 )
             )}
 
-            {/* 8 Compact Interactive Nodes */}
+            {/* 8 Ultra-Compact Micro-Nodes (Running node blinks!) */}
             {nodes.map((nd, idx) => {
               const pos = NODE_POS[idx];
               if (!pos) return null;
               const col = statusColors(nd.status);
               const isSelected = nd.key === selectedKey;
+              const isRunning = nd.status === 'running';
               const durLabel = formatMs(nd.duration_ms);
               const statusBadge =
                 nd.status === 'completed'
                   ? '✓'
-                  : nd.status === 'running'
+                  : isRunning
                   ? '●'
                   : nd.status === 'failed'
                   ? '✕'
@@ -372,83 +398,82 @@ export const WorkflowNodeCanvas: React.FC<Props> = ({
                   filter={`url(#n8nShadow-${reelId})`}
                   className="cursor-pointer"
                 >
-                  {isSelected && (
+                  {/* Blinking Outer Halo + Card Blink when Running */}
+                  <g className={isRunning ? 'animate-node-blink' : ''}>
+                    {(isSelected || isRunning) && (
+                      <rect
+                        x="-2.5"
+                        y="-2.5"
+                        width={NODE_W + 5}
+                        height={NODE_H + 5}
+                        rx="12"
+                        fill="none"
+                        stroke={col.stroke}
+                        strokeWidth={isRunning ? '1.8' : '1.4'}
+                        strokeDasharray={isRunning ? 'none' : '3 2.5'}
+                      />
+                    )}
+
                     <rect
-                      x="-3"
-                      y="-3"
-                      width={NODE_W + 6}
-                      height={NODE_H + 6}
-                      rx="14"
-                      fill="none"
+                      width={NODE_W}
+                      height={NODE_H}
+                      rx="10"
+                      fill={col.bg}
                       stroke={col.stroke}
-                      strokeWidth="1.6"
-                      strokeDasharray="3 3"
+                      strokeWidth={isSelected || nd.status === 'failed' || isRunning ? '1.8' : '1.2'}
                     />
-                  )}
-
-                  <rect
-                    width={NODE_W}
-                    height={NODE_H}
-                    rx="11"
-                    fill={col.bg}
-                    stroke={col.stroke}
-                    strokeWidth={isSelected || nd.status === 'failed' || nd.status === 'running' ? '2' : '1.3'}
-                  />
-
-                  {/* Compact n8n Ports */}
-                  <circle cx="0" cy={NODE_H / 2} r="3" fill={isLight ? '#FFFFFF' : '#0A0D14'} stroke={col.stroke} strokeWidth="1.5" />
-                  <circle cx={NODE_W} cy={NODE_H / 2} r="3" fill={isLight ? '#FFFFFF' : '#0A0D14'} stroke={col.stroke} strokeWidth="1.5" />
+                  </g>
 
                   <text
-                    x="10"
-                    y="16"
+                    x="9"
+                    y="14"
                     fill={isLight ? '#64748B' : '#94A3B8'}
-                    fontSize="8.5"
+                    fontSize="7.5"
                     fontWeight="800"
                     fontFamily="monospace"
                   >
                     {nd.num}
                   </text>
 
-                  <circle cx={NODE_W - 14} cy="13" r="7" fill={col.badgeBg} />
+                  <circle cx={NODE_W - 12} cy="11.5" r="6" fill={col.badgeBg} className={isRunning ? 'animate-pulse' : ''} />
                   <text
-                    x={NODE_W - 14}
-                    y="16"
+                    x={NODE_W - 12}
+                    y="14"
                     textAnchor="middle"
                     fill={col.badgeText}
-                    fontSize="8.5"
+                    fontSize="7.5"
                     fontWeight="900"
                   >
                     {statusBadge}
                   </text>
 
                   <text
-                    x="10"
-                    y="32"
+                    x="9"
+                    y="27"
                     fill={isLight ? '#0F172A' : '#FFFFFF'}
-                    fontSize="10.5"
+                    fontSize="9.5"
                     fontWeight="800"
                   >
                     {langUI === 'bn' ? nd.bn : nd.label}
                   </text>
 
                   <text
-                    x="10"
-                    y="45"
+                    x="9"
+                    y="37"
                     fill={col.badgeText}
-                    fontSize="8"
+                    fontSize="7.2"
                     fontWeight="700"
                     fontFamily="monospace"
                   >
-                    {(nd.engine || nd.agent).slice(0, 14)}
+                    {(nd.engine || nd.agent).slice(0, 13)}
                   </text>
                   {durLabel && (
                     <text
-                      x={NODE_W - 9}
-                      y="45"
+                      x={NODE_W - 8}
+                      y="37"
                       textAnchor="end"
                       fill={isLight ? '#475569' : '#94A3B8'}
-                      fontSize="8"
+                      fontSize="7.2"
                       fontWeight="700"
                       fontFamily="monospace"
                     >

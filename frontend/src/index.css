@@ -219,6 +219,21 @@ html.dark .bg-\[\#0B0E16\] {
   animation: twinkleSoft 3.6s ease-in-out infinite;
 }
 
+@keyframes nodeBlink {
+  0%, 100% {
+    opacity: 1;
+    filter: drop-shadow(0 0 7px rgba(132, 204, 22, 0.72));
+  }
+  50% {
+    opacity: 0.55;
+    filter: drop-shadow(0 0 2px rgba(132, 204, 22, 0.2));
+  }
+}
+
+.animate-node-blink {
+  animation: nodeBlink 1.15s ease-in-out infinite;
+}
+
 @keyframes shimmerSlide {
   0% {
     background-position: -200% 0;

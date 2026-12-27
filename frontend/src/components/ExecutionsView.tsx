@@ -30,16 +30,16 @@ interface Props {
   onRefreshAll: () => void;
 }
 
-// Compact 6-node 24/7 Master Workflow coordinates (2 rows of 3) inside viewBox="0 0 704 166"
-const SYS_W = 196;
-const SYS_H = 54;
+// Ultra-compact 6-node 24/7 Master Workflow coordinates (2 rows of 3) inside viewBox="0 0 660 132"
+const SYS_W = 166;
+const SYS_H = 44;
 const SYS_POS = [
-  { x: 20, y: 16 },   // 01 Daily Viral Scan
-  { x: 254, y: 16 },  // 02 Auto-Pilot Reels
-  { x: 488, y: 16 },  // 03 Telegram Remote
-  { x: 488, y: 96 },  // 04 Peak Auto-Publish
-  { x: 254, y: 96 },  // 05 +3d Growth Loop
-  { x: 20, y: 96 },   // 06 Auto DB Backup
+  { x: 24, y: 12 },   // 01 Daily Viral Scan
+  { x: 247, y: 12 },  // 02 Auto-Pilot Reels
+  { x: 470, y: 12 },  // 03 Telegram Remote
+  { x: 470, y: 76 },  // 04 Peak Auto-Publish
+  { x: 247, y: 76 },  // 05 +3d Growth Loop
+  { x: 24, y: 76 },   // 06 Auto DB Backup
 ];
 
 export const ExecutionsView: React.FC<Props> = ({
@@ -524,21 +524,44 @@ export const ExecutionsView: React.FC<Props> = ({
                   backgroundSize: '16px 16px',
                 }}
               >
-                <svg viewBox="0 0 704 166" className="w-full h-auto select-none">
+                <svg viewBox="0 0 660 132" className="mx-auto max-w-[640px] w-full h-auto select-none">
+                  <defs>
+                    {[
+                      { key: 'done', color: isLight ? '#059669' : '#10B981' },
+                      { key: 'run', color: isLight ? '#65A30D' : '#C8FF00' },
+                      { key: 'err', color: isLight ? '#E11D48' : '#FB7185' },
+                      { key: 'wait', color: isLight ? '#94A3B8' : '#475569' },
+                    ].map((m) => (
+                      <marker
+                        key={m.key}
+                        id={`sys-arrow-${m.key}`}
+                        viewBox="0 0 10 10"
+                        refX="6"
+                        refY="5"
+                        markerWidth="6"
+                        markerHeight="6"
+                        orient="auto-start-reverse"
+                      >
+                        <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill={m.color} />
+                      </marker>
+                    ))}
+                  </defs>
+
                   {sysWorkflow.nodes.slice(0, -1).map((fromN, idx) => {
                     const toN = sysWorkflow.nodes[idx + 1];
                     const p1 = SYS_POS[idx];
                     const p2 = SYS_POS[idx + 1];
                     let d = '';
                     if (idx < 2) {
-                      d = `M ${p1.x + SYS_W} ${p1.y + SYS_H / 2} C ${p1.x + SYS_W + 18} ${p1.y + SYS_H / 2}, ${p2.x - 18} ${p2.y + SYS_H / 2}, ${p2.x} ${p2.y + SYS_H / 2}`;
+                      d = `M ${p1.x + SYS_W + 2} ${p1.y + SYS_H / 2} L ${p2.x - 6} ${p2.y + SYS_H / 2}`;
                     } else if (idx === 2) {
-                      d = `M ${p1.x + SYS_W / 2} ${p1.y + SYS_H} C ${p1.x + SYS_W / 2} ${p1.y + SYS_H + 14}, ${p2.x + SYS_W / 2} ${p2.y - 14}, ${p2.x + SYS_W / 2} ${p2.y}`;
+                      d = `M ${p1.x + SYS_W / 2} ${p1.y + SYS_H + 2} L ${p2.x + SYS_W / 2} ${p2.y - 6}`;
                     } else {
-                      d = `M ${p1.x} ${p1.y + SYS_H / 2} C ${p1.x - 18} ${p1.y + SYS_H / 2}, ${p2.x + SYS_W + 18} ${p2.y + SYS_H / 2}, ${p2.x + SYS_W} ${p2.y + SYS_H / 2}`;
+                      d = `M ${p1.x - 2} ${p1.y + SYS_H / 2} L ${p2.x + SYS_W + 6} ${p2.y + SYS_H / 2}`;
                     }
                     const isRun = toN.status === 'running' || runningSysKey === toN.key;
                     const isErr = toN.status === 'failed';
+                    const stateKey = isErr ? 'err' : isRun ? 'run' : fromN.status === 'completed' ? 'done' : 'wait';
                     const color = isErr
                       ? isLight
                         ? '#E11D48'
@@ -561,14 +584,15 @@ export const ExecutionsView: React.FC<Props> = ({
                           d={d}
                           fill="none"
                           stroke={color}
-                          strokeWidth={isRun || isErr ? '2.4' : '1.8'}
-                          strokeDasharray={isRun ? '5 4' : isErr ? '4 4' : 'none'}
+                          strokeWidth={isRun || isErr ? '2' : '1.6'}
+                          strokeDasharray={isRun ? '4 3' : isErr ? '3 3' : 'none'}
                           className={isRun ? 'animate-dash-flow' : ''}
-                          opacity="0.9"
+                          markerEnd={`url(#sys-arrow-${stateKey})`}
+                          opacity="0.92"
                         />
                         {isRun && (
-                          <circle r="3.8" fill={isLight ? '#65A30D' : '#C8FF00'}>
-                            <animateMotion dur="1.3s" repeatCount="indefinite">
+                          <circle r="3" fill={isLight ? '#65A30D' : '#C8FF00'}>
+                            <animateMotion dur="1.1s" repeatCount="indefinite">
                               <mpath href={`#sys-edge-p-${idx}`} />
                             </animateMotion>
                           </circle>
@@ -580,12 +604,13 @@ export const ExecutionsView: React.FC<Props> = ({
                   {sysWorkflow.nodes.map((nd, idx) => {
                     const pos = SYS_POS[idx];
                     const liveStatus = runningSysKey === nd.key ? 'running' : nd.status;
+                    const isRunning = liveStatus === 'running';
                     const col = sysColor(liveStatus);
                     const isSel = activeSysNode?.key === nd.key;
                     const badge =
                       liveStatus === 'failed'
                         ? '✕'
-                        : liveStatus === 'running'
+                        : isRunning
                         ? '●'
                         : liveStatus === 'skipped'
                         ? '–'
@@ -597,41 +622,41 @@ export const ExecutionsView: React.FC<Props> = ({
                         onClick={() => setSelectedSysKey(nd.key)}
                         className="cursor-pointer"
                       >
-                        {isSel && (
+                        <g className={isRunning ? 'animate-node-blink' : ''}>
+                          {(isSel || isRunning) && (
+                            <rect
+                              x="-2.5"
+                              y="-2.5"
+                              width={SYS_W + 5}
+                              height={SYS_H + 5}
+                              rx="12"
+                              fill="none"
+                              stroke={col.stroke}
+                              strokeWidth={isRunning ? '1.8' : '1.4'}
+                              strokeDasharray={isRunning ? 'none' : '3 2.5'}
+                            />
+                          )}
                           <rect
-                            x="-3"
-                            y="-3"
-                            width={SYS_W + 6}
-                            height={SYS_H + 6}
-                            rx="14"
-                            fill="none"
+                            width={SYS_W}
+                            height={SYS_H}
+                            rx="10"
+                            fill={col.bg}
                             stroke={col.stroke}
-                            strokeWidth="1.6"
-                            strokeDasharray="3 3"
+                            strokeWidth={isSel || liveStatus === 'failed' || isRunning ? '1.8' : '1.2'}
                           />
-                        )}
-                        <rect
-                          width={SYS_W}
-                          height={SYS_H}
-                          rx="11"
-                          fill={col.bg}
-                          stroke={col.stroke}
-                          strokeWidth={isSel || liveStatus === 'failed' || liveStatus === 'running' ? '2' : '1.3'}
-                        />
-                        <circle cx="0" cy={SYS_H / 2} r="3" fill={isLight ? '#FFFFFF' : '#0A0D14'} stroke={col.stroke} strokeWidth="1.5" />
-                        <circle cx={SYS_W} cy={SYS_H / 2} r="3" fill={isLight ? '#FFFFFF' : '#0A0D14'} stroke={col.stroke} strokeWidth="1.5" />
+                        </g>
 
-                        <text x="11" y="16" fill={isLight ? '#64748B' : '#94A3B8'} fontSize="8.5" fontWeight="800" fontFamily="monospace">
+                        <text x="9" y="14" fill={isLight ? '#64748B' : '#94A3B8'} fontSize="7.3" fontWeight="800" fontFamily="monospace">
                           {nd.num} · {nd.schedule}
                         </text>
-                        <circle cx={SYS_W - 14} cy="13" r="7" fill={col.badgeBg} />
-                        <text x={SYS_W - 14} y="16" textAnchor="middle" fill={col.badgeText} fontSize="8.5" fontWeight="900">
+                        <circle cx={SYS_W - 12} cy="11.5" r="6" fill={col.badgeBg} className={isRunning ? 'animate-pulse' : ''} />
+                        <text x={SYS_W - 12} y="14" textAnchor="middle" fill={col.badgeText} fontSize="7.5" fontWeight="900">
                           {badge}
                         </text>
-                        <text x="11" y="33" fill={isLight ? '#0F172A' : '#FFFFFF'} fontSize="11" fontWeight="800">
+                        <text x="9" y="27.5" fill={isLight ? '#0F172A' : '#FFFFFF'} fontSize="9.8" fontWeight="800">
                           {langUI === 'bn' ? nd.bn : nd.label}
                         </text>
-                        <text x="11" y="46" fill={col.badgeText} fontSize="8.5" fontWeight="700" fontFamily="monospace">
+                        <text x="9" y="38.5" fill={col.badgeText} fontSize="7.4" fontWeight="700" fontFamily="monospace">
                           {nd.metric}
                         </text>
                       </g>
