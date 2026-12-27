@@ -2,9 +2,11 @@ import React, { useEffect, useState } from 'react';
 import {
   Activity,
   CheckCircle2,
+  Copy,
   Database,
   Download,
   KeyRound,
+  Link2,
   Loader2,
   Search,
   Shield,
@@ -12,11 +14,14 @@ import {
   SlidersHorizontal,
   Trash2,
   UserCheck,
+  UserPlus,
   Users,
+  Wand2,
   XCircle,
 } from 'lucide-react';
 import { api } from '../api';
 import type { BackupItem, SchedulerStatus, UserProfile } from '../types';
+import { DetailModal } from './ui/DetailModal';
 import { Select2 } from './ui/Select2';
 import { useSwal } from './ui/SweetAlert';
 
@@ -41,6 +46,65 @@ export const AdminUsersView: React.FC<Props> = ({ currentUser, langUI, onRefresh
   const [backups, setBackups] = useState<BackupItem[]>([]);
   const [backingUp, setBackingUp] = useState(false);
   const [scheduler, setScheduler] = useState<SchedulerStatus | null>(null);
+
+  // SaaS Direct Add Member Modal state
+  const [addOpen, setAddOpen] = useState(false);
+  const [newName, setNewName] = useState('');
+  const [newEmail, setNewEmail] = useState('');
+  const [newMemberPwd, setNewMemberPwd] = useState('');
+  const [newRole, setNewRole] = useState<'user' | 'admin'>('user');
+  const [autoApprove, setAutoApprove] = useState(true);
+  const [creatingMember, setCreatingMember] = useState(false);
+  const [createdCreds, setCreatedCreds] = useState<{ name: string; email: string; password: string } | null>(null);
+
+  const generateStrongPassword = () => {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$';
+    let out = 'Rf';
+    for (let i = 0; i < 8; i++) out += chars[Math.floor(Math.random() * chars.length)];
+    setNewMemberPwd(out);
+  };
+
+  const signupInviteUrl = `${window.location.origin}/?mode=register`;
+
+  const copySignupLink = () => {
+    navigator.clipboard?.writeText(signupInviteUrl);
+    swal.toast(
+      langUI === 'bn'
+        ? 'সেলফ-রেজিস্ট্রেশন ইনভাইট লিংক কপি হয়েছে ✓'
+        : 'Self-registration invite link copied ✓',
+      'success'
+    );
+  };
+
+  const handleCreateMember = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCreatingMember(true);
+    try {
+      const created = await api.adminCreateUser({
+        full_name: newName.trim(),
+        email: newEmail.trim(),
+        password: newMemberPwd,
+        role: newRole,
+        auto_approve: autoApprove,
+      });
+      setCreatedCreds({ name: created.full_name, email: created.email, password: newMemberPwd });
+      swal.toast(
+        langUI === 'bn'
+          ? `${created.full_name} সফলভাবে যুক্ত হয়েছে ✓`
+          : `Added ${created.full_name} successfully ✓`,
+        'success'
+      );
+      setNewName('');
+      setNewEmail('');
+      setNewMemberPwd('');
+      await loadUsers();
+      onRefreshAll();
+    } catch (err) {
+      swal.toast(err instanceof Error ? err.message : 'Failed to create account', 'danger');
+    } finally {
+      setCreatingMember(false);
+    }
+  };
 
   // Change password state
   const [currentPwd, setCurrentPwd] = useState('');
@@ -137,13 +201,34 @@ export const AdminUsersView: React.FC<Props> = ({ currentUser, langUI, onRefresh
               : 'New signups stay locked until you approve them below.'}
           </p>
         </div>
-        <div className="flex items-center gap-3 text-xs">
-          <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2 font-bold text-amber-300">
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 font-bold text-amber-400">
             Pending: {pendingUsers.length}
           </div>
-          <div className="rounded-xl border border-slate-800 bg-[#0A0D14] px-3.5 py-2 font-bold text-slate-300">
-            Total Users: {users.length}
+          <div className="rounded-xl border border-slate-800 bg-[#0A0D14] px-3 py-2 font-bold text-slate-300">
+            Total: {users.length}
           </div>
+          <button
+            type="button"
+            onClick={copySignupLink}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-bold text-slate-200 hover:border-[#C8FF00]/60 hover:text-[#C8FF00] cursor-pointer"
+            title={signupInviteUrl}
+          >
+            <Link2 className="h-3.5 w-3.5 text-[#C8FF00]" />
+            {langUI === 'bn' ? 'সাইন-আপ লিংক কপি' : 'Copy Signup Link'}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setCreatedCreds(null);
+              if (!newMemberPwd) generateStrongPassword();
+              setAddOpen(true);
+            }}
+            className="glow-lime inline-flex items-center gap-1.5 rounded-xl bg-[#C8FF00] px-4 py-2 text-xs font-extrabold text-slate-950 hover:bg-[#d8ff40] cursor-pointer"
+          >
+            <UserPlus className="h-3.5 w-3.5" />
+            {langUI === 'bn' ? 'নতুন মেম্বার যোগ করুন' : 'Add Member'}
+          </button>
         </div>
       </div>
 
@@ -514,6 +599,161 @@ export const AdminUsersView: React.FC<Props> = ({ currentUser, langUI, onRefresh
           )}
         </div>
       </div>
+
+      {/* SaaS Add Member / Client Onboarding Modal */}
+      <DetailModal
+        open={addOpen}
+        onClose={() => setAddOpen(false)}
+        maxWidthClass="max-w-lg"
+        badge="SAAS MEMBER ONBOARDING"
+        title={langUI === 'bn' ? 'নতুন টিম মেম্বার বা ক্লায়েন্ট যুক্ত করুন' : 'Add New Team Member or Client'}
+        subtitle={
+          langUI === 'bn'
+            ? 'নতুন অ্যাকাউন্ট তৈরি করলে তার জন্য রেকমেন্ডেড সেটিংস ও নিজস্ব ব্র্যান্ড ওয়ার্কস্পেস অটোমেটিক সেটআপ হয়ে যাবে।'
+            : 'Automatically provisions their own isolated Brand Workspace & recommended studio settings.'
+        }
+      >
+        {createdCreds ? (
+          <div className="space-y-4">
+            <div className="rounded-2xl border border-emerald-500/35 bg-emerald-500/10 p-4 space-y-2.5">
+              <div className="flex items-center gap-2 text-sm font-extrabold text-emerald-400">
+                <CheckCircle2 className="h-5 w-5" />
+                {langUI === 'bn' ? 'অ্যাকাউন্ট সফলভাবে তৈরি হয়েছে!' : 'Member Account Created & Ready!'}
+              </div>
+              <p className="text-xs text-slate-300">
+                {langUI === 'bn'
+                  ? 'নিচের লগইন তথ্য কপি করে নতুন মেম্বারকে WhatsApp বা Telegram-এ পাঠিয়ে দিন:'
+                  : 'Copy these login details and share them with your new member:'}
+              </p>
+              <div className="rounded-xl border border-slate-800 bg-[#0A0D14] p-3 font-mono text-xs space-y-1 text-slate-200">
+                <div><span className="text-slate-400">URL:</span> {window.location.origin}</div>
+                <div><span className="text-slate-400">Email:</span> <strong className="text-white">{createdCreds.email}</strong></div>
+                <div><span className="text-slate-400">Password:</span> <strong className="text-[#C8FF00]">{createdCreds.password}</strong></div>
+              </div>
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const txt = `ReelForge Studio Login\nURL: ${window.location.origin}\nEmail: ${createdCreds.email}\nPassword: ${createdCreds.password}`;
+                  navigator.clipboard?.writeText(txt);
+                  swal.toast(langUI === 'bn' ? 'লগইন তথ্য কপি হয়েছে ✓' : 'Login credentials copied ✓', 'success');
+                }}
+                className="glow-lime flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#C8FF00] py-2.5 text-xs font-extrabold text-slate-950 cursor-pointer"
+              >
+                <Copy className="h-3.5 w-3.5" />
+                {langUI === 'bn' ? 'লগইন তথ্য কপি করুন' : 'Copy Login Details'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setCreatedCreds(null);
+                  setAddOpen(false);
+                }}
+                className="rounded-xl border border-slate-700 bg-slate-900 px-5 py-2.5 text-xs font-bold text-slate-300 cursor-pointer"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        ) : (
+          <form onSubmit={handleCreateMember} className="space-y-4">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-300">
+                  {langUI === 'bn' ? 'পূর্ণ নাম' : 'Full Name'}
+                </label>
+                <input
+                  required
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                  placeholder="e.g. Sarah Ahmed"
+                  className="w-full rounded-xl border border-slate-800 bg-[#0A0D14] px-3.5 py-2.5 text-xs text-white focus:border-[#C8FF00] focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-300">
+                  {langUI === 'bn' ? 'ইমেইল অ্যাড্রেস' : 'Email Address'}
+                </label>
+                <input
+                  required
+                  type="email"
+                  value={newEmail}
+                  onChange={(e) => setNewEmail(e.target.value)}
+                  placeholder="member@company.com"
+                  className="w-full rounded-xl border border-slate-800 bg-[#0A0D14] px-3.5 py-2.5 text-xs text-white focus:border-[#C8FF00] focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div>
+              <div className="mb-1 flex items-center justify-between">
+                <label className="text-xs font-semibold text-slate-300">
+                  {langUI === 'bn' ? 'অস্থায়ী পাসওয়ার্ড' : 'Initial Password'}
+                </label>
+                <button
+                  type="button"
+                  onClick={generateStrongPassword}
+                  className="inline-flex items-center gap-1 text-[11px] font-bold text-[#C8FF00] hover:underline cursor-pointer"
+                >
+                  <Wand2 className="h-3 w-3" /> {langUI === 'bn' ? 'অটো জেনারেট' : 'Generate Strong'}
+                </button>
+              </div>
+              <input
+                required
+                minLength={6}
+                value={newMemberPwd}
+                onChange={(e) => setNewMemberPwd(e.target.value)}
+                placeholder="Min 6 characters"
+                className="w-full rounded-xl border border-slate-800 bg-[#0A0D14] px-3.5 py-2.5 font-mono text-xs text-[#C8FF00] focus:border-[#C8FF00] focus:outline-none"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-300">
+                  {langUI === 'bn' ? 'অ্যাকাউন্ট রোল' : 'Account Role'}
+                </label>
+                <select
+                  value={newRole}
+                  onChange={(e) => setNewRole(e.target.value as 'user' | 'admin')}
+                  className="w-full rounded-xl border border-slate-800 bg-[#0A0D14] px-3 py-2.5 text-xs text-white"
+                >
+                  <option value="user">Member / Client (Standard)</option>
+                  <option value="admin">Admin (Full Access)</option>
+                </select>
+              </div>
+              <label className="flex items-center justify-between self-end rounded-xl border border-slate-800 bg-[#0A0D14] px-3.5 py-2.5 text-xs font-semibold text-slate-200 cursor-pointer">
+                <span>{langUI === 'bn' ? 'সাথে সাথে Approve করুন' : 'Approve Immediately ✓'}</span>
+                <input
+                  type="checkbox"
+                  checked={autoApprove}
+                  onChange={(e) => setAutoApprove(e.target.checked)}
+                  className="accent-[#C8FF00]"
+                />
+              </label>
+            </div>
+
+            <div className="flex gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => setAddOpen(false)}
+                className="flex-1 rounded-xl border border-slate-700 bg-slate-900 py-2.5 text-xs font-bold text-slate-300 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={creatingMember}
+                className="glow-lime flex-[1.5] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#C8FF00] py-2.5 text-xs font-extrabold text-slate-950 disabled:opacity-60 cursor-pointer"
+              >
+                {creatingMember ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <UserPlus className="h-3.5 w-3.5" />}
+                {creatingMember ? 'Creating...' : langUI === 'bn' ? 'মেম্বার তৈরি করুন' : 'Create Member Account'}
+              </button>
+            </div>
+          </form>
+        )}
+      </DetailModal>
     </div>
   );
 };

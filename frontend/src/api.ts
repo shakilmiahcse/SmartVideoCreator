@@ -110,6 +110,13 @@ export const api = {
 
   // Admin User Approval Management & Backups
   getAdminUsers: () => request<{ items: UserProfile[] }>('/api/admin/users'),
+  adminCreateUser: (data: {
+    full_name: string;
+    email: string;
+    password: string;
+    role: 'user' | 'admin';
+    auto_approve: boolean;
+  }) => request<UserProfile>('/api/admin/users', { method: 'POST', body: JSON.stringify(data) }),
   approveUser: (id: number) => request<UserProfile>(`/api/admin/users/${id}/approve`, { method: 'POST' }),
   rejectUser: (id: number) => request<UserProfile>(`/api/admin/users/${id}/reject`, { method: 'POST' }),
   setUserRole: (id: number, role: 'admin' | 'user') =>

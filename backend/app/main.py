@@ -31,6 +31,7 @@ from app.database import (
     utc_now,
 )
 from app.models import (
+    AdminCreateUserRequest,
     AdminUserRoleRequest,
     ChangePasswordRequest,
     HookCreateRequest,
@@ -465,6 +466,39 @@ async def admin_list_users(_: Dict[str, Any] = Depends(require_admin_user)) -> D
     ).fetchall()
     conn.close()
     return {"items": [serialize_user(r) for r in rows]}
+
+
+@app.post("/api/admin/users")
+async def admin_create_user(
+    req: AdminCreateUserRequest,
+    _: Dict[str, Any] = Depends(require_admin_user),
+) -> Dict[str, Any]:
+    """SaaS Admin Onboarding: directly create a team member or client account with pre-configured settings & workspace."""
+    email = req.email.strip().lower()
+    if "@" not in email or "." not in email:
+        raise HTTPException(400, "Please enter a valid email address.")
+    role = req.role if req.role in ("admin", "user") else "user"
+    status_val = "approved" if req.auto_approve else "pending"
+    conn = get_connection()
+    existing = conn.execute("SELECT id FROM users WHERE email = ?", (email,)).fetchone()
+    if existing:
+        conn.close()
+        raise HTTPException(409, "An account with this email already exists.")
+    now = utc_now()
+    cur = conn.execute(
+        """
+        INSERT INTO users (full_name, email, password_hash, role, status, created_at, last_login_at)
+        VALUES (?, ?, ?, ?, ?, ?, '')
+        """,
+        (req.full_name.strip(), email, hash_password(req.password), role, status_val, now),
+    )
+    uid = cur.lastrowid
+    conn.commit()
+    row = conn.execute("SELECT * FROM users WHERE id = ?", (uid,)).fetchone()
+    conn.close()
+    provision_user_default_settings(uid)
+    ensure_user_default_workspace(uid)
+    return serialize_user(row)
 
 
 @app.post("/api/admin/users/{user_id}/approve")

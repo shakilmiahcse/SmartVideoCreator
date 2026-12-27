@@ -38,7 +38,10 @@ export const AuthGate: React.FC<Props> = ({
   onRefreshMe,
   onLogout,
 }) => {
-  const [mode, setMode] = useState<'login' | 'register' | 'reset'>('login');
+  const [mode, setMode] = useState<'login' | 'register' | 'reset'>(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('mode') === 'register' || params.get('invite') === '1' ? 'register' : 'login';
+  });
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');

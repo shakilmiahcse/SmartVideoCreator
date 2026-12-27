@@ -41,6 +41,14 @@ class AdminUserRoleRequest(BaseModel):
     role: str  # admin | user
 
 
+class AdminCreateUserRequest(BaseModel):
+    full_name: str = Field(..., min_length=2, max_length=80)
+    email: str = Field(..., min_length=5, max_length=120)
+    password: str = Field(..., min_length=6, max_length=128)
+    role: str = "user"  # user | admin
+    auto_approve: bool = True
+
+
 class SettingsUpdateRequest(BaseModel):
     updates: Dict[str, str]
 
