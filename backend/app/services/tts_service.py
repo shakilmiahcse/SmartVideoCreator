@@ -78,12 +78,18 @@ async def _synthesize_edge_tts(text: str, voice: str, out_path: Path, rate: str 
     return duration, word_timings
 
 
-async def _synthesize_elevenlabs(text: str, api_key: str, voice_id: str, out_path: Path) -> Tuple[float, List[Dict[str, Any]]]:
+async def _synthesize_elevenlabs(
+    text: str,
+    api_key: str,
+    voice_id: str,
+    out_path: Path,
+    model_id: str = "eleven_multilingual_v2",
+) -> Tuple[float, List[Dict[str, Any]]]:
     url = f"https://api.elevenlabs.io/v1/text-to-speech/{voice_id}"
     headers = {"xi-api-key": api_key, "Content-Type": "application/json", "Accept": "audio/mpeg"}
     payload = {
         "text": text,
-        "model_id": "eleven_multilingual_v2",
+        "model_id": model_id or "eleven_multilingual_v2",
         "voice_settings": {"stability": 0.45, "similarity_boost": 0.78},
     }
     async with httpx.AsyncClient(timeout=45) as client:
@@ -94,11 +100,18 @@ async def _synthesize_elevenlabs(text: str, api_key: str, voice_id: str, out_pat
     return duration, _estimate_word_timings(text, duration)
 
 
-async def _synthesize_openai_tts(text: str, api_key: str, out_path: Path) -> Tuple[float, List[Dict[str, Any]]]:
+async def _synthesize_openai_tts(
+    text: str,
+    api_key: str,
+    out_path: Path,
+    model: str = "tts-1",
+    voice: str = "onyx",
+    base_url: str = "",
+) -> Tuple[float, List[Dict[str, Any]]]:
     from openai import AsyncOpenAI
 
-    client = AsyncOpenAI(api_key=api_key)
-    resp = await client.audio.speech.create(model="tts-1", voice="onyx", input=text)
+    client = AsyncOpenAI(api_key=api_key, base_url=base_url or None)
+    resp = await client.audio.speech.create(model=model or "tts-1", voice=voice or "onyx", input=text)
     out_path.write_bytes(resp.content)
     duration = _probe_duration(out_path)
     return duration, _estimate_word_timings(text, duration)
@@ -133,30 +146,57 @@ async def synthesize_scene_audio(
     settings: Dict[str, str],
     out_path: Path,
 ) -> Tuple[float, List[Dict[str, Any]], str]:
-    """Synthesizes a single scene's narration audio and returns (duration_sec, word_timings, engine_used)."""
-    provider = settings.get("tts_provider", "edge_tts")
-    try:
-        if provider == "elevenlabs" and settings.get("elevenlabs_api_key", "").strip():
-            voice_id = settings.get("elevenlabs_voice_id") or "pNInz6obpgDQGcFmaJgB"
-            dur, words = await _synthesize_elevenlabs(text, settings["elevenlabs_api_key"].strip(), voice_id, out_path)
-            return dur, words, "elevenlabs"
+    """Synthesizes scene narration following the Voice Agent's Primary -> Fallback -> Free Edge-TTS chain."""
+    from app.services.ai_vault_service import resolve_capability_chain
 
-        if provider == "openai_tts" and settings.get("openai_api_key", "").strip():
-            dur, words = await _synthesize_openai_tts(text, settings["openai_api_key"].strip(), out_path)
-            return dur, words, "openai_tts"
+    chain = resolve_capability_chain(settings, "voice")
+    if not any(s["kind"] == "local" for s in chain):
+        chain.append({"kind": "local", "tier": "local_safety_net"})
 
-        # Default free neural voice via Edge-TTS
-        voice = (
-            settings.get("edge_voice_bn") or "bn-BD-PradeepNeural"
-            if language == "bn"
-            else settings.get("edge_voice_en") or "en-GB-RyanNeural"
-        )
-        speech_rate = settings.get("tts_speech_rate") or "+4%"
-        dur, words = await _synthesize_edge_tts(text, voice, out_path, rate=speech_rate)
-        return dur, words, f"edge_tts:{voice} ({speech_rate})"
-    except Exception as exc:
-        dur, words = _generate_fallback_audio(text, out_path)
-        return dur, words, f"fallback_silence:{str(exc)[:80]}"
+    errors: List[str] = []
+    for idx, step in enumerate(chain):
+        if step["kind"] == "local":
+            try:
+                voice = (
+                    settings.get("edge_voice_bn") or "bn-BD-PradeepNeural"
+                    if language == "bn"
+                    else settings.get("edge_voice_en") or "en-GB-RyanNeural"
+                )
+                speech_rate = settings.get("tts_speech_rate") or "+4%"
+                dur, words = await _synthesize_edge_tts(text, voice, out_path, rate=speech_rate)
+                tag = f"edge_tts:{voice} ({speech_rate})" + (f" [fallback after {errors[0]}]" if errors else "")
+                return dur, words, tag
+            except Exception as exc:
+                errors.append(f"edge_tts:{str(exc)[:40]}")
+                continue
+
+        cred = step["credential"]
+        ptype = cred["provider_type"]
+        api_key = cred["api_key"]
+        model_spec = step["model"] or ""
+        try:
+            if ptype == "elevenlabs" and api_key:
+                voice_id = cred.get("voice_id") or settings.get("elevenlabs_voice_id") or "pNInz6obpgDQGcFmaJgB"
+                model_id = model_spec or "eleven_multilingual_v2"
+                dur, words = await _synthesize_elevenlabs(text, api_key, voice_id, out_path, model_id=model_id)
+                tag = f"elevenlabs:{model_id}" + (" [fallback]" if idx > 0 else "")
+                return dur, words, tag
+
+            if ptype == "openai" and api_key:
+                m_parts = model_spec.split(":", 1)
+                m_name = m_parts[0] or "tts-1"
+                v_name = m_parts[1] if len(m_parts) > 1 else "onyx"
+                dur, words = await _synthesize_openai_tts(
+                    text, api_key, out_path, model=m_name, voice=v_name, base_url=cred.get("base_url") or ""
+                )
+                tag = f"openai_tts:{m_name}:{v_name}" + (" [fallback]" if idx > 0 else "")
+                return dur, words, tag
+        except Exception as exc:
+            errors.append(f"{ptype}:{str(exc)[:50]}")
+            continue
+
+    dur, words = _generate_fallback_audio(text, out_path)
+    return dur, words, f"fallback_silence:{errors[-1] if errors else 'unknown'}"
 
 
 async def test_elevenlabs_connection(settings: Dict[str, str]) -> Dict[str, Any]:

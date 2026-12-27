@@ -155,6 +155,8 @@ DEFAULT_SETTINGS: Dict[str, Dict[str, Any]] = {
     "openai_api_key": {"value": "", "category": "api_ai", "secret": True, "label": "OpenAI API Key", "recommended": "Optional — GPT & Image fallback"},
     "openai_model": {"value": "gpt-4o-mini", "category": "api_ai", "secret": False, "label": "OpenAI Model", "recommended": "gpt-4o-mini"},
     "primary_llm": {"value": "claude", "category": "api_ai", "secret": False, "label": "Primary Script & Agent Brain", "recommended": "claude"},
+    "ai_credentials_json": {"value": "[]", "category": "api_ai", "secret": True, "label": "Dynamic AI Credentials Vault (n8n-Style)", "recommended": "Connect 1 or more AI keys dynamically"},
+    "agent_routing_json": {"value": "{}", "category": "strategy", "secret": False, "label": "Per-Agent Model & Failover Routing", "recommended": "Capability-filtered Primary + Fallback chain"},
 
     # 2. Voiceover / TTS
     "tts_provider": {"value": "edge_tts", "category": "voice", "secret": False, "label": "Voiceover Engine", "recommended": "edge_tts (Free EN + বাংলা)"},

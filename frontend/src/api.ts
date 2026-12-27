@@ -1,9 +1,12 @@
 import type {
   BackupItem,
+  DynamicAiCredential,
   HealthData,
   HookItem,
   LessonItem,
+  ProviderCatalogEntry,
   ReelItem,
+  AgentRoleRouting,
   ReelScene,
   ResearchOutlier,
   SchedulerRunItem,
@@ -182,6 +185,44 @@ export const api = {
     request<{ ok: boolean; message: string }>('/api/settings/test', {
       method: 'POST',
       body: JSON.stringify({ provider, overrides: overrides || {} }),
+    }),
+  getAiCredentials: () =>
+    request<{
+      credentials: DynamicAiCredential[];
+      catalog: Record<string, ProviderCatalogEntry>;
+      routing: Record<string, AgentRoleRouting>;
+    }>('/api/ai-credentials'),
+  testAiCredential: (data: {
+    id?: string;
+    name: string;
+    provider_type: string;
+    api_key: string;
+    base_url?: string;
+    voice_id?: string;
+    default_model?: string;
+  }) =>
+    request<{ ok: boolean; message: string }>('/api/ai-credentials/test', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  saveAiCredential: (data: {
+    id?: string;
+    name: string;
+    provider_type: string;
+    api_key: string;
+    base_url?: string;
+    voice_id?: string;
+    default_model?: string;
+    enabled?: boolean;
+    skip_verify?: boolean;
+  }) =>
+    request<{ ok: boolean; credentials: DynamicAiCredential[] }>('/api/ai-credentials', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  deleteAiCredential: (credId: string) =>
+    request<{ ok: boolean; credentials: DynamicAiCredential[] }>(`/api/ai-credentials/${encodeURIComponent(credId)}`, {
+      method: 'DELETE',
     }),
   getOAuthStatus: () =>
     request<{

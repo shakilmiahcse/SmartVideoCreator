@@ -27,10 +27,11 @@ import {
   Zap,
 } from 'lucide-react';
 import { api } from '../api';
-import type { SettingItem } from '../types';
+import type { DynamicAiCredential, ProviderCatalogEntry, SettingItem } from '../types';
 import { AgentBrainStudio } from './ui/AgentBrainStudio';
 import { ConnectionGuideModal, type GuideProviderId } from './ui/ConnectionGuideModal';
 import { DetailModal } from './ui/DetailModal';
+import { DynamicAiVaultPanel } from './ui/DynamicAiVaultPanel';
 import { PLATFORM_META, SocialBadgeIcon } from './ui/SocialIcons';
 import { useSwal } from './ui/SweetAlert';
 
@@ -73,6 +74,22 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
   const [connectingProvider, setConnectingProvider] = useState<string | null>(null);
   const [easyHubMode, setEasyHubMode] = useState<'upload_post' | 'postiz' | 'webhook'>('upload_post');
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [aiCredentials, setAiCredentials] = useState<DynamicAiCredential[]>([]);
+  const [aiCatalog, setAiCatalog] = useState<Record<string, ProviderCatalogEntry>>({});
+
+  const loadAiCredentials = async () => {
+    try {
+      const res = await api.getAiCredentials();
+      setAiCredentials(res.credentials || []);
+      setAiCatalog(res.catalog || {});
+    } catch {
+      // ignore initial load error
+    }
+  };
+
+  useEffect(() => {
+    loadAiCredentials();
+  }, [settings]);
 
   // 1-Time OAuth App Setup Modal (only shown if Admin hasn't configured platform OAuth App ID/Secret yet)
   const [oauthSetupModal, setOauthSetupModal] = useState<null | {
@@ -442,12 +459,7 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
     metaByKey.tiktok_access_token?.configured,
   ].filter(Boolean).length;
 
-  const connectedAiCount = [
-    metaByKey.anthropic_api_key?.configured,
-    metaByKey.gemini_api_key?.configured,
-    metaByKey.openai_api_key?.configured,
-    metaByKey.elevenlabs_api_key?.configured,
-  ].filter(Boolean).length;
+  const connectedAiCount = aiCredentials.length;
 
   return (
     <div className="space-y-6 pb-10 animate-fade-up">
@@ -1109,228 +1121,20 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
         </div>
       )}
 
-      {/* ================= TAB 3: AI & VOICE MODELS (WITH VISUAL ROLE MATRIX + KPI CARDS) ================= */}
+      {/* ================= TAB 3: DYNAMIC AI CREDENTIALS VAULT (n8n-STYLE) ================= */}
       {subTab === 'ai_voice' && (
         <div className="space-y-5">
-          {/* Visual KPI Role Map: Which Model Does What? */}
-          <div className="rounded-2xl border border-slate-800 bg-[#10141F] p-5 space-y-3.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 className="text-sm font-extrabold text-white">
-                  {langUI === 'bn' ? 'কোন AI মডেল কী কাজের জন্য লাগবে?' : 'Which AI Model Does What?'}
-                </h2>
-                <p className="text-[11px] text-slate-400">
-                  {langUI === 'bn'
-                    ? 'সবগুলো কানেক্ট করা জরুরি নয় — শুরুতে যেকোনো ১টি (Claude অথবা ফ্রি Gemini) কানেক্ট করলেই চলবে!'
-                    : 'You do NOT need all 4 — connecting just 1 writer (Claude or free Gemini) unlocks full automation.'}
-                </p>
-              </div>
-              <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-[10px] font-bold text-emerald-400">
-                {langUI === 'bn' ? 'যেকোনো ১টি হলেই যথেষ্ট ✓' : 'Pick Just 1 To Start ✓'}
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-              {[
-                {
-                  id: 'claude' as GuideProviderId,
-                  name: 'Claude',
-                  tag: langUI === 'bn' ? 'সেরা স্ক্রিপ্ট ও ফ্যাক্ট-চেক' : 'Best Scripts & Fact-Check',
-                  badge: langUI === 'bn' ? 'রেকমেন্ডেড' : 'BEST WRITER',
-                  cost: '~$0.01 / reel',
-                  icon: FileText,
-                  color: 'text-amber-400 bg-amber-500/15 border-amber-500/30',
-                  connected: !!metaByKey.anthropic_api_key?.configured,
-                },
-                {
-                  id: 'gemini' as GuideProviderId,
-                  name: 'Google Gemini',
-                  tag: langUI === 'bn' ? 'ফ্রি স্ক্রিপ্ট + AI আর্টওয়ার্ক' : 'Free Writer + AI Artwork',
-                  badge: langUI === 'bn' ? 'ফ্রি শুরু' : 'FREE TIER',
-                  cost: langUI === 'bn' ? 'ফ্রি টিয়ার' : 'Free Tier',
-                  icon: ImageIcon,
-                  color: 'text-sky-400 bg-sky-500/15 border-sky-500/30',
-                  connected: !!metaByKey.gemini_api_key?.configured,
-                },
-                {
-                  id: 'openai' as GuideProviderId,
-                  name: 'OpenAI GPT',
-                  tag: langUI === 'bn' ? 'বিকল্প স্ক্রিপ্ট, ভয়েস ও ইমেজ' : 'Backup Writer, Voice & Art',
-                  badge: langUI === 'bn' ? 'ঐচ্ছিক' : 'OPTIONAL',
-                  cost: 'Pay-as-you-go',
-                  icon: Bot,
-                  color: 'text-emerald-400 bg-emerald-500/15 border-emerald-500/30',
-                  connected: !!metaByKey.openai_api_key?.configured,
-                },
-                {
-                  id: 'elevenlabs' as GuideProviderId,
-                  name: 'ElevenLabs',
-                  tag: langUI === 'bn' ? 'প্রিমিয়াম স্টুডিও ভয়েসওভার' : 'Pro Studio Voiceover',
-                  badge: langUI === 'bn' ? 'ফ্রি ভয়েস আছে' : 'OPTIONAL VOICE',
-                  cost: langUI === 'bn' ? 'ঐচ্ছিক আপগ্রেড' : 'Free TTS Built-in',
-                  icon: Mic,
-                  color: 'text-purple-400 bg-purple-500/15 border-purple-500/30',
-                  connected: !!metaByKey.elevenlabs_api_key?.configured,
-                },
-              ].map((m) => {
-                const Icon = m.icon;
-                return (
-                  <button
-                    key={m.id}
-                    type="button"
-                    onClick={() => setGuideProvider(m.id)}
-                    className="group text-left rounded-2xl border border-slate-800 bg-[#0A0D14] p-3.5 transition hover:border-[#C8FF00]/50 cursor-pointer"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className={`flex h-8 w-8 items-center justify-center rounded-xl border ${m.color}`}>
-                        <Icon className="h-4 w-4" />
-                      </div>
-                      <span className="rounded-full border border-slate-700 bg-[#10141F] px-2 py-0.5 text-[9px] font-bold text-slate-300">
-                        {m.badge}
-                      </span>
-                    </div>
-                    <div className="mt-2.5 flex items-center justify-between">
-                      <span className="text-xs font-extrabold text-white">{m.name}</span>
-                      {m.connected && <span className="h-2 w-2 rounded-full bg-emerald-400" />}
-                    </div>
-                    <p className="mt-0.5 text-[11px] font-medium text-slate-400">{m.tag}</p>
-                    <div className="mt-2 flex items-center justify-between text-[10px]">
-                      <span className="font-mono font-semibold text-emerald-400">{m.cost}</span>
-                      <span className="font-bold text-[#C8FF00] group-hover:underline">
-                        {langUI === 'bn' ? 'বিস্তারিত →' : 'Guide →'}
-                      </span>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* 4 Detailed Model Connection Cards */}
-          <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
-            {/* Claude Card */}
-            <div className="rounded-2xl border border-slate-800 bg-[#10141F] overflow-hidden">
-              <div className="flex items-center justify-between gap-2 border-b border-slate-800/80 px-5 py-4">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-amber-400">
-                    <FileText className="h-5 w-5" />
-                  </div>
-                  <div className="min-w-0">
-                    <h3 className="truncate text-sm font-extrabold text-white">Claude (Recommended Writer)</h3>
-                    <p className="truncate text-[11px] text-slate-400">
-                      {langUI === 'bn' ? 'কাজ: ভাইরাল হুক, বাংলা/ইংরেজি স্ক্রিপ্ট ও অটো ফ্যাক্ট-চেক' : 'Used for: Viral hooks, human scripts & auto fact-check'}
-                    </p>
-                  </div>
-                </div>
-                <div className="flex shrink-0 items-center gap-2">
-                  {guideButton('claude')}
-                  {statusPill(!!metaByKey.anthropic_api_key?.configured)}
-                </div>
-              </div>
-              <div className="space-y-3 p-5">
-                <div className="flex flex-wrap gap-1.5">
-                  <span className="rounded-md bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold text-amber-400">Viral Scripts</span>
-                  <span className="rounded-md bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-400">Fact-Check QA</span>
-                  <span className="rounded-md bg-slate-800 px-2 py-0.5 text-[10px] font-semibold text-slate-300">~$0.01 / Reel</span>
-                </div>
-                {renderSecretInput('anthropic_api_key', 'Claude API Key', 'sk-ant-api03-...', 'claude')}
-              </div>
-            </div>
-
-            {/* Google Gemini Card */}
-            <div className="rounded-2xl border border-slate-800 bg-[#10141F] overflow-hidden">
-              <div className="flex items-center justify-between gap-2 border-b border-slate-800/80 px-5 py-4">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-sky-500/15 text-sky-400">
-                    <ImageIcon className="h-5 w-5" />
-                  </div>
-                  <div className="min-w-0">
-                    <h3 className="truncate text-sm font-extrabold text-white">Google Gemini (Free Tier & Art)</h3>
-                    <p className="truncate text-[11px] text-slate-400">
-                      {langUI === 'bn' ? 'কাজ: বিনা খরচে স্ক্রিপ্ট রাইটিং ও AI সিন আর্টওয়ার্ক' : 'Used for: Free-tier scripting & optional AI scene artwork'}
-                    </p>
-                  </div>
-                </div>
-                <div className="flex shrink-0 items-center gap-2">
-                  {guideButton('gemini')}
-                  {statusPill(!!metaByKey.gemini_api_key?.configured)}
-                </div>
-              </div>
-              <div className="space-y-3 p-5">
-                <div className="flex flex-wrap gap-1.5">
-                  <span className="rounded-md bg-sky-500/10 px-2 py-0.5 text-[10px] font-bold text-sky-400">Free Script Writer</span>
-                  <span className="rounded-md bg-purple-500/10 px-2 py-0.5 text-[10px] font-bold text-purple-400">AI Scene Art</span>
-                  <span className="rounded-md bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-400">Free Tier</span>
-                </div>
-                {renderSecretInput('gemini_api_key', 'Gemini API Key', 'AIzaSy...', 'gemini')}
-              </div>
-            </div>
-
-            {/* OpenAI Card */}
-            <div className="rounded-2xl border border-slate-800 bg-[#10141F] overflow-hidden">
-              <div className="flex items-center justify-between gap-2 border-b border-slate-800/80 px-5 py-4">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400">
-                    <Bot className="h-5 w-5" />
-                  </div>
-                  <div className="min-w-0">
-                    <h3 className="truncate text-sm font-extrabold text-white">OpenAI GPT (Optional Backup)</h3>
-                    <p className="truncate text-[11px] text-slate-400">
-                      {langUI === 'bn' ? 'কাজ: বিকল্প স্ক্রিপ্ট রাইটার, ভয়েস ও ইমেজ সাপোর্ট' : 'Used for: Alternative script writer, voice & image backup'}
-                    </p>
-                  </div>
-                </div>
-                <div className="flex shrink-0 items-center gap-2">
-                  {guideButton('openai')}
-                  {statusPill(!!metaByKey.openai_api_key?.configured)}
-                </div>
-              </div>
-              <div className="space-y-3 p-5">
-                <div className="flex flex-wrap gap-1.5">
-                  <span className="rounded-md bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-400">Backup Writer</span>
-                  <span className="rounded-md bg-sky-500/10 px-2 py-0.5 text-[10px] font-bold text-sky-400">OpenAI Voice</span>
-                  <span className="rounded-md bg-slate-800 px-2 py-0.5 text-[10px] font-semibold text-slate-300">Optional</span>
-                </div>
-                {renderSecretInput('openai_api_key', 'OpenAI API Key', 'sk-proj-...', 'openai')}
-              </div>
-            </div>
-
-            {/* ElevenLabs Voice Card */}
-            <div className="rounded-2xl border border-slate-800 bg-[#10141F] overflow-hidden">
-              <div className="flex items-center justify-between gap-2 border-b border-slate-800/80 px-5 py-4">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-purple-500/15 text-purple-400">
-                    <Mic className="h-5 w-5" />
-                  </div>
-                  <div className="min-w-0">
-                    <h3 className="truncate text-sm font-extrabold text-white">ElevenLabs Studio Voice</h3>
-                    <p className="truncate text-[11px] text-slate-400">
-                      {langUI === 'bn' ? 'কাজ: আল্ট্রা-রিয়েলিস্টিক প্রিমিয়াম ভয়েস (ফ্রি ভয়েস আগে থেকেই চালু)' : 'Used for: Pro human voiceover (built-in free voice already active)'}
-                    </p>
-                  </div>
-                </div>
-                <div className="flex shrink-0 items-center gap-2">
-                  {guideButton('elevenlabs')}
-                  {statusPill(!!metaByKey.elevenlabs_api_key?.configured)}
-                </div>
-              </div>
-              <div className="space-y-3 p-5">
-                <div className="flex flex-wrap gap-1.5">
-                  <span className="rounded-md bg-purple-500/10 px-2 py-0.5 text-[10px] font-bold text-purple-400">Voice Cloning</span>
-                  <span className="rounded-md bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-400">Optional Upgrade</span>
-                </div>
-                {renderSecretInput('elevenlabs_api_key', 'ElevenLabs API Key', 'sk_...', 'elevenlabs')}
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-300">Voice ID</label>
-                  <input
-                    value={form.elevenlabs_voice_id || ''}
-                    onChange={(e) => setVal('elevenlabs_voice_id', e.target.value)}
-                    className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3 py-2 font-mono text-xs text-white"
-                  />
-                </div>
-              </div>
-            </div>
-          </div>
+          <DynamicAiVaultPanel
+            credentials={aiCredentials}
+            catalog={aiCatalog}
+            routingJson={form.agent_routing_json || '{}'}
+            langUI={langUI}
+            onChanged={() => {
+              loadAiCredentials();
+              onSaved();
+            }}
+            onJumpToAgents={() => setSubTab('strategy')}
+          />
         </div>
       )}
 
@@ -1628,7 +1432,15 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
       {/* ================= TAB 5: BRAND STYLE, DYNAMIC SKILLS, SOURCES & AGENT PROMPTS ================= */}
       {subTab === 'strategy' && (
         <div className="space-y-5">
-          <AgentBrainStudio form={form} metaByKey={metaByKey} langUI={langUI} onChange={setVal} />
+          <AgentBrainStudio
+            form={form}
+            metaByKey={metaByKey}
+            credentials={aiCredentials}
+            catalog={aiCatalog}
+            langUI={langUI}
+            onChange={setVal}
+            onJumpToCredentials={() => setSubTab('ai_voice')}
+          />
 
           <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
           <div className="rounded-2xl border border-slate-800 bg-[#10141F] p-5 space-y-4">
@@ -1641,9 +1453,13 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
                   onChange={(e) => setVal('primary_llm', e.target.value)}
                   className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3 py-2.5 text-xs text-white"
                 >
-                  <option value="claude">Claude (Recommended)</option>
+                  <option value="claude">Anthropic Claude</option>
                   <option value="gemini">Google Gemini</option>
+                  <option value="openrouter">OpenRouter (All-in-One)</option>
                   <option value="openai">OpenAI GPT</option>
+                  <option value="groq">Groq Cloud</option>
+                  <option value="deepseek">DeepSeek</option>
+                  <option value="openai_compatible">Custom / Local Ollama</option>
                 </select>
               </div>
               <div>

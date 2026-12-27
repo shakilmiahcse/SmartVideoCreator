@@ -4,6 +4,7 @@ import json
 import os
 import secrets
 import shutil
+import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -15,6 +16,7 @@ from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
 
 from app.database import (
     BACKUP_DIR,
@@ -75,6 +77,14 @@ from app.services.auth_service import (
 from app.services.bgm_service import BGM_MOODS
 from app.services.demo_seed_service import seed_rich_demo_data
 from app.services.diagnostics_service import AGENT_TO_STEP_KEY, PIPELINE_NODES, diagnose_error
+from app.services.ai_vault_service import (
+    LEGACY_KEY_MAP,
+    PROVIDER_CATALOG,
+    get_agent_routing,
+    get_dynamic_credentials,
+    utc_iso,
+    verify_dynamic_credential,
+)
 from app.services.llm_service import generate_analytics_feedback, resolve_active_llm, resolve_agent_model_map, test_llm_provider
 from app.services.pipeline_service import execute_reel_pipeline, rerender_reel_from_saved_script
 from app.services.publisher_service import (
@@ -877,6 +887,14 @@ async def health(request: Request, user: Dict[str, Any] = Depends(require_approv
         if settings.get(k, "").strip()
     ]
 
+    # Include dynamic non-legacy AI credentials in configured_api_count & configured_apis
+    dyn_creds = get_dynamic_credentials(settings, mask_keys=False)
+    for dc in dyn_creds:
+        if not dc.get("is_legacy") and dc.get("enabled") and dc.get("configured"):
+            tag = f"dynamic_{dc['provider_type']}"
+            if tag not in configured_keys:
+                configured_keys.append(tag)
+
     return {
         "status": "online",
         "ffmpeg_available": ffmpeg_ok,
@@ -887,6 +905,169 @@ async def health(request: Request, user: Dict[str, Any] = Depends(require_approv
         "configured_api_count": len(configured_keys),
         "configured_apis": configured_keys,
         "stats": stats,
+    }
+
+
+# ---------------- DYNAMIC AI CREDENTIALS VAULT (n8n-STYLE) ---------------- #
+class DynamicCredentialInput(BaseModel):
+    id: Optional[str] = None
+    name: str
+    provider_type: str
+    api_key: str = ""
+    base_url: str = ""
+    voice_id: str = ""
+    default_model: str = ""
+    enabled: bool = True
+    skip_verify: bool = False
+
+
+@app.get("/api/ai-credentials")
+async def list_ai_credentials(user: Dict[str, Any] = Depends(require_approved_user)) -> Dict[str, Any]:
+    settings = get_all_settings(raw=True, user_id=user["id"])
+    return {
+        "credentials": get_dynamic_credentials(settings, mask_keys=True),
+        "catalog": PROVIDER_CATALOG,
+        "routing": get_agent_routing(settings),
+        "agent_models": resolve_agent_model_map(settings),
+    }
+
+
+@app.post("/api/ai-credentials/test")
+async def test_ai_credential(
+    body: DynamicCredentialInput,
+    user: Dict[str, Any] = Depends(require_approved_user),
+) -> Dict[str, Any]:
+    settings = get_all_settings(raw=True, user_id=user["id"])
+    key = (body.api_key or "").strip()
+    base_url = (body.base_url or "").strip()
+    if (not key or "••" in key) and body.id:
+        existing = next((c for c in get_dynamic_credentials(settings, mask_keys=False) if c["id"] == body.id), None)
+        if existing:
+            key = existing["api_key"]
+            if not base_url:
+                base_url = existing.get("base_url", "")
+    return await verify_dynamic_credential(
+        {
+            "provider_type": body.provider_type,
+            "api_key": key,
+            "base_url": base_url,
+            "default_model": body.default_model,
+        }
+    )
+
+
+@app.post("/api/ai-credentials")
+async def save_ai_credential(
+    body: DynamicCredentialInput,
+    user: Dict[str, Any] = Depends(require_approved_user),
+) -> Dict[str, Any]:
+    ptype = (body.provider_type or "").strip().lower()
+    if ptype not in PROVIDER_CATALOG:
+        raise HTTPException(status_code=400, detail=f"Unknown provider type: {ptype}")
+
+    settings = get_all_settings(raw=True, user_id=user["id"])
+    all_existing = get_dynamic_credentials(settings, mask_keys=False)
+    existing_match = next((c for c in all_existing if body.id and c["id"] == body.id), None)
+
+    api_key = (body.api_key or "").strip()
+    if (not api_key or "••" in api_key) and existing_match:
+        api_key = existing_match["api_key"]
+
+    base_url = (body.base_url or "").strip() or PROVIDER_CATALOG[ptype].get("default_base_url", "")
+
+    if PROVIDER_CATALOG[ptype]["requires_key"] and not api_key:
+        raise HTTPException(status_code=400, detail=f"API key is required for {PROVIDER_CATALOG[ptype]['name']}.")
+
+    # Strict live verification against provider API before saving (unless editing metadata without changing key)
+    if not body.skip_verify:
+        check = await verify_dynamic_credential(
+            {
+                "provider_type": ptype,
+                "api_key": api_key,
+                "base_url": base_url,
+                "default_model": body.default_model,
+            }
+        )
+        if not check.get("ok"):
+            raise HTTPException(status_code=400, detail=check.get("message") or "Credential verification failed.")
+
+    # If editing a legacy key slot, update the legacy key directly so legacy & dynamic views stay 100% synced
+    legacy_slot = next((row for row in LEGACY_KEY_MAP if body.id and row[0] == body.id), None)
+    if legacy_slot:
+        _, leg_ptype, _, setting_key = legacy_slot
+        updates: Dict[str, str] = {setting_key: api_key}
+        if leg_ptype == "elevenlabs" and body.voice_id.strip():
+            updates["elevenlabs_voice_id"] = body.voice_id.strip()
+        if leg_ptype == "gemini" and body.default_model.strip():
+            updates["gemini_model"] = body.default_model.strip()
+        elif leg_ptype == "claude" and body.default_model.strip():
+            updates["claude_model"] = body.default_model.strip()
+        elif leg_ptype == "openai" and body.default_model.strip():
+            updates["openai_model"] = body.default_model.strip()
+        upsert_settings(updates, user_id=user["id"])
+    else:
+        try:
+            raw_list = json.loads(settings.get("ai_credentials_json") or "[]")
+            if not isinstance(raw_list, list):
+                raw_list = []
+        except Exception:
+            raw_list = []
+
+        cred_id = body.id or f"cred_{ptype}_{uuid.uuid4().hex[:6]}"
+        record = {
+            "id": cred_id,
+            "name": (body.name or PROVIDER_CATALOG[ptype]["name"]).strip(),
+            "provider_type": ptype,
+            "api_key": api_key,
+            "base_url": base_url,
+            "voice_id": (body.voice_id or "").strip(),
+            "default_model": (body.default_model or "").strip(),
+            "enabled": bool(body.enabled),
+            "status": "verified",
+            "last_verified_at": utc_iso(),
+        }
+        replaced = False
+        for i, item in enumerate(raw_list):
+            if isinstance(item, dict) and item.get("id") == cred_id:
+                raw_list[i] = record
+                replaced = True
+                break
+        if not replaced:
+            raw_list.append(record)
+        upsert_settings({"ai_credentials_json": json.dumps(raw_list, ensure_ascii=False)}, user_id=user["id"])
+
+    fresh = get_all_settings(raw=True, user_id=user["id"])
+    return {
+        "ok": True,
+        "credentials": get_dynamic_credentials(fresh, mask_keys=True),
+        "agent_models": resolve_agent_model_map(fresh),
+    }
+
+
+@app.delete("/api/ai-credentials/{cred_id}")
+async def delete_ai_credential(
+    cred_id: str,
+    user: Dict[str, Any] = Depends(require_approved_user),
+) -> Dict[str, Any]:
+    settings = get_all_settings(raw=True, user_id=user["id"])
+    legacy_slot = next((row for row in LEGACY_KEY_MAP if row[0] == cred_id), None)
+    if legacy_slot:
+        upsert_settings({legacy_slot[3]: ""}, user_id=user["id"])
+    else:
+        try:
+            raw_list = json.loads(settings.get("ai_credentials_json") or "[]")
+            if not isinstance(raw_list, list):
+                raw_list = []
+        except Exception:
+            raw_list = []
+        raw_list = [c for c in raw_list if not (isinstance(c, dict) and c.get("id") == cred_id)]
+        upsert_settings({"ai_credentials_json": json.dumps(raw_list, ensure_ascii=False)}, user_id=user["id"])
+
+    fresh = get_all_settings(raw=True, user_id=user["id"])
+    return {
+        "ok": True,
+        "credentials": get_dynamic_credentials(fresh, mask_keys=True),
+        "agent_models": resolve_agent_model_map(fresh),
     }
 
 

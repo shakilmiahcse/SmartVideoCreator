@@ -48,67 +48,146 @@ def resolve_active_llm(
     settings: Dict[str, str],
     agent_role: Optional[str] = None,
 ) -> Tuple[str, str, str]:
-    """Returns (provider, api_key, model). Supports per-agent multi-vendor routing (n8n-style)."""
-    role_provider = ""
-    role_model = ""
-    if agent_role:
-        role_provider = (settings.get(f"agent_provider_{agent_role}") or "").strip().lower()
-        role_model = (settings.get(f"agent_model_{agent_role}") or "").strip()
-        if role_provider == "auto":
-            role_provider = ""
+    """Returns (provider, api_key, model) for the first active entry in the agent's dynamic chain."""
+    from app.services.ai_vault_service import resolve_capability_chain
 
-    preferred = role_provider or (settings.get("primary_llm") or "claude").strip().lower()
-    order = [preferred, settings.get("primary_llm", "claude"), "claude", "gemini", "openai"]
-    seen = set()
-    for p in order:
-        if not p or p in seen:
-            continue
-        seen.add(p)
-        use_override_model = bool(role_model and (not role_provider or p == role_provider))
-        if p == "claude" and settings.get("anthropic_api_key", "").strip():
-            m = role_model if use_override_model else (settings.get("claude_model") or "claude-sonnet-4-20250514")
-            return ("claude", settings["anthropic_api_key"].strip(), m)
-        if p == "gemini" and settings.get("gemini_api_key", "").strip():
-            raw_m = role_model if use_override_model else settings.get("gemini_model", "")
-            return ("gemini", settings["gemini_api_key"].strip(), _gemini_candidate_models(raw_m)[0])
-        if p == "openai" and settings.get("openai_api_key", "").strip():
-            m = role_model if use_override_model else (settings.get("openai_model") or "gpt-4o-mini")
-            return ("openai", settings["openai_api_key"].strip(), m)
+    chain = resolve_capability_chain(settings, agent_role or "script")
+    for step in chain:
+        if step["kind"] == "credential":
+            c = step["credential"]
+            m = step["model"]
+            if c["provider_type"] == "gemini":
+                m = _gemini_candidate_models(m)[0]
+            return (c["provider_type"], c["api_key"], m)
+        if step["kind"] == "local":
+            return ("local_smart_demo", "", "built-in-template")
     return ("local_smart_demo", "", "built-in-template")
 
 
 def resolve_agent_model_map(settings: Dict[str, str]) -> Dict[str, Dict[str, Any]]:
-    """Returns effective provider/model routing for all 4 autonomous agents (for UI visibility)."""
-    out: Dict[str, Dict[str, Any]] = {}
-    for role in ("script", "factcheck", "analytics"):
-        req_prov = (settings.get(f"agent_provider_{role}") or "auto").strip().lower() or "auto"
-        req_model = (settings.get(f"agent_model_{role}") or "").strip()
-        eff_prov, _, eff_model = resolve_active_llm(settings, agent_role=role)
-        out[role] = {
-            "requested_provider": req_prov,
-            "requested_model": req_model,
-            "active_provider": eff_prov,
-            "active_model": eff_model,
-            "using_fallback": req_prov not in ("", "auto") and eff_prov != req_prov,
-        }
+    """Returns effective Primary + Fallback routing for all 5 autonomous agents (n8n-style)."""
+    from app.services.ai_vault_service import get_agent_routing, resolve_capability_chain
 
-    req_v = (settings.get("agent_provider_visual") or "auto").strip().lower() or "auto"
-    req_vm = (settings.get("agent_model_visual") or "").strip()
-    target_v = settings.get("image_provider", "motion_cards") if req_v == "auto" else req_v
-    if target_v == "gemini_imagen" and settings.get("gemini_api_key", "").strip():
-        eff_v, eff_vm = "gemini_imagen", req_vm or "imagen-3.0-generate-002"
-    elif target_v == "openai_image" and settings.get("openai_api_key", "").strip():
-        eff_v, eff_vm = "openai_image", req_vm or "gpt-image-1"
-    else:
-        eff_v, eff_vm = "motion_cards", "procedural-hd"
-    out["visual"] = {
-        "requested_provider": req_v,
-        "requested_model": req_vm,
-        "active_provider": eff_v,
-        "active_model": eff_vm,
-        "using_fallback": req_v not in ("", "auto", "motion_cards") and eff_v != req_v,
-    }
+    routing = get_agent_routing(settings)
+    out: Dict[str, Dict[str, Any]] = {}
+    for role in ("script", "factcheck", "visual", "voice", "analytics"):
+        chain = resolve_capability_chain(settings, role)
+        first = chain[0] if chain else {"kind": "local"}
+        second = chain[1] if len(chain) > 1 else None
+        if first["kind"] == "credential":
+            eff_prov = first["credential"]["provider_type"]
+            eff_name = first["credential"]["name"]
+            eff_model = first["model"]
+        else:
+            eff_prov = "local"
+            eff_name = (
+                "Built-in HD Vector"
+                if role == "visual"
+                else "Free Edge-TTS Neural"
+                if role == "voice"
+                else "Built-in Smart Engine"
+            )
+            eff_model = "local-free"
+
+        fb_label = "None"
+        if second:
+            if second["kind"] == "credential":
+                fb_label = f"{second['credential']['name']} ({second['model']})"
+            else:
+                fb_label = "Local Built-in Tool"
+
+        r_cfg = routing.get(role, {})
+        out[role] = {
+            "requested_provider": r_cfg.get("primary_cred", "auto"),
+            "requested_model": r_cfg.get("primary_model", ""),
+            "active_provider": eff_prov,
+            "active_name": eff_name,
+            "active_model": eff_model,
+            "fallback_label": fb_label,
+            "using_fallback": first.get("tier") not in ("primary", "auto"),
+        }
     return out
+
+
+async def _call_single_text_credential(
+    cred: Dict[str, Any],
+    model: str,
+    system_prompt: str,
+    user_prompt: str,
+    max_tokens: int,
+) -> Tuple[Any, str]:
+    ptype = cred["provider_type"]
+    api_key = cred["api_key"]
+    base_url = cred.get("base_url") or ""
+
+    if ptype == "claude":
+        from anthropic import AsyncAnthropic
+
+        client = AsyncAnthropic(api_key=api_key)
+        resp = await client.messages.create(
+            model=model or "claude-sonnet-4-20250514",
+            max_tokens=max_tokens,
+            system=system_prompt,
+            messages=[{"role": "user", "content": user_prompt}],
+        )
+        text = "".join(block.text for block in resp.content if getattr(block, "type", "") == "text")
+        return _extract_json(text), f"claude:{model}"
+
+    if ptype == "gemini":
+        from google import genai
+        from google.genai import types
+
+        client = genai.Client(api_key=api_key)
+        last_exc: Optional[Exception] = None
+        for cand_model in _gemini_candidate_models(model):
+            try:
+                resp = client.models.generate_content(
+                    model=cand_model,
+                    contents=user_prompt,
+                    config=types.GenerateContentConfig(
+                        system_instruction=system_prompt,
+                        response_mime_type="application/json",
+                    ),
+                )
+                return _extract_json(resp.text or "{}"), f"gemini:{cand_model}"
+            except Exception as exc:
+                last_exc = exc
+                err_s = str(exc)
+                if "404" in err_s or "NOT_FOUND" in err_s or "no longer available" in err_s.lower():
+                    continue
+                raise
+        if last_exc:
+            raise last_exc
+
+    if ptype in ("openai", "openrouter", "groq", "deepseek", "openai_compatible"):
+        from openai import AsyncOpenAI
+
+        extra_headers = {}
+        if ptype == "openrouter":
+            extra_headers = {
+                "HTTP-Referer": "https://studio.awcbd.org",
+                "X-Title": "ReelForge Creator Studio",
+            }
+        client = AsyncOpenAI(
+            api_key=api_key or "ollama",
+            base_url=base_url or None,
+            default_headers=extra_headers or None,
+        )
+        kwargs: Dict[str, Any] = {
+            "model": model or "gpt-4o-mini",
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+            "max_tokens": max_tokens,
+        }
+        if ptype in ("openai", "groq", "deepseek"):
+            kwargs["response_format"] = {"type": "json_object"}
+        resp = await client.chat.completions.create(**kwargs)
+        text = resp.choices[0].message.content or "{}"
+        return _extract_json(text), f"{ptype}:{model}"
+
+    raise RuntimeError(f"Unsupported text provider: {ptype}")
 
 
 async def call_llm_json(
@@ -118,70 +197,29 @@ async def call_llm_json(
     max_tokens: int = 2000,
     agent_role: Optional[str] = None,
 ) -> Tuple[Optional[Any], str]:
-    """Calls active LLM (honoring per-agent provider/model override) and parses JSON."""
-    provider, api_key, model = resolve_active_llm(settings, agent_role=agent_role)
-    if provider == "local_smart_demo":
-        return None, provider
+    """Calls active LLM chain with automatic failover (Primary -> Configured Fallback -> Local Tool)."""
+    from app.services.ai_vault_service import resolve_capability_chain
 
-    try:
-        if provider == "claude":
-            from anthropic import AsyncAnthropic
+    chain = resolve_capability_chain(settings, agent_role or "script")
+    errors: List[str] = []
 
-            client = AsyncAnthropic(api_key=api_key)
-            resp = await client.messages.create(
-                model=model,
-                max_tokens=max_tokens,
-                system=system_prompt,
-                messages=[{"role": "user", "content": user_prompt}],
-            )
-            text = "".join(block.text for block in resp.content if getattr(block, "type", "") == "text")
-            return _extract_json(text), f"claude:{model}"
+    for idx, step in enumerate(chain):
+        if step["kind"] == "local":
+            suffix = f" (after failover: {errors[0]})" if errors else ""
+            return None, f"local_smart_demo{suffix}"
 
-        if provider == "gemini":
-            from google import genai
-            from google.genai import types
+        cred = step["credential"]
+        model = step["model"]
+        try:
+            parsed, engine_tag = await _call_single_text_credential(cred, model, system_prompt, user_prompt, max_tokens)
+            if idx > 0 and errors:
+                return parsed, f"{engine_tag} [fallback after {errors[0]}]"
+            return parsed, engine_tag
+        except Exception as exc:
+            errors.append(f"{cred['provider_type']}:{str(exc)[:60]}")
+            continue
 
-            client = genai.Client(api_key=api_key)
-            last_exc: Optional[Exception] = None
-            for cand_model in _gemini_candidate_models(model):
-                try:
-                    resp = client.models.generate_content(
-                        model=cand_model,
-                        contents=user_prompt,
-                        config=types.GenerateContentConfig(
-                            system_instruction=system_prompt,
-                            response_mime_type="application/json",
-                        ),
-                    )
-                    return _extract_json(resp.text or "{}"), f"gemini:{cand_model}"
-                except Exception as exc:
-                    last_exc = exc
-                    err_s = str(exc)
-                    if "404" in err_s or "NOT_FOUND" in err_s or "no longer available" in err_s.lower():
-                        continue
-                    raise
-            if last_exc:
-                raise last_exc
-
-        if provider == "openai":
-            from openai import AsyncOpenAI
-
-            client = AsyncOpenAI(api_key=api_key)
-            resp = await client.chat.completions.create(
-                model=model,
-                messages=[
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": user_prompt},
-                ],
-                response_format={"type": "json_object"},
-                max_tokens=max_tokens,
-            )
-            text = resp.choices[0].message.content or "{}"
-            return _extract_json(text), f"openai:{model}"
-    except Exception as exc:
-        return None, f"{provider}:error:{str(exc)[:140]}"
-
-    return None, "local_smart_demo"
+    return None, f"failed:{errors[-1]}" if errors else "local_smart_demo"
 
 
 def _build_dynamic_agent_context(settings: Dict[str, str]) -> Tuple[str, str]:

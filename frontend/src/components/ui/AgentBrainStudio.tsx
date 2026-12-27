@@ -1,14 +1,17 @@
 import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowRight,
   BookOpen,
   CheckCircle2,
   Cpu,
   Database,
   FileText,
   Globe,
+  KeyRound,
   Layers,
   Lightbulb,
+  Mic,
   Palette,
   Plus,
   RotateCcw,
@@ -17,7 +20,12 @@ import {
   Trash2,
   TrendingUp,
 } from 'lucide-react';
-import type { SettingItem } from '../../types';
+import type {
+  AgentRoleRouting,
+  DynamicAiCredential,
+  ProviderCatalogEntry,
+  SettingItem,
+} from '../../types';
 
 interface SkillEntry {
   id: string;
@@ -37,16 +45,21 @@ interface SourceEntry {
 interface Props {
   form: Record<string, string>;
   metaByKey: Record<string, SettingItem>;
+  credentials?: DynamicAiCredential[];
+  catalog?: Record<string, ProviderCatalogEntry>;
   langUI: 'en' | 'bn';
   onChange: (key: string, value: string) => void;
+  onJumpToCredentials?: () => void;
 }
 
-const AGENT_PROMPTS: Array<{
-  key: string;
-  roleId: 'script' | 'factcheck' | 'visual' | 'analytics';
-  providerKey: string;
-  modelKey: string;
-  isVisual?: boolean;
+type AgentRoleId = 'script' | 'factcheck' | 'visual' | 'voice' | 'analytics';
+
+const AGENT_ROLES: Array<{
+  roleId: AgentRoleId;
+  promptKey?: string;
+  capability: 'text' | 'image' | 'voice';
+  localLabelEn: string;
+  localLabelBn: string;
   label: string;
   bnLabel: string;
   role: string;
@@ -54,10 +67,11 @@ const AGENT_PROMPTS: Array<{
   icon: React.ComponentType<{ className?: string }>;
 }> = [
   {
-    key: 'agent_prompt_script',
     roleId: 'script',
-    providerKey: 'agent_provider_script',
-    modelKey: 'agent_model_script',
+    promptKey: 'agent_prompt_script',
+    capability: 'text',
+    localLabelEn: 'Local Smart Script Engine (Free)',
+    localLabelBn: 'লোকাল স্মার্ট স্ক্রিপ্ট ইঞ্জিন (ফ্রি)',
     label: 'Script & Hook Agent',
     bnLabel: 'স্ক্রিপ্ট ও হুক এজেন্ট',
     role: 'Writes the 2-second hook, spoken scenes, cover headline & social captions',
@@ -65,10 +79,11 @@ const AGENT_PROMPTS: Array<{
     icon: FileText,
   },
   {
-    key: 'agent_prompt_factcheck',
     roleId: 'factcheck',
-    providerKey: 'agent_provider_factcheck',
-    modelKey: 'agent_model_factcheck',
+    promptKey: 'agent_prompt_factcheck',
+    capability: 'text',
+    localLabelEn: 'Local Deterministic Claim Verifier (Free)',
+    localLabelBn: 'লোকাল ফ্যাক্ট-চেক ভেরিফায়ার (ফ্রি)',
     label: 'Fact-Check QA Agent',
     bnLabel: 'ফ্যাক্ট-চেক QA এজেন্ট',
     role: 'Verifies numbers & claims against your Knowledge Sources before rendering',
@@ -76,11 +91,11 @@ const AGENT_PROMPTS: Array<{
     icon: ShieldCheck,
   },
   {
-    key: 'agent_prompt_visual',
     roleId: 'visual',
-    providerKey: 'agent_provider_visual',
-    modelKey: 'agent_model_visual',
-    isVisual: true,
+    promptKey: 'agent_prompt_visual',
+    capability: 'image',
+    localLabelEn: 'Built-in HD Vector Motion Cards (Free)',
+    localLabelBn: 'বিল্ট-ইন HD ভেক্টর মোশন কার্ড (ফ্রি)',
     label: 'Visual & Cover Agent',
     bnLabel: 'ভিজুয়াল ও কভার এজেন্ট',
     role: 'Directs 9:16 scene visuals, art style & thumbnail composition',
@@ -88,10 +103,22 @@ const AGENT_PROMPTS: Array<{
     icon: Palette,
   },
   {
-    key: 'agent_prompt_analytics',
+    roleId: 'voice',
+    capability: 'voice',
+    localLabelEn: 'Built-in Edge-TTS Neural EN/বাংলা (Free)',
+    localLabelBn: 'বিল্ট-ইন ফ্রি Edge-TTS নিউরাল ভয়েস (EN/বাংলা)',
+    label: 'Voiceover / TTS Agent',
+    bnLabel: 'ভয়েসওভার / TTS এজেন্ট',
+    role: 'Synthesizes synced voice narration & word-level timing for captions',
+    bnRole: 'সিন অনুযায়ী ভয়েসওভার এবং ক্যাপশনের জন্য শব্দভিত্তিক টাইমিং তৈরি করে',
+    icon: Mic,
+  },
+  {
     roleId: 'analytics',
-    providerKey: 'agent_provider_analytics',
-    modelKey: 'agent_model_analytics',
+    promptKey: 'agent_prompt_analytics',
+    capability: 'text',
+    localLabelEn: 'Local Growth Heuristics Engine (Free)',
+    localLabelBn: 'লোকাল গ্রোথ এনালিটিক্স ইঞ্জিন (ফ্রি)',
     label: 'Growth Coach Agent',
     bnLabel: 'গ্রোথ ও এনালিটিক্স এজেন্ট',
     role: 'Extracts weekly lessons & 3 A/B hooks from views, saves & shares',
@@ -100,56 +127,31 @@ const AGENT_PROMPTS: Array<{
   },
 ];
 
-const LLM_PROVIDER_MODELS: Record<string, Array<{ id: string; label: string }>> = {
-  claude: [
-    { id: 'claude-sonnet-4-20250514', label: 'Claude Sonnet 4 (Recommended)' },
-    { id: 'claude-3-7-sonnet-latest', label: 'Claude 3.7 Sonnet' },
-    { id: 'claude-3-5-haiku-latest', label: 'Claude 3.5 Haiku (Fast & Cheap)' },
-  ],
-  gemini: [
-    { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite (Free Tier · Rec)' },
-    { id: 'gemini-3.5-flash', label: 'Gemini 3.5 Flash (Balanced)' },
-    { id: 'gemini-3.6-flash', label: 'Gemini 3.6 Flash' },
-    { id: 'gemini-3.1-flash-lite', label: 'Gemini 3.1 Flash-Lite' },
-  ],
-  openai: [
-    { id: 'gpt-4o-mini', label: 'GPT-4o Mini (Fast & Affordable)' },
-    { id: 'gpt-4o', label: 'GPT-4o (Flagship)' },
-    { id: 'o4-mini', label: 'o4-mini (Reasoning)' },
-  ],
+const DEFAULT_ROLE_ROUTE: AgentRoleRouting = {
+  primary_cred: 'auto',
+  primary_model: '',
+  fallback_cred: 'local',
+  fallback_model: '',
+  use_local_fallback: true,
 };
 
-const VISUAL_PROVIDER_MODELS: Record<string, Array<{ id: string; label: string }>> = {
-  motion_cards: [{ id: 'procedural-hd', label: 'Built-in HD Vector Motion Cards (Free)' }],
-  gemini_imagen: [{ id: 'imagen-3.0-generate-002', label: 'Google Imagen 3 (gemini_api_key)' }],
-  openai_image: [
-    { id: 'gpt-image-1', label: 'OpenAI GPT-Image-1 (Best)' },
-    { id: 'dall-e-3', label: 'OpenAI DALL-E 3' },
-  ],
+const CAP_LABEL: Record<'text' | 'image' | 'voice', { en: string; bn: string }> = {
+  text: { en: 'Text LLM Only', bn: 'শুধু Text LLM মডেল' },
+  image: { en: 'Image Models Only', bn: 'শুধু Image জেনারেশন মডেল' },
+  voice: { en: 'Voice TTS Only', bn: 'শুধু Voice / TTS মডেল' },
 };
 
-function shortProviderLabel(prov: string): string {
-  switch (prov) {
-    case 'claude':
-      return 'Claude';
-    case 'gemini':
-      return 'Gemini';
-    case 'openai':
-      return 'OpenAI';
-    case 'gemini_imagen':
-      return 'Imagen';
-    case 'openai_image':
-      return 'OpenAI Art';
-    case 'motion_cards':
-      return 'Motion HD';
-    default:
-      return 'Auto';
-  }
-}
-
-export const AgentBrainStudio: React.FC<Props> = ({ form, metaByKey, langUI, onChange }) => {
-  const [section, setSection] = useState<'skills' | 'sources' | 'prompts'>('skills');
-  const [activeAgentKey, setActiveAgentKey] = useState<string>('agent_prompt_script');
+export const AgentBrainStudio: React.FC<Props> = ({
+  form,
+  metaByKey,
+  credentials = [],
+  catalog = {},
+  langUI,
+  onChange,
+  onJumpToCredentials,
+}) => {
+  const [section, setSection] = useState<'prompts' | 'skills' | 'sources'>('prompts');
+  const [activeRoleId, setActiveRoleId] = useState<AgentRoleId>('script');
 
   // New Skill form state
   const [newSkillName, setNewSkillName] = useState('');
@@ -177,6 +179,35 @@ export const AgentBrainStudio: React.FC<Props> = ({ form, metaByKey, langUI, onC
       return [];
     }
   }, [form.agent_sources_json]);
+
+  const routingMap: Record<AgentRoleId, AgentRoleRouting> = useMemo(() => {
+    const out: Record<AgentRoleId, AgentRoleRouting> = {
+      script: { ...DEFAULT_ROLE_ROUTE },
+      factcheck: { ...DEFAULT_ROLE_ROUTE },
+      visual: { ...DEFAULT_ROLE_ROUTE },
+      voice: { ...DEFAULT_ROLE_ROUTE },
+      analytics: { ...DEFAULT_ROLE_ROUTE },
+    };
+    try {
+      const parsed = JSON.parse(form.agent_routing_json || '{}') as Record<string, Partial<AgentRoleRouting>>;
+      (Object.keys(out) as AgentRoleId[]).forEach((r) => {
+        if (parsed && parsed[r]) {
+          out[r] = { ...DEFAULT_ROLE_ROUTE, ...parsed[r] };
+        }
+      });
+    } catch {
+      // ignore
+    }
+    return out;
+  }, [form.agent_routing_json]);
+
+  const updateRoleRouting = (roleId: AgentRoleId, patch: Partial<AgentRoleRouting>) => {
+    const next = {
+      ...routingMap,
+      [roleId]: { ...routingMap[roleId], ...patch },
+    };
+    onChange('agent_routing_json', JSON.stringify(next));
+  };
 
   const saveSkills = (next: SkillEntry[]) => {
     onChange('agent_skills_json', JSON.stringify(next));
@@ -219,9 +250,27 @@ export const AgentBrainStudio: React.FC<Props> = ({ form, metaByKey, langUI, onC
     setNewSrcContent('');
   };
 
-  const activeAgentMeta = AGENT_PROMPTS.find((a) => a.key === activeAgentKey) || AGENT_PROMPTS[0];
+  const activeAgentMeta = AGENT_ROLES.find((a) => a.roleId === activeRoleId) || AGENT_ROLES[0];
   const activeCountSkills = skills.filter((s) => s.enabled).length;
   const activeCountSources = sources.filter((s) => s.enabled).length;
+
+  const getCapableCreds = (cap: 'text' | 'image' | 'voice') =>
+    credentials.filter((c) => c.enabled && c.configured && c.capabilities.includes(cap));
+
+  const getModelsForCred = (credId: string, cap: 'text' | 'image' | 'voice') => {
+    const cred = credentials.find((c) => c.id === credId);
+    if (!cred) return [];
+    const cat = catalog[cred.provider_type];
+    return cat?.models?.[cap] || [];
+  };
+
+  const badgeLabelForRole = (roleId: AgentRoleId) => {
+    const r = routingMap[roleId];
+    if (!r || r.primary_cred === 'auto') return 'Auto';
+    if (r.primary_cred === 'local') return 'Local';
+    const found = credentials.find((c) => c.id === r.primary_cred);
+    return found ? found.name.split(' ')[0] : 'Auto';
+  };
 
   return (
     <div className="rounded-2xl border border-slate-800 bg-[#10141F] overflow-hidden shadow-sm">
@@ -234,19 +283,24 @@ export const AgentBrainStudio: React.FC<Props> = ({ form, metaByKey, langUI, onC
           <div>
             <h2 className="text-sm font-extrabold text-white">
               {langUI === 'bn'
-                ? 'ডায়নামিক AI এজেন্ট স্কিল, সোর্স ও সিস্টেম প্রম্পট স্টুডিও'
-                : 'Dynamic AI Agent Skills, Knowledge Sources & System Prompts'}
+                ? 'ডায়নামিক AI এজেন্ট মডেল রাউটার, ফেইলব্যাক ও প্রম্পট স্টুডিও'
+                : 'Dynamic AI Agent Model Router, Failover & Prompt Studio'}
             </h2>
             <p className="text-[11px] text-slate-400">
               {langUI === 'bn'
-                ? 'ডিফল্ট স্ট্যান্ডার্ড প্রম্পট ও স্কিল চালু আছে — আপনি যেকোনো এজেন্টের নিয়ম, স্কিল বা ব্র্যান্ড সোর্স কাস্টমাইজ করতে পারবেন (সেভ করতে উপরে Save চাপুন)।'
-                : 'Standard best-practice prompts & skills are active by default — customize any agent, add modular skills, or attach your own brand sources.'}
+                ? 'একই API Key একাধিক এজেন্টে ব্যবহার করুন, প্রতি কাজে শুধু পারদর্শী মডেল বাছুন এবং ফেইল হলে বিকল্প মডেল বা লোকাল টুল সেট করুন।'
+                : 'Reuse 1 credential across multiple agents, pick only role-capable models, and configure automatic cloud or local failover.'}
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap gap-1 rounded-xl border border-slate-800 bg-[#0A0D14] p-1">
           {[
+            {
+              id: 'prompts' as const,
+              label: langUI === 'bn' ? 'এজেন্ট মডেল ও প্রম্পট (৫)' : 'Agents, Failover & Prompts (5)',
+              icon: BookOpen,
+            },
             {
               id: 'skills' as const,
               label: langUI === 'bn' ? `স্কিলস (${activeCountSkills})` : `Skills (${activeCountSkills})`,
@@ -256,11 +310,6 @@ export const AgentBrainStudio: React.FC<Props> = ({ form, metaByKey, langUI, onC
               id: 'sources' as const,
               label: langUI === 'bn' ? `সোর্স ও নলেজ (${activeCountSources})` : `Sources (${activeCountSources})`,
               icon: Database,
-            },
-            {
-              id: 'prompts' as const,
-              label: langUI === 'bn' ? 'এজেন্ট মডেল ও প্রম্পট (৪)' : 'Agent Models & Prompts (4)',
-              icon: BookOpen,
             },
           ].map((tab) => {
             const Icon = tab.icon;
@@ -460,36 +509,35 @@ export const AgentBrainStudio: React.FC<Props> = ({ form, metaByKey, langUI, onC
           </div>
         )}
 
-        {/* ================= 3. PER-AGENT MODEL ROUTING & SYSTEM PROMPT EDITOR ================= */}
+        {/* ================= 3. CAPABILITY-FILTERED AGENT ROUTER + FAILOVER + PROMPTS ================= */}
         {section === 'prompts' && (() => {
-          const hasClaude = Boolean(metaByKey.anthropic_api_key?.configured || form.anthropic_api_key?.trim());
-          const hasGemini = Boolean(metaByKey.gemini_api_key?.configured || form.gemini_api_key?.trim());
-          const hasOpenAI = Boolean(metaByKey.openai_api_key?.configured || form.openai_api_key?.trim());
+          const cap = activeAgentMeta.capability;
+          const capableCreds = getCapableCreds(cap);
+          const route = routingMap[activeAgentMeta.roleId] || DEFAULT_ROLE_ROUTE;
+          const primCredObj = capableCreds.find((c) => c.id === route.primary_cred);
+          const fbCredObj = capableCreds.find((c) => c.id === route.fallback_cred);
 
-          const currentProv = (form[activeAgentMeta.providerKey] || 'auto').trim() || 'auto';
-          const currentModel = (form[activeAgentMeta.modelKey] || '').trim();
-          const modelList = activeAgentMeta.isVisual
-            ? VISUAL_PROVIDER_MODELS[currentProv] || []
-            : LLM_PROVIDER_MODELS[currentProv] || [];
-
-          const isProviderKeyMissing =
-            (currentProv === 'claude' && !hasClaude) ||
-            ((currentProv === 'gemini' || currentProv === 'gemini_imagen') && !hasGemini) ||
-            ((currentProv === 'openai' || currentProv === 'openai_image') && !hasOpenAI);
+          const primModels = primCredObj ? getModelsForCred(primCredObj.id, cap) : [];
+          const fbModels = fbCredObj ? getModelsForCred(fbCredObj.id, cap) : [];
+          const primSupportsCustomModel =
+            primCredObj && (primCredObj.provider_type === 'openrouter' || primCredObj.provider_type === 'openai_compatible');
+          const fbSupportsCustomModel =
+            fbCredObj && (fbCredObj.provider_type === 'openrouter' || fbCredObj.provider_type === 'openai_compatible');
 
           return (
             <div className="space-y-4">
+              {/* 5 Agent Role Selector Pills */}
               <div className="flex flex-wrap gap-1.5">
-                {AGENT_PROMPTS.map((ag) => {
+                {AGENT_ROLES.map((ag) => {
                   const Icon = ag.icon;
-                  const active = activeAgentKey === ag.key;
-                  const assignedProv = (form[ag.providerKey] || 'auto').trim() || 'auto';
+                  const active = activeRoleId === ag.roleId;
+                  const tag = badgeLabelForRole(ag.roleId);
                   return (
                     <button
-                      key={ag.key}
+                      key={ag.roleId}
                       type="button"
-                      onClick={() => setActiveAgentKey(ag.key)}
-                      className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-[11px] font-bold whitespace-nowrap transition cursor-pointer ${
+                      onClick={() => setActiveRoleId(ag.roleId)}
+                      className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-bold whitespace-nowrap transition cursor-pointer ${
                         active
                           ? 'border-[#C8FF00] bg-[#C8FF00]/15 text-[#C8FF00]'
                           : 'border-slate-800 bg-[#0A0D14] text-slate-300 hover:border-slate-700'
@@ -499,26 +547,25 @@ export const AgentBrainStudio: React.FC<Props> = ({ form, metaByKey, langUI, onC
                       <span>{langUI === 'bn' ? ag.bnLabel : ag.label}</span>
                       <span
                         className={`rounded px-1.5 py-0.5 font-mono text-[9px] font-extrabold uppercase ${
-                          assignedProv !== 'auto'
-                            ? 'bg-sky-500/20 text-sky-400'
-                            : 'bg-slate-800 text-slate-400'
+                          tag !== 'Auto' ? 'bg-sky-500/20 text-sky-400' : 'bg-slate-800 text-slate-400'
                         }`}
                       >
-                        {shortProviderLabel(assignedProv)}
+                        {tag}
                       </span>
                     </button>
                   );
                 })}
               </div>
 
+              {/* Selected Agent Configuration Card */}
               <div className="rounded-2xl border border-slate-800 bg-[#0A0D14] p-4 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <div className="flex items-center gap-2 text-xs font-extrabold text-white">
+                    <div className="flex flex-wrap items-center gap-2 text-xs font-extrabold text-white">
                       <span>{langUI === 'bn' ? activeAgentMeta.bnLabel : activeAgentMeta.label}</span>
                       <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-400">
                         <CheckCircle2 className="h-2.5 w-2.5" />
-                        {langUI === 'bn' ? 'লাইভ কনফিগার' : 'Live Agent'}
+                        {langUI === 'bn' ? CAP_LABEL[cap].bn : CAP_LABEL[cap].en}
                       </span>
                     </div>
                     <p className="mt-0.5 text-[11px] text-slate-400">
@@ -526,107 +573,140 @@ export const AgentBrainStudio: React.FC<Props> = ({ form, metaByKey, langUI, onC
                     </p>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const def = metaByKey[activeAgentKey]?.default_value;
-                      if (def) onChange(activeAgentKey, def);
-                      onChange(activeAgentMeta.providerKey, 'auto');
-                      onChange(activeAgentMeta.modelKey, '');
-                    }}
-                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 text-[11px] font-bold text-slate-300 hover:border-[#C8FF00]/60 hover:text-[#C8FF00] cursor-pointer"
-                  >
-                    <RotateCcw className="h-3 w-3" />
-                    {langUI === 'bn' ? 'স্ট্যান্ডার্ড রিস্টোর' : 'Restore Standard'}
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    {onJumpToCredentials && (
+                      <button
+                        type="button"
+                        onClick={onJumpToCredentials}
+                        className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 text-[11px] font-bold text-slate-200 hover:border-[#C8FF00]/60 hover:text-[#C8FF00] cursor-pointer"
+                      >
+                        <KeyRound className="h-3 w-3" />
+                        {langUI === 'bn' ? 'নতুন Key যুক্ত করুন' : '+ Add Key'}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (activeAgentMeta.promptKey) {
+                          const def = metaByKey[activeAgentMeta.promptKey]?.default_value;
+                          if (def) onChange(activeAgentMeta.promptKey, def);
+                        }
+                        updateRoleRouting(activeAgentMeta.roleId, { ...DEFAULT_ROLE_ROUTE });
+                      }}
+                      className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 text-[11px] font-bold text-slate-300 hover:border-[#C8FF00]/60 hover:text-[#C8FF00] cursor-pointer"
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                      {langUI === 'bn' ? 'রিস্টোর' : 'Reset'}
+                    </button>
+                  </div>
                 </div>
 
-                {/* n8n-Style Per-Agent Company & Model Selector */}
-                <div className="rounded-xl border border-slate-800 bg-[#080B12] p-3.5 space-y-2.5">
+                {/* n8n-Style 2-Step Capability-Filtered Primary -> Failover Chain */}
+                <div className="rounded-xl border border-slate-800 bg-[#080B12] p-3.5 space-y-3.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-white">
                       <Sliders className="h-3.5 w-3.5 text-[#C8FF00]" />
                       {langUI === 'bn'
-                        ? 'এই এজেন্টের জন্য কোম্পানি ও মডেল বাছাই করুন (n8n-স্টাইল)'
-                        : 'Agent Model & Company Assignment (n8n-Style)'}
+                        ? 'প্রাইমারি মডেল ও ফেইলওভার চেইন (শুধু এই কাজের পারদর্শী মডেল)'
+                        : 'Primary Model & Failover Chain (Capability-Filtered)'}
                     </span>
-                    <span className="font-mono text-[10px] text-slate-400">
-                      {currentProv === 'auto'
-                        ? langUI === 'bn'
-                          ? 'গ্লোবাল ডিফল্ট ফলো করছে'
-                          : 'Following Global Primary'
-                        : `${shortProviderLabel(currentProv)}${currentModel ? ` · ${currentModel}` : ''}`}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-1 text-[10px] font-mono text-slate-400">
+                      <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-bold text-emerald-400">
+                        1. {primCredObj ? primCredObj.name : route.primary_cred === 'local' ? 'Local Free' : 'Auto'}
+                      </span>
+                      <ArrowRight className="h-3 w-3 text-slate-500" />
+                      <span className="rounded bg-sky-500/15 px-1.5 py-0.5 font-bold text-sky-400">
+                        2. {fbCredObj ? fbCredObj.name : route.fallback_cred === 'local' ? 'Local Free' : 'None'}
+                      </span>
+                      {route.use_local_fallback && route.fallback_cred !== 'local' && route.primary_cred !== 'local' && (
+                        <>
+                          <ArrowRight className="h-3 w-3 text-slate-500" />
+                          <span className="rounded bg-[#C8FF00]/15 px-1.5 py-0.5 font-bold text-[#C8FF00]">
+                            3. Local Tool
+                          </span>
+                        </>
+                      )}
+                    </div>
                   </div>
 
+                  {/* Row 1: Primary Credential + Primary Model */}
                   <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                     <div>
-                      <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                        {langUI === 'bn' ? 'কোম্পানি / প্রোভাইডার' : 'AI Company / Provider'}
+                      <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-emerald-400">
+                        {langUI === 'bn' ? '১. প্রাইমারি ক্রেডেনশিয়াল (১ Key অনেক এজেন্টে ব্যবহারযোগ্য)' : '1. Primary Credential (Reusable Key)'}
                       </label>
                       <select
-                        value={currentProv}
+                        value={route.primary_cred}
                         onChange={(e) => {
-                          const nextProv = e.target.value;
-                          onChange(activeAgentMeta.providerKey, nextProv);
-                          const defaults = activeAgentMeta.isVisual
-                            ? VISUAL_PROVIDER_MODELS[nextProv]
-                            : LLM_PROVIDER_MODELS[nextProv];
-                          onChange(activeAgentMeta.modelKey, nextProv === 'auto' ? '' : defaults?.[0]?.id || '');
+                          const nextId = e.target.value;
+                          const ms = getModelsForCred(nextId, cap);
+                          updateRoleRouting(activeAgentMeta.roleId, {
+                            primary_cred: nextId,
+                            primary_model: ms[0]?.id || '',
+                          });
                         }}
                         className="w-full rounded-xl border border-slate-800 bg-[#10141F] px-3 py-2 text-xs font-semibold text-white focus:border-[#C8FF00] focus:outline-none"
                       >
-                        {activeAgentMeta.isVisual ? (
-                          <>
-                            <option value="auto">
-                              {langUI === 'bn' ? 'অটো (ডিফল্ট ভিডিও ইঞ্জিন)' : 'Auto (Follow Default Video Engine)'}
-                            </option>
-                            <option value="motion_cards">
-                              Built-in HD Motion Cards (Free · Always Ready)
-                            </option>
-                            <option value="gemini_imagen">
-                              Google Gemini Imagen ({hasGemini ? 'Connected' : 'API Key Not Set'})
-                            </option>
-                            <option value="openai_image">
-                              OpenAI Image Art ({hasOpenAI ? 'Connected' : 'API Key Not Set'})
-                            </option>
-                          </>
-                        ) : (
-                          <>
-                            <option value="auto">
-                              {langUI === 'bn' ? 'অটো (ডিফল্ট প্রাইমারি ব্রেন)' : 'Auto (Follow Primary Brain)'}
-                            </option>
-                            <option value="claude">
-                              Anthropic Claude ({hasClaude ? 'Connected' : 'API Key Not Set'})
-                            </option>
-                            <option value="gemini">
-                              Google Gemini ({hasGemini ? 'Connected' : 'API Key Not Set'})
-                            </option>
-                            <option value="openai">
-                              OpenAI GPT ({hasOpenAI ? 'Connected' : 'API Key Not Set'})
-                            </option>
-                          </>
-                        )}
+                        <option value="auto">
+                          {langUI === 'bn' ? 'অটো (কানেক্টেড সেরা ক্রেডেনশিয়াল)' : 'Auto (Best Connected Credential)'}
+                        </option>
+                        {capableCreds.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.name} ({catalog[c.provider_type]?.name || c.provider_type})
+                          </option>
+                        ))}
+                        <option value="local">
+                          {langUI === 'bn' ? activeAgentMeta.localLabelBn : activeAgentMeta.localLabelEn}
+                        </option>
                       </select>
                     </div>
 
                     <div>
-                      <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                        {langUI === 'bn' ? 'নির্দিষ্ট মডেল' : 'Specific Model'}
+                      <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-emerald-400">
+                        {langUI === 'bn' ? '১. প্রাইমারি মডেল' : '1. Primary Model'}
                       </label>
-                      {currentProv === 'auto' ? (
+                      {!primCredObj ? (
                         <div className="flex h-[34px] items-center rounded-xl border border-slate-800/80 bg-[#10141F]/60 px-3 text-xs text-slate-400">
-                          {langUI === 'bn'
-                            ? 'অটোমেটিক কানেক্টেড সেরা মডেল চলবে'
-                            : 'Uses active primary provider model automatically'}
+                          {route.primary_cred === 'local'
+                            ? langUI === 'bn'
+                              ? activeAgentMeta.localLabelBn
+                              : activeAgentMeta.localLabelEn
+                            : langUI === 'bn'
+                            ? 'অটোমেটিক সেরা কানেক্টেড মডেল চলবে'
+                            : 'Auto-picks best model from active credential'}
+                        </div>
+                      ) : primSupportsCustomModel ? (
+                        <div className="flex gap-1.5">
+                          <select
+                            value={primModels.some((m) => m.id === route.primary_model) ? route.primary_model : '__custom__'}
+                            onChange={(e) => {
+                              if (e.target.value !== '__custom__') {
+                                updateRoleRouting(activeAgentMeta.roleId, { primary_model: e.target.value });
+                              }
+                            }}
+                            className="w-1/2 rounded-xl border border-slate-800 bg-[#10141F] px-2.5 py-2 text-xs font-semibold text-white"
+                          >
+                            {primModels.map((m) => (
+                              <option key={m.id} value={m.id}>
+                                {m.label}
+                              </option>
+                            ))}
+                            <option value="__custom__">Custom Model ID...</option>
+                          </select>
+                          <input
+                            value={route.primary_model}
+                            onChange={(e) => updateRoleRouting(activeAgentMeta.roleId, { primary_model: e.target.value })}
+                            placeholder="e.g. anthropic/claude-sonnet-4"
+                            className="w-1/2 rounded-xl border border-slate-800 bg-[#10141F] px-2.5 py-2 font-mono text-xs text-white focus:border-[#C8FF00] focus:outline-none"
+                          />
                         </div>
                       ) : (
                         <select
-                          value={currentModel || modelList[0]?.id || ''}
-                          onChange={(e) => onChange(activeAgentMeta.modelKey, e.target.value)}
+                          value={route.primary_model || primModels[0]?.id || ''}
+                          onChange={(e) => updateRoleRouting(activeAgentMeta.roleId, { primary_model: e.target.value })}
                           className="w-full rounded-xl border border-slate-800 bg-[#10141F] px-3 py-2 text-xs font-semibold text-white focus:border-[#C8FF00] focus:outline-none"
                         >
-                          {modelList.map((m) => (
+                          {primModels.map((m) => (
                             <option key={m.id} value={m.id}>
                               {m.label}
                             </option>
@@ -636,36 +716,178 @@ export const AgentBrainStudio: React.FC<Props> = ({ form, metaByKey, langUI, onC
                     </div>
                   </div>
 
-                  {isProviderKeyMissing && (
+                  {/* Row 2: Fallback / Backup Credential + Fallback Model */}
+                  {route.primary_cred !== 'local' && (
+                    <div className="grid grid-cols-1 gap-3 border-t border-slate-800/80 pt-3 md:grid-cols-2">
+                      <div>
+                        <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-sky-400">
+                          {langUI === 'bn'
+                            ? '২. ফেইল হলে বিকল্প ক্রেডেনশিয়াল / লোকাল টুল'
+                            : '2. On Failure Fallback Credential / Local Tool'}
+                        </label>
+                        <select
+                          value={route.fallback_cred}
+                          onChange={(e) => {
+                            const nextId = e.target.value;
+                            const ms = getModelsForCred(nextId, cap);
+                            updateRoleRouting(activeAgentMeta.roleId, {
+                              fallback_cred: nextId,
+                              fallback_model: ms[0]?.id || '',
+                            });
+                          }}
+                          className="w-full rounded-xl border border-slate-800 bg-[#10141F] px-3 py-2 text-xs font-semibold text-white focus:border-[#C8FF00] focus:outline-none"
+                        >
+                          <option value="local">
+                            {langUI === 'bn' ? activeAgentMeta.localLabelBn : activeAgentMeta.localLabelEn}
+                          </option>
+                          {capableCreds.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.name} ({catalog[c.provider_type]?.name || c.provider_type})
+                            </option>
+                          ))}
+                          <option value="none">
+                            {langUI === 'bn' ? 'কোনো বিকল্প ক্লাউড নয়' : 'No secondary cloud backup'}
+                          </option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-sky-400">
+                          {langUI === 'bn' ? '২. ব্যাকআপ মডেল' : '2. Fallback Model'}
+                        </label>
+                        {!fbCredObj ? (
+                          <div className="flex h-[34px] items-center rounded-xl border border-slate-800/80 bg-[#10141F]/60 px-3 text-xs text-slate-400">
+                            {route.fallback_cred === 'local'
+                              ? langUI === 'bn'
+                                ? activeAgentMeta.localLabelBn
+                                : activeAgentMeta.localLabelEn
+                              : langUI === 'bn'
+                              ? 'লোকাল সেফটি নেট ব্যবহার করবে'
+                              : 'Uses Local Safety Net if enabled'}
+                          </div>
+                        ) : fbSupportsCustomModel ? (
+                          <input
+                            value={route.fallback_model}
+                            onChange={(e) => updateRoleRouting(activeAgentMeta.roleId, { fallback_model: e.target.value })}
+                            placeholder={fbModels[0]?.id || 'model-id'}
+                            className="w-full rounded-xl border border-slate-800 bg-[#10141F] px-3 py-2 font-mono text-xs text-white focus:border-[#C8FF00] focus:outline-none"
+                          />
+                        ) : (
+                          <select
+                            value={route.fallback_model || fbModels[0]?.id || ''}
+                            onChange={(e) => updateRoleRouting(activeAgentMeta.roleId, { fallback_model: e.target.value })}
+                            className="w-full rounded-xl border border-slate-800 bg-[#10141F] px-3 py-2 text-xs font-semibold text-white focus:border-[#C8FF00] focus:outline-none"
+                          >
+                            {fbModels.map((m) => (
+                              <option key={m.id} value={m.id}>
+                                {m.label}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Row 3: Local Safety Net Toggle */}
+                  {route.primary_cred !== 'local' && route.fallback_cred !== 'local' && (
+                    <label className="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-[#10141F] px-3 py-2 text-[11px] text-slate-300 cursor-pointer">
+                      <span>
+                        {langUI === 'bn'
+                          ? `সব ক্লাউড মডেল ফেইল করলে অটোমেটিক ${activeAgentMeta.localLabelBn} চালু করুন`
+                          : `Auto-fallback to ${activeAgentMeta.localLabelEn} if all cloud models fail`}
+                      </span>
+                      <input
+                        type="checkbox"
+                        checked={route.use_local_fallback}
+                        onChange={(e) => updateRoleRouting(activeAgentMeta.roleId, { use_local_fallback: e.target.checked })}
+                        className="h-4 w-4 accent-[#C8FF00]"
+                      />
+                    </label>
+                  )}
+
+                  {capableCreds.length === 0 && (
                     <div className="flex items-start gap-2 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-300">
                       <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                       <span>
                         {langUI === 'bn'
-                          ? 'এই কোম্পানির API Key এখনো "AI ও ভয়েস মডেল" ট্যাবে যুক্ত করা হয়নি — কী না বসানো পর্যন্ত অটোমেটিক আপনার কানেক্টেড ব্যাকআপ মডেল কাজ করবে।'
-                          : 'API key for this provider is not connected yet in AI & Voice Models — ReelForge will safely auto-fallback to your active connected provider until you add it.'}
+                          ? `এই কাজের (${CAP_LABEL[cap].bn}) উপযোগী কোনো ক্লাউড Key এখনো কানেক্ট করা হয়নি — এখন ফ্রি লোকাল ইঞ্জিন কাজ করছে।`
+                          : `No cloud credential with ${CAP_LABEL[cap].en} capability is connected yet — running free on the built-in local tool.`}
                       </span>
                     </div>
                   )}
                 </div>
 
-                <textarea
-                  rows={5}
-                  value={form[activeAgentKey] || ''}
-                  onChange={(e) => onChange(activeAgentKey, e.target.value)}
-                  placeholder="Write custom system instructions for this AI agent..."
-                  className="w-full rounded-xl border border-slate-800 bg-[#080B12] p-3.5 font-mono text-xs leading-relaxed text-white focus:border-[#C8FF00] focus:outline-none"
-                />
-                <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
-                  <span className="inline-flex items-center gap-1.5">
-                    <Lightbulb className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-                    <span>
-                      {langUI === 'bn'
-                        ? 'অ্যাক্টিভ স্কিলস এবং নলেজ সোর্স অটোমেটিক এই প্রম্পটের সাথে যুক্ত হয়ে যাবে।'
-                        : 'Active Skills & enabled Knowledge Sources are automatically injected alongside this System Prompt.'}
-                    </span>
-                  </span>
-                  <span className="shrink-0 font-mono">{(form[activeAgentKey] || '').length} chars</span>
-                </div>
+                {/* System Prompt Editor (for LLM & Visual Agents) */}
+                {activeAgentMeta.promptKey ? (
+                  <>
+                    <textarea
+                      rows={5}
+                      value={form[activeAgentMeta.promptKey] || ''}
+                      onChange={(e) => onChange(activeAgentMeta.promptKey!, e.target.value)}
+                      placeholder="Write custom system instructions for this AI agent..."
+                      className="w-full rounded-xl border border-slate-800 bg-[#080B12] p-3.5 font-mono text-xs leading-relaxed text-white focus:border-[#C8FF00] focus:outline-none"
+                    />
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Lightbulb className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                        <span>
+                          {langUI === 'bn'
+                            ? 'অ্যাক্টিভ স্কিলস এবং নলেজ সোর্স অটোমেটিক এই প্রম্পটের সাথে যুক্ত হয়ে যাবে।'
+                            : 'Active Skills & enabled Knowledge Sources are automatically injected alongside this System Prompt.'}
+                        </span>
+                      </span>
+                      <span className="shrink-0 font-mono">{(form[activeAgentMeta.promptKey] || '').length} chars</span>
+                    </div>
+                  </>
+                ) : (
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    <div>
+                      <label className="mb-1 block text-[11px] font-bold text-slate-400">
+                        {langUI === 'bn' ? 'ফ্রি ইংরেজি ভয়েস (Fallback)' : 'Free English Voice (Local)'}
+                      </label>
+                      <select
+                        value={form.edge_voice_en || 'en-GB-RyanNeural'}
+                        onChange={(e) => onChange('edge_voice_en', e.target.value)}
+                        className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3 py-2 text-xs text-white"
+                      >
+                        <option value="en-GB-RyanNeural">Ryan (British Male · Crisp)</option>
+                        <option value="en-US-AndrewNeural">Andrew (US Male · Creator)</option>
+                        <option value="en-US-AriaNeural">Aria (US Female · Expressive)</option>
+                        <option value="en-US-GuyNeural">Guy (US Male · Tech)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-bold text-slate-400">
+                        {langUI === 'bn' ? 'ফ্রি বাংলা ভয়েস (Fallback)' : 'Free Bengali Voice (Local)'}
+                      </label>
+                      <select
+                        value={form.edge_voice_bn || 'bn-BD-PradeepNeural'}
+                        onChange={(e) => onChange('edge_voice_bn', e.target.value)}
+                        className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3 py-2 text-xs text-white"
+                      >
+                        <option value="bn-BD-PradeepNeural">Pradeep (বাংলাদেশ · Male)</option>
+                        <option value="bn-BD-NabanitaNeural">Nabanita (বাংলাদেশ · Female)</option>
+                        <option value="bn-IN-BashkarNeural">Bashkar (বাংলা · Male)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-bold text-slate-400">
+                        {langUI === 'bn' ? 'কথার গতি (Speed)' : 'Voice Pacing Rate'}
+                      </label>
+                      <select
+                        value={form.tts_speech_rate || '+4%'}
+                        onChange={(e) => onChange('tts_speech_rate', e.target.value)}
+                        className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3 py-2 text-xs text-white"
+                      >
+                        <option value="-4%">Calm (-4%)</option>
+                        <option value="+0%">Normal (0%)</option>
+                        <option value="+4%">Punchy (+4% · Rec)</option>
+                        <option value="+10%">Fast (+10%)</option>
+                      </select>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           );

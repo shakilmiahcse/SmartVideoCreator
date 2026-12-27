@@ -73,11 +73,49 @@ export interface UserProfile {
   last_login_at: string;
 }
 
+export interface DynamicAiCredential {
+  id: string;
+  name: string;
+  provider_type: string;
+  api_key: string;
+  configured: boolean;
+  base_url: string;
+  voice_id: string;
+  default_model: string;
+  capabilities: Array<'text' | 'image' | 'voice'>;
+  enabled: boolean;
+  status: string;
+  is_legacy?: boolean;
+}
+
+export interface ProviderCatalogEntry {
+  id: string;
+  name: string;
+  tagline: string;
+  capabilities: Array<'text' | 'image' | 'voice'>;
+  requires_key: boolean;
+  supports_base_url: boolean;
+  default_base_url: string;
+  key_placeholder: string;
+  docs_url: string;
+  models: Partial<Record<'text' | 'image' | 'voice', Array<{ id: string; label: string }>>>;
+}
+
+export interface AgentRoleRouting {
+  primary_cred: string;
+  primary_model: string;
+  fallback_cred: string;
+  fallback_model: string;
+  use_local_fallback: boolean;
+}
+
 export interface AgentModelRoute {
   requested_provider: string;
   requested_model: string;
   active_provider: string;
+  active_name?: string;
   active_model: string;
+  fallback_label?: string;
   using_fallback: boolean;
 }
 

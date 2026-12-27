@@ -148,42 +148,56 @@ async def _try_generate_ai_image(
     prompt: str,
     settings: Dict[str, str],
 ) -> Tuple[Optional[Image.Image], str]:
-    req_prov = (settings.get("agent_provider_visual") or "auto").strip().lower()
-    provider = settings.get("image_provider", "motion_cards") if req_prov in ("", "auto") else req_prov
-    custom_model = (settings.get("agent_model_visual") or "").strip()
+    """Executes the Visual & Cover Agent failover chain (Primary Image Model -> Fallback -> Local HD Vector)."""
+    from app.services.ai_vault_service import resolve_capability_chain
+
     art_dir = (settings.get("agent_prompt_visual") or "").strip()
     full_prompt = f"{art_dir} {prompt}".strip() if art_dir else prompt
-    try:
-        if provider == "gemini_imagen" and settings.get("gemini_api_key", "").strip():
-            from google import genai
-            from google.genai import types
+    chain = resolve_capability_chain(settings, "visual")
 
-            img_model = custom_model or "imagen-3.0-generate-002"
-            client = genai.Client(api_key=settings["gemini_api_key"].strip())
-            res = client.models.generate_images(
-                model=img_model,
-                prompt=f"Vertical 9:16 modern minimal editorial graphic, dark obsidian background, crisp lighting: {full_prompt}",
-                config=types.GenerateImagesConfig(number_of_images=1, aspect_ratio="1:1"),
-            )
-            if res.generated_images:
-                img_bytes = res.generated_images[0].image.image_bytes
-                return Image.open(BytesIO(img_bytes)).convert("RGBA"), f"gemini_imagen:{img_model}"
+    for idx, step in enumerate(chain):
+        if step["kind"] == "local":
+            return None, "procedural_vector (fallback)" if idx > 0 else "procedural_vector"
 
-        if provider == "openai_image" and settings.get("openai_api_key", "").strip():
-            from openai import AsyncOpenAI
+        cred = step["credential"]
+        ptype = cred["provider_type"]
+        api_key = cred["api_key"]
+        img_model = step["model"]
 
-            img_model = custom_model or "gpt-image-1"
-            client = AsyncOpenAI(api_key=settings["openai_api_key"].strip())
-            res = await client.images.generate(
-                model=img_model,
-                prompt=f"Clean modern dark-mode tech illustration, high contrast, no garbled text: {full_prompt}",
-                size="1024x1024",
-            )
-            b64 = res.data[0].b64_json
-            if b64:
-                return Image.open(BytesIO(base64.b64decode(b64))).convert("RGBA"), f"openai_image:{img_model}"
-    except Exception:
-        return None, "procedural_vector"
+        try:
+            if ptype == "gemini" and api_key:
+                from google import genai
+                from google.genai import types
+
+                m = img_model or "imagen-3.0-generate-002"
+                client = genai.Client(api_key=api_key)
+                res = client.models.generate_images(
+                    model=m,
+                    prompt=f"Vertical 9:16 modern minimal editorial graphic, dark obsidian background, crisp lighting: {full_prompt}",
+                    config=types.GenerateImagesConfig(number_of_images=1, aspect_ratio="1:1"),
+                )
+                if res.generated_images:
+                    img_bytes = res.generated_images[0].image.image_bytes
+                    tag = f"gemini_imagen:{m}" + (" [fallback]" if idx > 0 else "")
+                    return Image.open(BytesIO(img_bytes)).convert("RGBA"), tag
+
+            if ptype == "openai" and api_key:
+                from openai import AsyncOpenAI
+
+                m = img_model or "gpt-image-1"
+                client = AsyncOpenAI(api_key=api_key, base_url=cred.get("base_url") or None)
+                res = await client.images.generate(
+                    model=m,
+                    prompt=f"Clean modern dark-mode tech illustration, high contrast, no garbled text: {full_prompt}",
+                    size="1024x1024",
+                )
+                b64 = res.data[0].b64_json
+                if b64:
+                    tag = f"openai_image:{m}" + (" [fallback]" if idx > 0 else "")
+                    return Image.open(BytesIO(base64.b64decode(b64))).convert("RGBA"), tag
+        except Exception:
+            continue
+
     return None, "procedural_vector"
 
 
