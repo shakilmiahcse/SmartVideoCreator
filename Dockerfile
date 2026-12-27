@@ -13,13 +13,15 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     TZ=Asia/Dhaka
 
-# Install FFmpeg, fonts (including Bengali Noto Sans for crisp Bangla subtitles & covers)
+# Install FFmpeg & full Latin + Bengali fonts for Pillow frames and libass captions
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ffmpeg \
+    fontconfig \
     fonts-dejavu-core \
     fonts-noto-core \
     fonts-noto-extra \
     curl \
+    && fc-cache -fv \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
@@ -33,8 +35,8 @@ RUN mkdir -p /app/backend/data/media /app/backend/data/backups /app/backend/data
 
 EXPOSE 8000
 
-HEALTHCHECK --interval=30s --timeout=8s --start-period=20s --retries=3 \
-  CMD curl -fsS http://127.0.0.1:8000/ || exit 1
+HEALTHCHECK --interval=30s --timeout=8s --start-period=25s --retries=3 \
+  CMD curl -fsS http://127.0.0.1:8000/api/livez || exit 1
 
 WORKDIR /app/backend
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--proxy-headers", "--forwarded-allow-ips=*"]

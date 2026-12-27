@@ -1,0 +1,13 @@
+# Keep Docker build context lean & prevent leaking local dev data/secrets into production images
+.git
+.gitignore
+.env
+*.log
+__pycache__/
+*.pyc
+.pytest_cache/
+backend/.venv/
+backend/data/
+frontend/node_modules/
+frontend/dist/
+Aseets/

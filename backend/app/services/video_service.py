@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import subprocess
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -52,8 +53,11 @@ def build_kinetic_ass_subtitles(
     font_size: int = 62,
     position: str = "bottom",
 ) -> Path:
-    """Creates styled ASS subtitle file with active-word neon highlight using user settings."""
-    font_name = "Nirmala UI" if language == "bn" else "Segoe UI"
+    """Creates styled ASS subtitle file with active-word neon highlight using OS-appropriate fonts."""
+    if os.name == "nt":
+        font_name = "Nirmala UI" if language == "bn" else "Segoe UI"
+    else:
+        font_name = "Noto Sans Bengali" if language == "bn" else "DejaVu Sans"
     accent_bgr = _hex_to_ass_bgr(accent_hex)
     w, h = play_res
 

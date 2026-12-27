@@ -23,19 +23,33 @@ def _hex_to_rgb(hex_color: str, fallback: Tuple[int, int, int] = (200, 255, 0)) 
 
 
 def _load_font(size: int, bold: bool = False, language: str = "en") -> ImageFont.FreeTypeFont:
-    candidates = (
-        [
+    """Cross-platform font loader: supports Windows, Ubuntu/Debian Linux VPS (Noto/DejaVu), and macOS."""
+    if language == "bn":
+        candidates = [
+            # Windows Bengali
             r"C:\Windows\Fonts\NirmalaB.ttf" if bold else r"C:\Windows\Fonts\Nirmala.ttf",
+            # Linux VPS Bengali (fonts-noto-core / fonts-noto-extra / fonts-lohit-beng-bengali)
+            "/usr/share/fonts/truetype/noto/NotoSansBengali-Bold.ttf" if bold else "/usr/share/fonts/truetype/noto/NotoSansBengali-Regular.ttf",
+            "/usr/share/fonts/opentype/noto/NotoSansBengali-Bold.ttf" if bold else "/usr/share/fonts/opentype/noto/NotoSansBengali-Regular.ttf",
+            "/usr/share/fonts/truetype/noto/NotoSerifBengali-Bold.ttf",
+            "/usr/share/fonts/truetype/lohit-bengali/Lohit-Bengali.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
             r"C:\Windows\Fonts\ARIALUNI.TTF",
             r"C:\Windows\Fonts\segoeuib.ttf",
         ]
-        if language == "bn"
-        else [
+    else:
+        candidates = [
+            # Windows Latin
             r"C:\Windows\Fonts\segoeuib.ttf" if bold else r"C:\Windows\Fonts\segoeui.ttf",
             r"C:\Windows\Fonts\arialbd.ttf" if bold else r"C:\Windows\Fonts\arial.ttf",
+            # Linux VPS Latin (Noto / DejaVu / Liberation)
+            "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+            # macOS
+            "/System/Library/Fonts/Helvetica.ttc",
             r"C:\Windows\Fonts\NirmalaB.ttf",
         ]
-    )
     for path in candidates:
         if Path(path).exists():
             try:

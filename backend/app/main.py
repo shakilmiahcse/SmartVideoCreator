@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import secrets
 import shutil
 from contextlib import asynccontextmanager
@@ -15,6 +16,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.database import (
     BACKUP_DIR,
+    DB_ENGINE,
     MEDIA_DIR,
     create_db_backup,
     ensure_user_default_workspace,
@@ -98,7 +100,8 @@ from app.services.tts_service import test_elevenlabs_connection
 
 init_db()
 ensure_default_admin()
-seed_rich_demo_data(force=False)
+if os.getenv("SEED_DEMO_DATA", "true").strip().lower() == "true":
+    seed_rich_demo_data(force=False)
 
 
 @asynccontextmanager
@@ -112,13 +115,29 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(title="ReelForge AI — Autonomous Reel Factory", version="2.5.0", lifespan=lifespan)
 
+_allowed_origins = [
+    o.strip()
+    for o in os.getenv("ALLOWED_ORIGINS", "*").split(",")
+    if o.strip()
+]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=_allowed_origins or ["*"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.get("/api/livez")
+async def livez() -> Dict[str, Any]:
+    """Public unauthenticated healthcheck for Docker, Caddy & VPS uptime monitors."""
+    return {
+        "status": "ok",
+        "db_engine": DB_ENGINE,
+        "ffmpeg": bool(shutil.which("ffmpeg")),
+        "timestamp": utc_now(),
+    }
 
 
 def _get_workspace_id(request: Request, user: Dict[str, Any]) -> int:
@@ -127,11 +146,20 @@ def _get_workspace_id(request: Request, user: Dict[str, Any]) -> int:
     return resolve_user_workspace_id(user["id"], ws_id)
 
 
-def _set_auth_cookie(response: Response, token: str) -> None:
+def _set_auth_cookie(response: Response, token: str, request: Optional[Request] = None) -> None:
+    cookie_secure_env = os.getenv("COOKIE_SECURE", "auto").strip().lower()
+    if cookie_secure_env == "true":
+        is_secure = True
+    elif cookie_secure_env == "false":
+        is_secure = False
+    else:
+        proto = (request.headers.get("x-forwarded-proto", "") if request else "").lower()
+        is_secure = proto == "https"
     response.set_cookie(
         key="reelforge_token",
         value=token,
         httponly=True,
+        secure=is_secure,
         samesite="lax",
         max_age=60 * 60 * 24 * 7,
         path="/",
@@ -346,7 +374,7 @@ async def login(req: LoginRequest, request: Request, response: Response) -> Dict
     user = serialize_user(row)
     ensure_user_default_workspace(user["id"])
     token = create_access_token(user["id"], user["email"], user["role"])
-    _set_auth_cookie(response, token)
+    _set_auth_cookie(response, token, request)
     return {"token": token, "user": user}
 
 

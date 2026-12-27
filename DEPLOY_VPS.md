@@ -1,33 +1,74 @@
-# ReelForge Creator Studio — 1-Command VPS Deployment Guide
+# ReelForge Creator Studio — Production VPS Deployment Guide (Docker + MySQL 8.0 + Auto HTTPS)
 
-## Requirements
-- Ubuntu 22.04 / 24.04 VPS (2 vCPU, 2–4 GB RAM recommended)
-- Docker & Docker Compose installed
-- A domain name (e.g. `studio.yourdomain.com`) with an `A` record pointing to your VPS IP
-
-## Quick Start (1-Command Deploy with Free Automatic HTTPS)
+## 1. VPS Prerequisites
+- **OS:** Ubuntu 22.04 / 24.04 LTS (2 vCPU, 4 GB RAM, 30+ GB SSD recommended for FFmpeg HD video rendering)
+- **Domain:** Point an `A` record (e.g., `studio.yourdomain.com`) to your VPS public IPv4 address
+- **Firewall:** Open ports `22` (SSH), `80` (HTTP), and `443` (HTTPS)
 
 ```bash
-# 1. Clone or upload project folder to your VPS
+sudo ufw allow OpenSSH
+sudo ufw allow 80/tcp
+sudo ufw allow 443/tcp
+sudo ufw enable
+```
+
+---
+
+## 2. Install Docker & Docker Compose (if not installed)
+```bash
+curl -fsSL https://get.docker.com | sh
+sudo usermod -aG docker $USER
+newgrp docker
+```
+
+---
+
+## 3. Configure `.env` & Launch in 1 Command
+```bash
 cd /opt/reelforge
-
-# 2. Configure your domain & timezone
 cp .env.example .env
-nano .env   # Set DOMAIN=studio.yourdomain.com and TZ=Asia/Dhaka
 
-# 3. Launch Studio + Automatic HTTPS SSL (Caddy) + 24/7 Background Scheduler
+# Generate a strong JWT secret automatically
+sed -i "s|CHANGE_ME_GENERATE_A_RANDOM_64_HEX_CHARACTER_SECRET_KEY_HERE_1234|$(openssl rand -hex 32)|" .env
+
+# Edit your domain, MySQL passwords, and Admin credentials
+nano .env
+
+# Build & launch MySQL 8.0 + ReelForge Studio + Automatic HTTPS (Caddy)
 docker compose up -d --build
 ```
 
-Open `https://studio.yourdomain.com`!
+Verify everything is healthy:
+```bash
+docker compose ps
+curl -s http://127.0.0.1:8000/api/livez
+```
+Expected response:
+```json
+{"status":"ok","db_engine":"mysql","ffmpeg":true,"timestamp":"..."}
+```
 
-## Default Admin Login (Change Immediately!)
-- **Email:** `admin@reelforge.ai`
-- **Password:** `Admin@1234`
-- Go to **Team & Access** right after login to change your password and manage backups.
+Open **`https://studio.yourdomain.com`** in your browser!
 
-## Built-In Production Safeguards
-- **24/7 Background Auto-Engine:** Polls Telegram approvals & direct uploads every 30s, runs daily Auto-Pilot at your configured time, publishes due reels on schedule, and syncs live social metrics daily.
-- **Automatic Daily Backups:** Snapshots `reelforge.db` safely into `backend/data/backups/` (downloadable directly from **Team & Access → Automatic Database Backups**).
-- **Brute-Force Protection:** Automatic rate limiting locks repeated failed login attempts.
-- **Persistent Storage:** All videos, thumbnails, settings, and backups live in `./backend/data`.
+---
+
+## 4. Production Features Included Out-of-the-Box
+- **MySQL 8.0+ Storage:** Persistent `mysql_data` Docker volume with `utf8mb4_unicode_ci` (full Bengali & emoji support).
+- **Automatic Free HTTPS SSL:** Caddy automatically issues and renews Let's Encrypt certificates and supports up to 500 MB direct video uploads.
+- **Linux Bengali & Latin Fonts:** Docker image pre-installs `fonts-noto-core`, `fonts-noto-extra`, and `fonts-dejavu-core` for crisp English & বাংলা video rendering and captions.
+- **24/7 Background Auto-Engine:** Runs inside FastAPI lifespan (`--workers 1` ensures zero duplicate scheduler ticks!) for 30s Telegram sync, daily Auto-Pilot reels, peak auto-publishing, +3d metrics sync, and daily backups.
+- **Security Hardening:** HTTPS-aware `HttpOnly` auth cookies, brute-force login rate limiting, Admin Approval Gate for new signups, and 6-digit password reset codes.
+
+---
+
+## 5. Useful Production Operations
+```bash
+# View live logs
+docker compose logs -f reelforge
+
+# Update after git pull
+docker compose up -d --build
+
+# Manual MySQL SQL dump backup
+docker exec reelforge-mysql mysqldump -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" "$MYSQL_DATABASE" > backup_$(date +%F).sql
+```

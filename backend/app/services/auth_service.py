@@ -4,6 +4,7 @@ import base64
 import hashlib
 import hmac
 import json
+import os
 import secrets
 import time
 from typing import Any, Dict, Optional
@@ -45,6 +46,9 @@ def clear_login_failures(identifier: str) -> None:
 
 
 def _get_secret() -> bytes:
+    env_secret = os.getenv("JWT_SECRET", "").strip()
+    if len(env_secret) >= 24:
+        return env_secret.encode("utf-8")
     if SECRET_FILE.exists():
         val = SECRET_FILE.read_text(encoding="utf-8").strip()
         if val:
@@ -163,12 +167,15 @@ def ensure_default_admin() -> None:
     admin_id: Optional[int] = None
     if count == 0:
         now = utc_now()
+        admin_email = os.getenv("DEFAULT_ADMIN_EMAIL", "admin@reelforge.ai").strip().lower()
+        admin_pwd = os.getenv("DEFAULT_ADMIN_PASSWORD", "Admin@1234").strip()
+        admin_name = os.getenv("DEFAULT_ADMIN_NAME", "Super Admin").strip()
         cur = conn.execute(
             """
             INSERT INTO users (full_name, email, password_hash, role, status, created_at, last_login_at)
             VALUES (?, ?, ?, 'admin', 'approved', ?, '')
             """,
-            ("Super Admin", "admin@reelforge.ai", hash_password("Admin@1234"), now),
+            (admin_name, admin_email, hash_password(admin_pwd), now),
         )
         admin_id = cur.lastrowid
         conn.commit()

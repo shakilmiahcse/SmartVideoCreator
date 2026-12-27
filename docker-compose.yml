@@ -1,14 +1,49 @@
 services:
+  mysql:
+    image: mysql:8.0
+    container_name: reelforge-mysql
+    restart: unless-stopped
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-reelforge}
+      MYSQL_USER: ${MYSQL_USER:-reelforge}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
+      TZ: ${TZ:-Asia/Dhaka}
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u$$MYSQL_USER -p$$MYSQL_PASSWORD || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
   reelforge:
     build:
       context: .
       dockerfile: Dockerfile
     container_name: reelforge-studio
     restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
     environment:
-      - TZ=${TZ:-Asia/Dhaka}
+      TZ: ${TZ:-Asia/Dhaka}
+      DB_ENGINE: ${DB_ENGINE:-mysql}
+      MYSQL_HOST: mysql
+      MYSQL_PORT: "3306"
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-reelforge}
+      MYSQL_USER: ${MYSQL_USER:-reelforge}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET:?Set a 32+ char random JWT_SECRET in .env}
+      DEFAULT_ADMIN_NAME: ${DEFAULT_ADMIN_NAME:-Super Admin}
+      DEFAULT_ADMIN_EMAIL: ${DEFAULT_ADMIN_EMAIL:-admin@reelforge.ai}
+      DEFAULT_ADMIN_PASSWORD: ${DEFAULT_ADMIN_PASSWORD:?Set DEFAULT_ADMIN_PASSWORD in .env}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-https://${DOMAIN}}
+      COOKIE_SECURE: ${COOKIE_SECURE:-auto}
+      SEED_DEMO_DATA: ${SEED_DEMO_DATA:-false}
     volumes:
-      # Persists SQLite DB, media MP4s, covers, BGM cache, and daily automatic backups!
+      # Persists rendered MP4s, thumbnails, BGM cache, and automated backups
       - ./backend/data:/app/backend/data
     ports:
       - "127.0.0.1:8000:8000"
@@ -23,12 +58,13 @@ services:
       - "80:80"
       - "443:443"
     environment:
-      - DOMAIN=${DOMAIN:-localhost}
+      DOMAIN: ${DOMAIN:-localhost}
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
 
 volumes:
+  mysql_data:
   caddy_data:
   caddy_config:

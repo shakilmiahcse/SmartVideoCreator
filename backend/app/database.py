@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 import json
+import os
+import re
 import sqlite3
-from datetime import datetime, timezone
+import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Sequence
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = BASE_DIR / "data"
@@ -16,12 +19,124 @@ DATA_DIR.mkdir(parents=True, exist_ok=True)
 MEDIA_DIR.mkdir(parents=True, exist_ok=True)
 BACKUP_DIR.mkdir(parents=True, exist_ok=True)
 
+# Dual Database Engine Selection:
+#   - Local dev default: DB_ENGINE=sqlite
+#   - Production VPS:    DB_ENGINE=mysql (MySQL 8.0+ via PyMySQL)
+DB_ENGINE = os.getenv("DB_ENGINE", "sqlite").strip().lower()
+MYSQL_HOST = os.getenv("MYSQL_HOST", "127.0.0.1")
+MYSQL_PORT = int(os.getenv("MYSQL_PORT", "3306"))
+MYSQL_USER = os.getenv("MYSQL_USER", "reelforge")
+MYSQL_PASSWORD = os.getenv("MYSQL_PASSWORD", "")
+MYSQL_DATABASE = os.getenv("MYSQL_DATABASE", "reelforge")
+
+
+def is_mysql() -> bool:
+    return DB_ENGINE == "mysql"
+
 
 def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def get_connection() -> sqlite3.Connection:
+# ==============================================================================
+# Transparent MySQL 8.0+ Compatibility Adapter (matches sqlite3.Row & `?` style)
+# ==============================================================================
+class _DualRow(dict):
+    """Behaves like sqlite3.Row: supports both row['col'] and row[0] indexing."""
+
+    def __init__(self, data: Dict[str, Any]):
+        super().__init__(data)
+        self._values = list(data.values())
+
+    def __getitem__(self, key: Any) -> Any:
+        if isinstance(key, int):
+            return self._values[key]
+        return super().__getitem__(key)
+
+
+def _translate_sql_for_mysql(sql: str) -> str:
+    """Safely converts SQLite `?` placeholders & `INSERT OR IGNORE` to MySQL syntax."""
+    out = re.sub(r"\bINSERT\s+OR\s+IGNORE\s+INTO\b", "INSERT IGNORE INTO", sql, flags=re.IGNORECASE)
+    # Escape any literal % before turning ? into %s
+    out = out.replace("%", "%%")
+    res: List[str] = []
+    in_single = False
+    i = 0
+    while i < len(out):
+        ch = out[i]
+        if ch == "'" and (i == 0 or out[i - 1] != "\\"):
+            in_single = not in_single
+            res.append(ch)
+        elif ch == "?" and not in_single:
+            res.append("%s")
+        else:
+            res.append(ch)
+        i += 1
+    return "".join(res)
+
+
+class _MySQLCursorWrapper:
+    def __init__(self, raw_cursor: Any):
+        self._cur = raw_cursor
+
+    @property
+    def lastrowid(self) -> int:
+        return int(self._cur.lastrowid or 0)
+
+    def execute(self, sql: str, params: Optional[Sequence[Any]] = None) -> "_MySQLCursorWrapper":
+        q = _translate_sql_for_mysql(sql)
+        if params is None:
+            self._cur.execute(q)
+        else:
+            self._cur.execute(q, tuple(params))
+        return self
+
+    def fetchone(self) -> Optional[_DualRow]:
+        row = self._cur.fetchone()
+        return _DualRow(row) if row is not None else None
+
+    def fetchall(self) -> List[_DualRow]:
+        rows = self._cur.fetchall() or []
+        return [_DualRow(r) for r in rows]
+
+
+class _MySQLConnectionWrapper:
+    def __init__(self, raw_conn: Any):
+        self._conn = raw_conn
+
+    def cursor(self) -> _MySQLCursorWrapper:
+        return _MySQLCursorWrapper(self._conn.cursor())
+
+    def execute(self, sql: str, params: Optional[Sequence[Any]] = None) -> _MySQLCursorWrapper:
+        cur = self.cursor()
+        cur.execute(sql, params)
+        return cur
+
+    def commit(self) -> None:
+        self._conn.commit()
+
+    def close(self) -> None:
+        self._conn.close()
+
+
+def get_connection() -> Any:
+    if is_mysql():
+        import pymysql
+        from pymysql.cursors import DictCursor
+
+        raw = pymysql.connect(
+            host=MYSQL_HOST,
+            port=MYSQL_PORT,
+            user=MYSQL_USER,
+            password=MYSQL_PASSWORD,
+            database=MYSQL_DATABASE,
+            charset="utf8mb4",
+            cursorclass=DictCursor,
+            autocommit=False,
+            connect_timeout=10,
+        )
+        return _MySQLConnectionWrapper(raw)
+
     conn = sqlite3.connect(str(DB_PATH), check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL;")
@@ -146,197 +261,414 @@ SEED_RESEARCH = [
 ]
 
 
+MYSQL_TABLES_DDL = [
+    """
+    CREATE TABLE IF NOT EXISTS users (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        full_name VARCHAR(120) NOT NULL,
+        email VARCHAR(191) NOT NULL UNIQUE,
+        password_hash VARCHAR(255) NOT NULL,
+        role VARCHAR(32) NOT NULL DEFAULT 'user',
+        status VARCHAR(32) NOT NULL DEFAULT 'pending',
+        created_at VARCHAR(64) NOT NULL,
+        last_login_at VARCHAR(64) NOT NULL DEFAULT ''
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS settings (
+        `key` VARCHAR(120) PRIMARY KEY,
+        value TEXT NOT NULL,
+        category VARCHAR(64) NOT NULL,
+        secret TINYINT(1) NOT NULL DEFAULT 0,
+        label VARCHAR(191) NOT NULL,
+        updated_at VARCHAR(64) NOT NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS user_settings (
+        user_id INT NOT NULL,
+        `key` VARCHAR(120) NOT NULL,
+        value TEXT NOT NULL,
+        category VARCHAR(64) NOT NULL,
+        secret TINYINT(1) NOT NULL DEFAULT 0,
+        label VARCHAR(191) NOT NULL,
+        updated_at VARCHAR(64) NOT NULL,
+        PRIMARY KEY (user_id, `key`),
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS workspaces (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        user_id INT NOT NULL,
+        name VARCHAR(120) NOT NULL,
+        niche VARCHAR(191) NOT NULL DEFAULT 'AI Automation & Tech',
+        brand_handle VARCHAR(80) NOT NULL DEFAULT '@REELFORGE.AI',
+        accent_color VARCHAR(32) NOT NULL DEFAULT '#C8FF00',
+        is_default TINYINT(1) NOT NULL DEFAULT 0,
+        created_at VARCHAR(64) NOT NULL,
+        INDEX idx_ws_user (user_id),
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS hook_bank (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        user_id INT NOT NULL DEFAULT 1,
+        workspace_id INT NOT NULL DEFAULT 1,
+        hook_text TEXT NOT NULL,
+        category VARCHAR(80) NOT NULL DEFAULT 'General',
+        language VARCHAR(16) NOT NULL DEFAULT 'en',
+        outlier_multiplier DOUBLE NOT NULL DEFAULT 10.0,
+        is_winner TINYINT(1) NOT NULL DEFAULT 1,
+        times_used INT NOT NULL DEFAULT 0,
+        created_at VARCHAR(64) NOT NULL,
+        INDEX idx_hooks_ws (user_id, workspace_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS content_map (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        user_id INT NOT NULL DEFAULT 1,
+        workspace_id INT NOT NULL DEFAULT 1,
+        topic TEXT NOT NULL,
+        niche VARCHAR(160) NOT NULL DEFAULT 'AI Automation & Tech',
+        status VARCHAR(32) NOT NULL DEFAULT 'not_yet',
+        language VARCHAR(16) NOT NULL DEFAULT 'en',
+        outlier_score DOUBLE NOT NULL DEFAULT 10.0,
+        notes TEXT NULL,
+        created_at VARCHAR(64) NOT NULL,
+        INDEX idx_topics_ws (user_id, workspace_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS lessons (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        user_id INT NOT NULL DEFAULT 1,
+        workspace_id INT NOT NULL DEFAULT 1,
+        lesson_text TEXT NOT NULL,
+        category VARCHAR(64) NOT NULL DEFAULT 'hook',
+        impact VARCHAR(32) NOT NULL DEFAULT 'high',
+        source_reel_id INT NULL,
+        created_at VARCHAR(64) NOT NULL,
+        INDEX idx_lessons_ws (user_id, workspace_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS research_outliers (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        user_id INT NOT NULL DEFAULT 1,
+        workspace_id INT NOT NULL DEFAULT 1,
+        account_handle VARCHAR(120) NOT NULL,
+        title VARCHAR(255) NOT NULL,
+        views INT NOT NULL,
+        avg_views INT NOT NULL,
+        multiplier DOUBLE NOT NULL,
+        extracted_hook TEXT NOT NULL,
+        platform VARCHAR(64) NOT NULL DEFAULT 'Instagram',
+        imported_to_bank TINYINT(1) NOT NULL DEFAULT 0,
+        created_at VARCHAR(64) NOT NULL,
+        INDEX idx_res_ws (user_id, workspace_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS reels (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        user_id INT NOT NULL DEFAULT 1,
+        workspace_id INT NOT NULL DEFAULT 1,
+        title VARCHAR(255) NOT NULL,
+        topic TEXT NOT NULL,
+        niche VARCHAR(160) NOT NULL,
+        language VARCHAR(16) NOT NULL DEFAULT 'en',
+        style VARCHAR(64) NOT NULL DEFAULT 'motion_cards',
+        hook_used TEXT NULL,
+        script_json LONGTEXT NULL,
+        fact_check_json LONGTEXT NULL,
+        frame_check_json LONGTEXT NULL,
+        caption TEXT NULL,
+        cta_keyword VARCHAR(64) NOT NULL DEFAULT 'AGENT',
+        status VARCHAR(32) NOT NULL DEFAULT 'draft',
+        current_step VARCHAR(64) NOT NULL DEFAULT 'queued',
+        progress INT NOT NULL DEFAULT 0,
+        video_path VARCHAR(255) NOT NULL DEFAULT '',
+        cover_path VARCHAR(255) NOT NULL DEFAULT '',
+        audio_path VARCHAR(255) NOT NULL DEFAULT '',
+        duration_sec DOUBLE NOT NULL DEFAULT 0,
+        platforms_json TEXT NULL,
+        scheduled_date VARCHAR(32) NOT NULL DEFAULT '',
+        scheduled_time VARCHAR(16) NOT NULL DEFAULT '19:00',
+        bgm_mood VARCHAR(32) NOT NULL DEFAULT 'tech_pulse',
+        bgm_volume DOUBLE NOT NULL DEFAULT 0.14,
+        metrics_synced_at VARCHAR(64) NOT NULL DEFAULT '',
+        approval_status VARCHAR(32) NOT NULL DEFAULT 'pending',
+        telegram_sent TINYINT(1) NOT NULL DEFAULT 0,
+        publish_result_json LONGTEXT NULL,
+        views INT NOT NULL DEFAULT 0,
+        shares INT NOT NULL DEFAULT 0,
+        saves INT NOT NULL DEFAULT 0,
+        follows INT NOT NULL DEFAULT 0,
+        verdict VARCHAR(32) NOT NULL DEFAULT 'pending',
+        ab_hooks_json TEXT NULL,
+        error_message TEXT NULL,
+        created_at VARCHAR(64) NOT NULL,
+        updated_at VARCHAR(64) NOT NULL,
+        INDEX idx_reels_ws (user_id, workspace_id),
+        INDEX idx_reels_sched (scheduled_date, status)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS pipeline_logs (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        reel_id INT NOT NULL,
+        agent_name VARCHAR(80) NOT NULL,
+        status VARCHAR(32) NOT NULL,
+        message TEXT NULL,
+        meta_json LONGTEXT NULL,
+        created_at VARCHAR(64) NOT NULL,
+        INDEX idx_plogs_reel (reel_id),
+        FOREIGN KEY (reel_id) REFERENCES reels(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS password_reset_codes (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        user_id INT NOT NULL,
+        email VARCHAR(191) NOT NULL,
+        code VARCHAR(16) NOT NULL,
+        expires_at VARCHAR(64) NOT NULL,
+        used TINYINT(1) NOT NULL DEFAULT 0,
+        created_at VARCHAR(64) NOT NULL,
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS scheduler_runs (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        user_id INT NOT NULL DEFAULT 0,
+        job_name VARCHAR(64) NOT NULL,
+        run_date VARCHAR(32) NOT NULL,
+        status VARCHAR(32) NOT NULL DEFAULT 'completed',
+        summary TEXT NULL,
+        created_at VARCHAR(64) NOT NULL,
+        INDEX idx_sruns_job (user_id, job_name, run_date)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    """,
+]
+
+
+def _wait_for_mysql_ready(retries: int = 15, delay: float = 2.0) -> None:
+    """Waits cleanly during Docker Compose cold boot while MySQL 8.0 finishes initializing."""
+    for attempt in range(retries):
+        try:
+            conn = get_connection()
+            conn.execute("SELECT 1")
+            conn.close()
+            return
+        except Exception:
+            if attempt == retries - 1:
+                raise
+            time.sleep(delay)
+
+
 def init_db() -> None:
+    if is_mysql():
+        _wait_for_mysql_ready()
+
     conn = get_connection()
     cur = conn.cursor()
 
-    cur.executescript(
-        """
-        CREATE TABLE IF NOT EXISTS users (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            full_name TEXT NOT NULL,
-            email TEXT NOT NULL UNIQUE,
-            password_hash TEXT NOT NULL,
-            role TEXT NOT NULL DEFAULT 'user',
-            status TEXT NOT NULL DEFAULT 'pending',
-            created_at TEXT NOT NULL,
-            last_login_at TEXT NOT NULL DEFAULT ''
-        );
+    if is_mysql():
+        for ddl in MYSQL_TABLES_DDL:
+            cur.execute(ddl)
+    else:
+        cur.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS users (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                full_name TEXT NOT NULL,
+                email TEXT NOT NULL UNIQUE,
+                password_hash TEXT NOT NULL,
+                role TEXT NOT NULL DEFAULT 'user',
+                status TEXT NOT NULL DEFAULT 'pending',
+                created_at TEXT NOT NULL,
+                last_login_at TEXT NOT NULL DEFAULT ''
+            );
 
-        CREATE TABLE IF NOT EXISTS settings (
-            key TEXT PRIMARY KEY,
-            value TEXT NOT NULL,
-            category TEXT NOT NULL,
-            secret INTEGER NOT NULL DEFAULT 0,
-            label TEXT NOT NULL,
-            updated_at TEXT NOT NULL
-        );
+            CREATE TABLE IF NOT EXISTS settings (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL,
+                category TEXT NOT NULL,
+                secret INTEGER NOT NULL DEFAULT 0,
+                label TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
 
-        CREATE TABLE IF NOT EXISTS user_settings (
-            user_id INTEGER NOT NULL,
-            key TEXT NOT NULL,
-            value TEXT NOT NULL,
-            category TEXT NOT NULL,
-            secret INTEGER NOT NULL DEFAULT 0,
-            label TEXT NOT NULL,
-            updated_at TEXT NOT NULL,
-            PRIMARY KEY (user_id, key),
-            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-        );
+            CREATE TABLE IF NOT EXISTS user_settings (
+                user_id INTEGER NOT NULL,
+                key TEXT NOT NULL,
+                value TEXT NOT NULL,
+                category TEXT NOT NULL,
+                secret INTEGER NOT NULL DEFAULT 0,
+                label TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (user_id, key),
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+            );
 
-        CREATE TABLE IF NOT EXISTS hook_bank (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            hook_text TEXT NOT NULL,
-            category TEXT NOT NULL DEFAULT 'General',
-            language TEXT NOT NULL DEFAULT 'en',
-            outlier_multiplier REAL NOT NULL DEFAULT 10.0,
-            is_winner INTEGER NOT NULL DEFAULT 1,
-            times_used INTEGER NOT NULL DEFAULT 0,
-            created_at TEXT NOT NULL
-        );
+            CREATE TABLE IF NOT EXISTS hook_bank (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                hook_text TEXT NOT NULL,
+                category TEXT NOT NULL DEFAULT 'General',
+                language TEXT NOT NULL DEFAULT 'en',
+                outlier_multiplier REAL NOT NULL DEFAULT 10.0,
+                is_winner INTEGER NOT NULL DEFAULT 1,
+                times_used INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL
+            );
 
-        CREATE TABLE IF NOT EXISTS content_map (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            topic TEXT NOT NULL,
-            niche TEXT NOT NULL DEFAULT 'AI Automation & Tech',
-            status TEXT NOT NULL DEFAULT 'not_yet',
-            language TEXT NOT NULL DEFAULT 'en',
-            outlier_score REAL NOT NULL DEFAULT 10.0,
-            notes TEXT NOT NULL DEFAULT '',
-            created_at TEXT NOT NULL
-        );
+            CREATE TABLE IF NOT EXISTS content_map (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                topic TEXT NOT NULL,
+                niche TEXT NOT NULL DEFAULT 'AI Automation & Tech',
+                status TEXT NOT NULL DEFAULT 'not_yet',
+                language TEXT NOT NULL DEFAULT 'en',
+                outlier_score REAL NOT NULL DEFAULT 10.0,
+                notes TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL
+            );
 
-        CREATE TABLE IF NOT EXISTS lessons (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            lesson_text TEXT NOT NULL,
-            category TEXT NOT NULL DEFAULT 'hook',
-            impact TEXT NOT NULL DEFAULT 'high',
-            source_reel_id INTEGER,
-            created_at TEXT NOT NULL
-        );
+            CREATE TABLE IF NOT EXISTS lessons (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                lesson_text TEXT NOT NULL,
+                category TEXT NOT NULL DEFAULT 'hook',
+                impact TEXT NOT NULL DEFAULT 'high',
+                source_reel_id INTEGER,
+                created_at TEXT NOT NULL
+            );
 
-        CREATE TABLE IF NOT EXISTS research_outliers (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            account_handle TEXT NOT NULL,
-            title TEXT NOT NULL,
-            views INTEGER NOT NULL,
-            avg_views INTEGER NOT NULL,
-            multiplier REAL NOT NULL,
-            extracted_hook TEXT NOT NULL,
-            platform TEXT NOT NULL DEFAULT 'Instagram',
-            imported_to_bank INTEGER NOT NULL DEFAULT 0,
-            created_at TEXT NOT NULL
-        );
+            CREATE TABLE IF NOT EXISTS research_outliers (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                account_handle TEXT NOT NULL,
+                title TEXT NOT NULL,
+                views INTEGER NOT NULL,
+                avg_views INTEGER NOT NULL,
+                multiplier REAL NOT NULL,
+                extracted_hook TEXT NOT NULL,
+                platform TEXT NOT NULL DEFAULT 'Instagram',
+                imported_to_bank INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL
+            );
 
-        CREATE TABLE IF NOT EXISTS reels (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            title TEXT NOT NULL,
-            topic TEXT NOT NULL,
-            niche TEXT NOT NULL,
-            language TEXT NOT NULL DEFAULT 'en',
-            style TEXT NOT NULL DEFAULT 'motion_cards',
-            hook_used TEXT NOT NULL DEFAULT '',
-            script_json TEXT NOT NULL DEFAULT '{}',
-            fact_check_json TEXT NOT NULL DEFAULT '[]',
-            frame_check_json TEXT NOT NULL DEFAULT '[]',
-            caption TEXT NOT NULL DEFAULT '',
-            cta_keyword TEXT NOT NULL DEFAULT 'AGENT',
-            status TEXT NOT NULL DEFAULT 'draft',
-            current_step TEXT NOT NULL DEFAULT 'queued',
-            progress INTEGER NOT NULL DEFAULT 0,
-            video_path TEXT NOT NULL DEFAULT '',
-            cover_path TEXT NOT NULL DEFAULT '',
-            audio_path TEXT NOT NULL DEFAULT '',
-            duration_sec REAL NOT NULL DEFAULT 0,
-            platforms_json TEXT NOT NULL DEFAULT '["instagram","tiktok","youtube_shorts"]',
-            scheduled_time TEXT NOT NULL DEFAULT '19:00',
-            approval_status TEXT NOT NULL DEFAULT 'pending',
-            telegram_sent INTEGER NOT NULL DEFAULT 0,
-            publish_result_json TEXT NOT NULL DEFAULT '{}',
-            views INTEGER NOT NULL DEFAULT 0,
-            shares INTEGER NOT NULL DEFAULT 0,
-            saves INTEGER NOT NULL DEFAULT 0,
-            follows INTEGER NOT NULL DEFAULT 0,
-            verdict TEXT NOT NULL DEFAULT 'pending',
-            ab_hooks_json TEXT NOT NULL DEFAULT '[]',
-            error_message TEXT NOT NULL DEFAULT '',
-            created_at TEXT NOT NULL,
-            updated_at TEXT NOT NULL
-        );
+            CREATE TABLE IF NOT EXISTS reels (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                title TEXT NOT NULL,
+                topic TEXT NOT NULL,
+                niche TEXT NOT NULL,
+                language TEXT NOT NULL DEFAULT 'en',
+                style TEXT NOT NULL DEFAULT 'motion_cards',
+                hook_used TEXT NOT NULL DEFAULT '',
+                script_json TEXT NOT NULL DEFAULT '{}',
+                fact_check_json TEXT NOT NULL DEFAULT '[]',
+                frame_check_json TEXT NOT NULL DEFAULT '[]',
+                caption TEXT NOT NULL DEFAULT '',
+                cta_keyword TEXT NOT NULL DEFAULT 'AGENT',
+                status TEXT NOT NULL DEFAULT 'draft',
+                current_step TEXT NOT NULL DEFAULT 'queued',
+                progress INTEGER NOT NULL DEFAULT 0,
+                video_path TEXT NOT NULL DEFAULT '',
+                cover_path TEXT NOT NULL DEFAULT '',
+                audio_path TEXT NOT NULL DEFAULT '',
+                duration_sec REAL NOT NULL DEFAULT 0,
+                platforms_json TEXT NOT NULL DEFAULT '["instagram","facebook_reels","tiktok","youtube_shorts"]',
+                scheduled_time TEXT NOT NULL DEFAULT '19:00',
+                approval_status TEXT NOT NULL DEFAULT 'pending',
+                telegram_sent INTEGER NOT NULL DEFAULT 0,
+                publish_result_json TEXT NOT NULL DEFAULT '{}',
+                views INTEGER NOT NULL DEFAULT 0,
+                shares INTEGER NOT NULL DEFAULT 0,
+                saves INTEGER NOT NULL DEFAULT 0,
+                follows INTEGER NOT NULL DEFAULT 0,
+                verdict TEXT NOT NULL DEFAULT 'pending',
+                ab_hooks_json TEXT NOT NULL DEFAULT '[]',
+                error_message TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
 
-        CREATE TABLE IF NOT EXISTS pipeline_logs (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            reel_id INTEGER NOT NULL,
-            agent_name TEXT NOT NULL,
-            status TEXT NOT NULL,
-            message TEXT NOT NULL,
-            meta_json TEXT NOT NULL DEFAULT '{}',
-            created_at TEXT NOT NULL,
-            FOREIGN KEY (reel_id) REFERENCES reels(id) ON DELETE CASCADE
-        );
+            CREATE TABLE IF NOT EXISTS pipeline_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                reel_id INTEGER NOT NULL,
+                agent_name TEXT NOT NULL,
+                status TEXT NOT NULL,
+                message TEXT NOT NULL,
+                meta_json TEXT NOT NULL DEFAULT '{}',
+                created_at TEXT NOT NULL,
+                FOREIGN KEY (reel_id) REFERENCES reels(id) ON DELETE CASCADE
+            );
 
-        CREATE TABLE IF NOT EXISTS workspaces (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            user_id INTEGER NOT NULL,
-            name TEXT NOT NULL,
-            niche TEXT NOT NULL DEFAULT 'AI Automation & Tech',
-            brand_handle TEXT NOT NULL DEFAULT '@REELFORGE.AI',
-            accent_color TEXT NOT NULL DEFAULT '#C8FF00',
-            is_default INTEGER NOT NULL DEFAULT 0,
-            created_at TEXT NOT NULL,
-            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-        );
+            CREATE TABLE IF NOT EXISTS workspaces (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                name TEXT NOT NULL,
+                niche TEXT NOT NULL DEFAULT 'AI Automation & Tech',
+                brand_handle TEXT NOT NULL DEFAULT '@REELFORGE.AI',
+                accent_color TEXT NOT NULL DEFAULT '#C8FF00',
+                is_default INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+            );
 
-        CREATE TABLE IF NOT EXISTS password_reset_codes (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            user_id INTEGER NOT NULL,
-            email TEXT NOT NULL,
-            code TEXT NOT NULL,
-            expires_at TEXT NOT NULL,
-            used INTEGER NOT NULL DEFAULT 0,
-            created_at TEXT NOT NULL,
-            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-        );
+            CREATE TABLE IF NOT EXISTS password_reset_codes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                email TEXT NOT NULL,
+                code TEXT NOT NULL,
+                expires_at TEXT NOT NULL,
+                used INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+            );
 
-        CREATE TABLE IF NOT EXISTS scheduler_runs (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            user_id INTEGER NOT NULL DEFAULT 0,
-            job_name TEXT NOT NULL,
-            run_date TEXT NOT NULL,
-            status TEXT NOT NULL DEFAULT 'completed',
-            summary TEXT NOT NULL DEFAULT '',
-            created_at TEXT NOT NULL
-        );
-        """
-    )
+            CREATE TABLE IF NOT EXISTS scheduler_runs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL DEFAULT 0,
+                job_name TEXT NOT NULL,
+                run_date TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'completed',
+                summary TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL
+            );
+            """
+        )
 
-    # Safe idempotent column migrations for existing databases
-    def _ensure_col(table: str, col: str, ddl: str) -> None:
-        existing_cols = {r[1] for r in cur.execute(f"PRAGMA table_info({table})").fetchall()}
-        if col not in existing_cols:
-            cur.execute(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}")
+        # Safe idempotent SQLite column migrations for existing local DBs
+        def _ensure_col(table: str, col: str, ddl: str) -> None:
+            existing_cols = {r[1] for r in cur.execute(f"PRAGMA table_info({table})").fetchall()}
+            if col not in existing_cols:
+                cur.execute(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}")
 
-    for tbl in ("reels", "hook_bank", "content_map", "lessons", "research_outliers"):
-        _ensure_col(tbl, "user_id", "INTEGER NOT NULL DEFAULT 1")
-        _ensure_col(tbl, "workspace_id", "INTEGER NOT NULL DEFAULT 1")
+        for tbl in ("reels", "hook_bank", "content_map", "lessons", "research_outliers"):
+            _ensure_col(tbl, "user_id", "INTEGER NOT NULL DEFAULT 1")
+            _ensure_col(tbl, "workspace_id", "INTEGER NOT NULL DEFAULT 1")
 
-    _ensure_col("reels", "scheduled_date", "TEXT NOT NULL DEFAULT ''")
-    _ensure_col("reels", "bgm_mood", "TEXT NOT NULL DEFAULT 'tech_pulse'")
-    _ensure_col("reels", "bgm_volume", "REAL NOT NULL DEFAULT 0.14")
-    _ensure_col("reels", "metrics_synced_at", "TEXT NOT NULL DEFAULT ''")
+        _ensure_col("reels", "scheduled_date", "TEXT NOT NULL DEFAULT ''")
+        _ensure_col("reels", "bgm_mood", "TEXT NOT NULL DEFAULT 'tech_pulse'")
+        _ensure_col("reels", "bgm_volume", "REAL NOT NULL DEFAULT 0.14")
+        _ensure_col("reels", "metrics_synced_at", "TEXT NOT NULL DEFAULT ''")
+
+    key_col = "`key`" if is_mysql() else "key"
 
     # Upgrade legacy 3-channel default to include Facebook Reels by default
     cur.execute(
-        "UPDATE user_settings SET value = 'instagram,facebook_reels,tiktok,youtube_shorts' WHERE key = 'default_platforms' AND value = 'instagram,tiktok,youtube_shorts'"
+        f"UPDATE user_settings SET value = 'instagram,facebook_reels,tiktok,youtube_shorts' WHERE {key_col} = 'default_platforms' AND value = 'instagram,tiktok,youtube_shorts'"
     )
     cur.execute(
-        "UPDATE settings SET value = 'instagram,facebook_reels,tiktok,youtube_shorts' WHERE key = 'default_platforms' AND value = 'instagram,tiktok,youtube_shorts'"
+        f"UPDATE settings SET value = 'instagram,facebook_reels,tiktok,youtube_shorts' WHERE {key_col} = 'default_platforms' AND value = 'instagram,tiktok,youtube_shorts'"
     )
 
     # Backfill empty scheduled_date values across upcoming/recent days so Content Calendar is populated cleanly
     missing_dates = cur.execute("SELECT id, status, created_at FROM reels WHERE scheduled_date = '' ORDER BY id ASC").fetchall()
     if missing_dates:
-        from datetime import timedelta
         today = datetime.now(timezone.utc).date()
         for idx, r in enumerate(missing_dates):
             if r["status"] == "published":
@@ -351,8 +683,8 @@ def init_db() -> None:
     # Keep legacy global defaults synced
     for key, meta in DEFAULT_SETTINGS.items():
         cur.execute(
-            """
-            INSERT OR IGNORE INTO settings (key, value, category, secret, label, updated_at)
+            f"""
+            INSERT OR IGNORE INTO settings ({key_col}, value, category, secret, label, updated_at)
             VALUES (?, ?, ?, ?, ?, ?)
             """,
             (key, str(meta["value"]), meta["category"], 1 if meta["secret"] else 0, meta["label"], now),
@@ -406,12 +738,12 @@ def init_db() -> None:
 
 def provision_user_default_settings(user_id: int) -> None:
     """Auto-saves all recommended business-grade settings for a user upon registration."""
+    key_col = "`key`" if is_mysql() else "key"
     conn = get_connection()
     now = utc_now()
-    # Migrate any previously configured global API keys for the first admin user if present
     global_rows = {
         r["key"]: r["value"]
-        for r in conn.execute("SELECT key, value FROM settings").fetchall()
+        for r in conn.execute(f"SELECT {key_col}, value FROM settings").fetchall()
     }
     is_admin = conn.execute("SELECT role FROM users WHERE id = ?", (user_id,)).fetchone()
     inherit_global = bool(is_admin and is_admin["role"] == "admin")
@@ -421,8 +753,8 @@ def provision_user_default_settings(user_id: int) -> None:
         if inherit_global and global_rows.get(key, "").strip():
             default_val = global_rows[key]
         conn.execute(
-            """
-            INSERT OR IGNORE INTO user_settings (user_id, key, value, category, secret, label, updated_at)
+            f"""
+            INSERT OR IGNORE INTO user_settings (user_id, {key_col}, value, category, secret, label, updated_at)
             VALUES (?, ?, ?, ?, ?, ?, ?)
             """,
             (user_id, key, default_val, meta["category"], 1 if meta["secret"] else 0, meta["label"], now),
@@ -433,6 +765,7 @@ def provision_user_default_settings(user_id: int) -> None:
 
 def reset_user_recommended_settings(user_id: int, preserve_secrets: bool = True) -> Dict[str, Any]:
     """Restores all non-secret studio settings back to Recommended Business Defaults."""
+    key_col = "`key`" if is_mysql() else "key"
     provision_user_default_settings(user_id)
     conn = get_connection()
     now = utc_now()
@@ -440,10 +773,10 @@ def reset_user_recommended_settings(user_id: int, preserve_secrets: bool = True)
         if preserve_secrets and meta["secret"]:
             continue
         conn.execute(
-            """
+            f"""
             UPDATE user_settings
             SET value = ?, category = ?, label = ?, updated_at = ?
-            WHERE user_id = ? AND key = ?
+            WHERE user_id = ? AND {key_col} = ?
             """,
             (str(meta["value"]), meta["category"], meta["label"], now, user_id, key),
         )
@@ -461,17 +794,18 @@ def mask_secret(val: str) -> str:
 
 
 def get_all_settings(raw: bool = False, user_id: Optional[int] = None) -> Dict[str, Any]:
+    key_col = "`key`" if is_mysql() else "key"
     if user_id is not None:
         provision_user_default_settings(user_id)
         conn = get_connection()
         rows = conn.execute(
-            "SELECT * FROM user_settings WHERE user_id = ? ORDER BY category, key",
+            f"SELECT * FROM user_settings WHERE user_id = ? ORDER BY category, {key_col}",
             (user_id,),
         ).fetchall()
         conn.close()
     else:
         conn = get_connection()
-        rows = conn.execute("SELECT * FROM settings ORDER BY category, key").fetchall()
+        rows = conn.execute(f"SELECT * FROM settings ORDER BY category, {key_col}").fetchall()
         conn.close()
 
     if raw:
@@ -502,6 +836,7 @@ def get_all_settings(raw: bool = False, user_id: Optional[int] = None) -> Dict[s
 
 
 def update_settings(updates: Dict[str, str], user_id: Optional[int] = None) -> Dict[str, Any]:
+    key_col = "`key`" if is_mysql() else "key"
     if user_id is not None:
         provision_user_default_settings(user_id)
     conn = get_connection()
@@ -515,12 +850,12 @@ def update_settings(updates: Dict[str, str], user_id: Optional[int] = None) -> D
         clean_val = value.strip()
         if user_id is not None:
             conn.execute(
-                "UPDATE user_settings SET value = ?, updated_at = ? WHERE user_id = ? AND key = ?",
+                f"UPDATE user_settings SET value = ?, updated_at = ? WHERE user_id = ? AND {key_col} = ?",
                 (clean_val, now, user_id, key),
             )
         else:
             conn.execute(
-                "UPDATE settings SET value = ?, updated_at = ? WHERE key = ?",
+                f"UPDATE settings SET value = ?, updated_at = ? WHERE {key_col} = ?",
                 (clean_val, now, key),
             )
     conn.commit()
@@ -593,19 +928,45 @@ def resolve_user_workspace_id(user_id: int, requested_ws_id: Optional[int]) -> i
 
 
 def create_db_backup(keep_last: int = 10) -> Dict[str, Any]:
-    """Creates a safe online SQLite backup snapshot and prunes older backups."""
+    """Creates a safe online backup snapshot (SQLite .db OR MySQL JSON/SQL snapshot) and prunes older files."""
     BACKUP_DIR.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
-    dest = BACKUP_DIR / f"reelforge_backup_{stamp}.db"
-    src_conn = sqlite3.connect(str(DB_PATH))
-    dst_conn = sqlite3.connect(str(dest))
-    try:
-        src_conn.backup(dst_conn)
-    finally:
-        dst_conn.close()
-        src_conn.close()
 
-    backups = sorted(BACKUP_DIR.glob("reelforge_backup_*.db"), key=lambda p: p.stat().st_mtime, reverse=True)
+    if is_mysql():
+        dest = BACKUP_DIR / f"reelforge_mysql_backup_{stamp}.json"
+        conn = get_connection()
+        dump: Dict[str, Any] = {"engine": "mysql", "exported_at": utc_now(), "tables": {}}
+        for tbl in (
+            "users",
+            "workspaces",
+            "settings",
+            "user_settings",
+            "hook_bank",
+            "content_map",
+            "lessons",
+            "research_outliers",
+            "reels",
+            "pipeline_logs",
+            "scheduler_runs",
+        ):
+            try:
+                dump["tables"][tbl] = [dict(r) for r in conn.execute(f"SELECT * FROM {tbl}").fetchall()]
+            except Exception:
+                dump["tables"][tbl] = []
+        conn.close()
+        dest.write_text(json.dumps(dump, ensure_ascii=False, indent=2), encoding="utf-8")
+        backups = sorted(BACKUP_DIR.glob("reelforge_*backup_*.*"), key=lambda p: p.stat().st_mtime, reverse=True)
+    else:
+        dest = BACKUP_DIR / f"reelforge_backup_{stamp}.db"
+        src_conn = sqlite3.connect(str(DB_PATH))
+        dst_conn = sqlite3.connect(str(dest))
+        try:
+            src_conn.backup(dst_conn)
+        finally:
+            dst_conn.close()
+            src_conn.close()
+        backups = sorted(BACKUP_DIR.glob("reelforge_*backup_*.*"), key=lambda p: p.stat().st_mtime, reverse=True)
+
     for old in backups[keep_last:]:
         try:
             old.unlink()
@@ -623,7 +984,7 @@ def create_db_backup(keep_last: int = 10) -> Dict[str, Any]:
 
 def list_db_backups() -> List[Dict[str, Any]]:
     BACKUP_DIR.mkdir(parents=True, exist_ok=True)
-    backups = sorted(BACKUP_DIR.glob("reelforge_backup_*.db"), key=lambda p: p.stat().st_mtime, reverse=True)
+    backups = sorted(BACKUP_DIR.glob("reelforge_*backup_*.*"), key=lambda p: p.stat().st_mtime, reverse=True)
     items: List[Dict[str, Any]] = []
     for p in backups[:15]:
         st = p.stat()
