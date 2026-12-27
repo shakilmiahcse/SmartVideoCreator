@@ -106,12 +106,12 @@ export const SweetAlertProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       {dialog &&
         createPortal(
           <div
-            className="fixed inset-0 z-[120] flex items-center justify-center overflow-hidden bg-slate-900/25 dark:bg-black/45 p-4 backdrop-blur-[1.5px]"
+            className="macos-glass-backdrop fixed inset-0 z-[120] flex items-center justify-center overflow-hidden p-4"
             onClick={() => closeDialog(false)}
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="animate-pop-in max-h-[88vh] w-full max-w-sm overflow-y-auto overscroll-contain rounded-3xl border border-slate-300 dark:border-slate-700 bg-[#10141F] p-6 text-center shadow-[0_24px_60px_-12px_rgba(15,23,42,0.32)]"
+              className="macos-glass-sheet animate-pop-in max-h-[88vh] w-full max-w-sm overflow-y-auto overscroll-contain rounded-3xl border border-white/60 dark:border-slate-700/80 bg-[#10141F] p-6 text-center"
             >
               <div className="flex justify-center">{renderIcon(dialog.variant || 'question', 'lg')}</div>
               <h3 className="mt-4 text-lg font-extrabold text-white">{dialog.title}</h3>

@@ -442,11 +442,11 @@ export const CalendarView: React.FC<Props> = ({
         createPortal(
           <div
             onClick={() => setScheduleDate(null)}
-            className="fixed inset-0 z-[9998] flex items-center justify-center bg-slate-900/25 dark:bg-black/45 p-4 backdrop-blur-[1.5px]"
+            className="macos-glass-backdrop fixed inset-0 z-[9998] flex items-center justify-center p-4"
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="animate-pop-in relative w-full max-w-md rounded-3xl border border-slate-800 bg-[#10141F] p-6 shadow-2xl space-y-5"
+              className="macos-glass-sheet animate-pop-in relative w-full max-w-md rounded-3xl border border-white/60 dark:border-slate-700/80 bg-[#10141F] p-6 space-y-5"
             >
               <button
                 type="button"

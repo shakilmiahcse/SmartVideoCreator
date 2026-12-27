@@ -49,12 +49,12 @@ export const DetailModal: React.FC<Props> = ({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[110] flex items-center justify-center overflow-hidden bg-slate-900/25 dark:bg-black/45 p-4 backdrop-blur-[1.5px]"
+      className="macos-glass-backdrop fixed inset-0 z-[110] flex items-center justify-center overflow-hidden p-4"
       onClick={onClose}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`animate-pop-in flex max-h-[88vh] w-full ${maxWidthClass} flex-col overflow-hidden rounded-3xl border border-slate-300 dark:border-slate-700 bg-[#10141F] shadow-[0_24px_60px_-12px_rgba(15,23,42,0.32)]`}
+        className={`macos-glass-sheet animate-pop-in flex max-h-[88vh] w-full ${maxWidthClass} flex-col overflow-hidden rounded-3xl border border-white/60 dark:border-slate-700/80 bg-[#10141F]`}
       >
         {/* Fixed Header */}
         <div className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-800 px-6 py-4">
