@@ -726,21 +726,24 @@ export const ReelStudioView: React.FC<Props> = ({
             />
           </div>
 
-          {/* Theme-Aware Visual Style Cards */}
-          <div className="grid grid-cols-3 gap-2 sm:grid-cols-5 xl:grid-cols-3">
+          {/* Theme-Aware Visual Style Cards (Sleek 5-in-1 Compact Row) */}
+          <div className="grid grid-cols-5 gap-1.5">
             {styleCards.map((opt) => (
               <button
                 key={opt.id}
                 type="button"
                 onClick={() => setStyle(opt.id)}
-                className={`rounded-xl border p-2 text-center transition hover:-translate-y-0.5 cursor-pointer ${
+                title={opt.label}
+                className={`rounded-xl border p-1.5 text-center transition hover:-translate-y-0.5 cursor-pointer ${
                   style === opt.id
-                    ? 'border-[#C8FF00] bg-[#C8FF00]/10'
+                    ? 'border-[#C8FF00] bg-[#C8FF00]/12'
                     : 'border-slate-800 bg-[#0B0E17] hover:border-slate-700'
                 }`}
               >
-                {opt.svg}
-                <div className="mt-1.5 truncate text-[10px] font-bold text-white">{opt.label}</div>
+                <div className="mx-auto max-h-8 overflow-hidden flex items-center justify-center [&>svg]:h-7 [&>svg]:w-auto">
+                  {opt.svg}
+                </div>
+                <div className="mt-1 truncate text-[10px] font-bold leading-tight text-white">{opt.label}</div>
               </button>
             ))}
           </div>
@@ -967,7 +970,7 @@ export const ReelStudioView: React.FC<Props> = ({
             </div>
           ) : (
             <div className="rounded-2xl border border-slate-800/80 bg-[#10141F] p-5 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
                     <span className="font-mono text-xs font-bold text-[#C8FF00]">#{activeReel.id}</span>
@@ -978,23 +981,23 @@ export const ReelStudioView: React.FC<Props> = ({
                   </div>
                   <h2 className="mt-1 truncate text-base font-bold text-white">{activeReel.title}</h2>
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
                     onClick={() => setQuickEditOpen(true)}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-bold text-[#C8FF00] hover:border-[#C8FF00]/60 cursor-pointer"
+                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 text-[11px] font-bold whitespace-nowrap text-[#C8FF00] hover:border-[#C8FF00]/60 cursor-pointer"
                   >
-                    <Edit3 className="h-3.5 w-3.5" />
+                    <Edit3 className="h-3 w-3" />
                     {langUI === 'bn' ? 'এডিট' : 'Edit'}
                   </button>
                   <button
                     type="button"
                     disabled={cloning}
                     onClick={handleCloneActive}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-bold text-slate-200 hover:border-sky-400/60 cursor-pointer"
+                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 text-[11px] font-bold whitespace-nowrap text-slate-200 hover:border-sky-400/60 cursor-pointer"
                     title={langUI === 'bn' ? 'একই সেটিংসে নতুন ভার্সন বানান' : 'Clone settings into a fresh V2 video'}
                   >
-                    <CopyPlus className="h-3.5 w-3.5 text-sky-400" />
+                    <CopyPlus className="h-3 w-3 text-sky-400" />
                     {langUI === 'bn' ? 'ক্লোন' : 'Clone'}
                   </button>
                   {activeReel.status === 'failed' && (
@@ -1002,26 +1005,26 @@ export const ReelStudioView: React.FC<Props> = ({
                       type="button"
                       disabled={retrying}
                       onClick={handleRetryActive}
-                      className="glow-lime inline-flex items-center gap-1.5 rounded-xl bg-[#C8FF00] px-3.5 py-2 text-xs font-extrabold text-slate-950 hover:bg-[#d8ff40] cursor-pointer"
+                      className="glow-lime inline-flex h-8 items-center gap-1 rounded-lg bg-[#C8FF00] px-3 text-[11px] font-extrabold whitespace-nowrap text-slate-950 hover:bg-[#d8ff40] cursor-pointer"
                     >
-                      <RotateCcw className={`h-3.5 w-3.5 ${retrying ? 'animate-spin' : ''}`} />
-                      {langUI === 'bn' ? 'আবার চেষ্টা করুন' : 'Retry'}
+                      <RotateCcw className={`h-3 w-3 ${retrying ? 'animate-spin' : ''}`} />
+                      {langUI === 'bn' ? 'রিট্রাই' : 'Retry'}
                     </button>
                   )}
                   {activeReel.status === 'ready_for_approval' && (
                     <>
                       <button
                         onClick={handleSendTelegram}
-                        className="rounded-xl border border-sky-500/40 bg-sky-500/10 p-2 text-sky-300 hover:bg-sky-500/20 cursor-pointer"
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-sky-500/40 bg-sky-500/10 text-sky-300 hover:bg-sky-500/20 cursor-pointer"
                         title="Send to Telegram"
                       >
-                        <Send className="h-4 w-4" />
+                        <Send className="h-3.5 w-3.5" />
                       </button>
                       <button
                         onClick={handleApprove}
-                        className="glow-lime inline-flex items-center gap-1.5 rounded-xl bg-[#C8FF00] px-4 py-2 text-xs font-bold text-slate-950 hover:bg-[#d8ff40] cursor-pointer"
+                        className="glow-lime inline-flex h-8 items-center gap-1 rounded-lg bg-[#C8FF00] px-3 text-[11px] font-extrabold whitespace-nowrap text-slate-950 hover:bg-[#d8ff40] cursor-pointer"
                       >
-                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        <CheckCircle2 className="h-3 w-3" />
                         Approve · {activeReel.scheduled_time}
                       </button>
                     </>
@@ -1049,10 +1052,10 @@ export const ReelStudioView: React.FC<Props> = ({
                   />
                 )}
 
-              <div className="flex flex-wrap gap-1.5 border-b border-slate-800 pb-2.5">
+              <div className="flex flex-wrap gap-1 border-b border-slate-800 pb-2">
                 {[
                   { id: 'preview', label: 'Preview', icon: Play },
-                  { id: 'flow', label: langUI === 'bn' ? 'নোড ফ্লো (n8n)' : 'Node Flow', icon: Workflow },
+                  { id: 'flow', label: langUI === 'bn' ? 'নোড ফ্লো' : 'Node Flow', icon: Workflow },
                   { id: 'script', label: `Scenes (${activeReel.script?.scenes?.length || 0})`, icon: FileText },
                   { id: 'qa', label: 'QA Audit', icon: ShieldCheck },
                   { id: 'logs', label: `Logs (${activeReel.logs?.length || 0})`, icon: Terminal },
@@ -1062,7 +1065,7 @@ export const ReelStudioView: React.FC<Props> = ({
                     <button
                       key={t.id}
                       onClick={() => setInspectorTab(t.id as typeof inspectorTab)}
-                      className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
+                      className={`inline-flex h-7 items-center gap-1 rounded-lg px-2.5 text-[11px] font-bold whitespace-nowrap transition cursor-pointer ${
                         inspectorTab === t.id
                           ? 'bg-[#C8FF00] text-slate-950'
                           : 'text-slate-400 hover:bg-slate-900 hover:text-white'

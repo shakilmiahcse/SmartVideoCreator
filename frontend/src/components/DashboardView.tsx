@@ -175,24 +175,24 @@ export const DashboardView: React.FC<Props> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={() => onNavigate('calendar')}
-            className="inline-flex items-center gap-2 rounded-xl border border-slate-800 bg-[#10141F] px-3.5 py-2.5 text-xs font-semibold text-slate-200 transition hover:-translate-y-0.5 hover:border-[#C8FF00]/50 cursor-pointer"
+            className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-800 bg-[#10141F] px-3 text-xs font-semibold whitespace-nowrap text-slate-200 transition hover:-translate-y-0.5 hover:border-[#C8FF00]/50 cursor-pointer"
           >
             <CalendarDays className="h-3.5 w-3.5 text-[#C8FF00]" />
             {langUI === 'bn' ? 'ক্যালেন্ডার' : 'Calendar'}
           </button>
           <button
             onClick={() => onNavigate('settings')}
-            className="inline-flex items-center gap-2 rounded-xl border border-slate-800 bg-[#10141F] px-3.5 py-2.5 text-xs font-semibold text-slate-200 transition hover:-translate-y-0.5 hover:border-[#C8FF00]/50 cursor-pointer"
+            className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-800 bg-[#10141F] px-3 text-xs font-semibold whitespace-nowrap text-slate-200 transition hover:-translate-y-0.5 hover:border-[#C8FF00]/50 cursor-pointer"
           >
             <Sliders className="h-3.5 w-3.5 text-[#C8FF00]" />
             {langUI === 'bn' ? 'সেটিংস' : 'Configure'}
           </button>
           <button
             onClick={() => onNavigate('studio')}
-            className="glow-lime inline-flex items-center gap-2 rounded-xl bg-[#C8FF00] px-5 py-2.5 text-xs font-bold text-slate-950 transition hover:-translate-y-0.5 hover:bg-[#d8ff40] cursor-pointer"
+            className="glow-lime inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#C8FF00] px-4 text-xs font-bold whitespace-nowrap text-slate-950 transition hover:-translate-y-0.5 hover:bg-[#d8ff40] cursor-pointer"
           >
             <Play className="h-3.5 w-3.5 fill-slate-950" />
             {langUI === 'bn' ? 'নতুন রিল বানান' : 'New Reel'}

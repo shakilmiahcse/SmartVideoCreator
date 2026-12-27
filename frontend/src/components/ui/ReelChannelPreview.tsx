@@ -254,23 +254,23 @@ export const ReelChannelPreview: React.FC<Props> = ({ reel, langUI, onUpdated, c
                 type="button"
                 disabled={uploadingCover}
                 onClick={() => coverInputRef.current?.click()}
-                className="inline-flex w-full items-center justify-center gap-1 rounded-xl border border-slate-700 bg-[#0A0D14] px-2 py-1.5 text-[10px] font-bold text-slate-200 hover:border-[#C8FF00]/60 hover:text-[#C8FF00] cursor-pointer"
+                className="inline-flex h-7 w-full items-center justify-center gap-1 rounded-lg border border-slate-700 bg-[#0A0D14] px-1.5 text-[10px] font-bold whitespace-nowrap text-slate-200 hover:border-[#C8FF00]/60 hover:text-[#C8FF00] cursor-pointer"
               >
                 {uploadingCover ? <Loader2 className="h-3 w-3 animate-spin" /> : <ImageIcon className="h-3 w-3 text-[#C8FF00]" />}
-                <span>{langUI === 'bn' ? 'কভার বদলান' : 'Change'}</span>
+                <span>{langUI === 'bn' ? 'বদলান' : 'Change'}</span>
               </button>
             </div>
           </div>
 
-          {/* Quick Download & Direct Live Publish Bar */}
-          <div className="flex flex-wrap items-center gap-2">
+          {/* Uniform Single-Line Compact Action Bar (Zero 2-line wrapping!) */}
+          <div className="flex items-center gap-1.5">
             {reel.video_path && (
               <a
                 href={reel.video_path}
                 download={`reelforge_${reel.id}.mp4`}
-                className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-[#0A0D14] py-2 text-xs font-bold text-slate-200 hover:border-[#C8FF00]/50"
+                className="inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-lg border border-slate-700 bg-[#0A0D14] px-2.5 text-[11px] font-bold whitespace-nowrap text-slate-200 hover:border-[#C8FF00]/50"
               >
-                <Download className="h-3.5 w-3.5 text-[#C8FF00]" />
+                <Download className="h-3 w-3 text-[#C8FF00]" />
                 MP4
               </a>
             )}
@@ -278,9 +278,9 @@ export const ReelChannelPreview: React.FC<Props> = ({ reel, langUI, onUpdated, c
               <a
                 href={reel.cover_path}
                 download={`reelforge_cover_${reel.id}.png`}
-                className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-[#0A0D14] py-2 text-xs font-bold text-slate-200 hover:border-[#C8FF00]/50"
+                className="inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-lg border border-slate-700 bg-[#0A0D14] px-2.5 text-[11px] font-bold whitespace-nowrap text-slate-200 hover:border-[#C8FF00]/50"
               >
-                <ImageIcon className="h-3.5 w-3.5 text-[#C8FF00]" />
+                <ImageIcon className="h-3 w-3 text-[#C8FF00]" />
                 Cover
               </a>
             )}
@@ -289,9 +289,9 @@ export const ReelChannelPreview: React.FC<Props> = ({ reel, langUI, onUpdated, c
                 type="button"
                 disabled={publishingNow}
                 onClick={handlePublishNow}
-                className="glow-lime inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#C8FF00] px-3 py-2 text-xs font-extrabold text-slate-950 hover:bg-[#d8ff40] disabled:opacity-50 cursor-pointer"
+                className="glow-lime inline-flex h-8 flex-1 items-center justify-center gap-1 rounded-lg bg-[#C8FF00] px-2.5 text-[11px] font-extrabold whitespace-nowrap text-slate-950 hover:bg-[#d8ff40] disabled:opacity-50 cursor-pointer"
               >
-                {publishingNow ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <UploadCloud className="h-3.5 w-3.5" />}
+                {publishingNow ? <Loader2 className="h-3 w-3 animate-spin" /> : <UploadCloud className="h-3 w-3" />}
                 {langUI === 'bn' ? 'লাইভ পোস্ট' : 'Publish Now'}
               </button>
             )}
@@ -300,36 +300,25 @@ export const ReelChannelPreview: React.FC<Props> = ({ reel, langUI, onUpdated, c
 
         {/* RIGHT COLUMN: Per-Channel Title, Caption, Cover & Live Details Inspector */}
         <div className={`space-y-3 ${compact ? 'md:col-span-7' : 'lg:col-span-7'}`}>
-          {/* Compact Metadata Strip */}
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-            <div className="rounded-xl border border-slate-800 bg-[#0A0D14] px-3 py-2">
-              <div className="text-[10px] font-bold uppercase text-slate-400">{langUI === 'bn' ? 'দৈর্ঘ্য' : 'Duration'}</div>
-              <div className="font-mono text-sm font-extrabold text-white">
+          {/* Compact Inline Metadata Strip (Never truncates Date or BGM!) */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <div className="inline-flex items-center gap-1.5 rounded-lg border border-slate-800 bg-[#0A0D14] px-2.5 py-1 text-[11px] whitespace-nowrap">
+              <span className="font-semibold text-slate-400">{langUI === 'bn' ? 'দৈর্ঘ্য:' : 'Len:'}</span>
+              <span className="font-mono font-extrabold text-white">
                 {reel.duration_sec ? `${reel.duration_sec}s` : `${reel.progress}%`}
-              </div>
+              </span>
             </div>
-            <div className="rounded-xl border border-slate-800 bg-[#0A0D14] px-3 py-2">
-              <div className="flex items-center gap-1 text-[10px] font-bold uppercase text-slate-400">
-                <Calendar className="h-3 w-3 text-[#C8FF00]" />
-                {langUI === 'bn' ? 'তারিখ' : 'Date'}
-              </div>
-              <div className="truncate font-mono text-xs font-extrabold text-white">{reel.scheduled_date || 'Today'}</div>
+            <div className="inline-flex items-center gap-1.5 rounded-lg border border-slate-800 bg-[#0A0D14] px-2.5 py-1 text-[11px] whitespace-nowrap">
+              <Calendar className="h-3 w-3 text-[#C8FF00]" />
+              <span className="font-mono font-bold text-white">{reel.scheduled_date || 'Today'}</span>
             </div>
-            <div className="rounded-xl border border-slate-800 bg-[#0A0D14] px-3 py-2">
-              <div className="flex items-center gap-1 text-[10px] font-bold uppercase text-slate-400">
-                <Clock className="h-3 w-3 text-[#C8FF00]" />
-                {langUI === 'bn' ? 'সময়' : 'Time'}
-              </div>
-              <div className="font-mono text-sm font-extrabold text-[#C8FF00]">{reel.scheduled_time || '19:00'}</div>
+            <div className="inline-flex items-center gap-1.5 rounded-lg border border-slate-800 bg-[#0A0D14] px-2.5 py-1 text-[11px] whitespace-nowrap">
+              <Clock className="h-3 w-3 text-[#C8FF00]" />
+              <span className="font-mono font-extrabold text-[#C8FF00]">{reel.scheduled_time || '19:00'}</span>
             </div>
-            <div className="rounded-xl border border-slate-800 bg-[#0A0D14] px-3 py-2">
-              <div className="flex items-center gap-1 text-[10px] font-bold uppercase text-slate-400">
-                <Music className="h-3 w-3 text-[#C8FF00]" />
-                BGM
-              </div>
-              <div className="truncate text-xs font-extrabold text-white capitalize">
-                {(reel.bgm_mood || 'tech_pulse').replace('_', ' ')}
-              </div>
+            <div className="inline-flex items-center gap-1.5 rounded-lg border border-slate-800 bg-[#0A0D14] px-2.5 py-1 text-[11px] whitespace-nowrap">
+              <Music className="h-3 w-3 text-[#C8FF00]" />
+              <span className="font-bold text-white capitalize">{(reel.bgm_mood || 'tech_pulse').replace('_', ' ')}</span>
             </div>
           </div>
 
@@ -344,7 +333,7 @@ export const ReelChannelPreview: React.FC<Props> = ({ reel, langUI, onUpdated, c
               </span>
             </div>
 
-            <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+            <div className="flex flex-wrap gap-1.5">
               {PLATFORM_META.map((ch) => {
                 const active = channelTab === ch.id;
                 const isLive = !!liveUrls[ch.id];
@@ -355,15 +344,15 @@ export const ReelChannelPreview: React.FC<Props> = ({ reel, langUI, onUpdated, c
                     key={ch.id}
                     type="button"
                     onClick={() => setChannelTab(ch.id)}
-                    className={`flex items-center justify-between gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-bold transition cursor-pointer ${
+                    className={`inline-flex h-8 flex-1 min-w-[96px] items-center justify-between gap-1 rounded-lg border px-2 text-[11px] font-bold whitespace-nowrap transition cursor-pointer ${
                       active
                         ? 'border-[#C8FF00] bg-[#C8FF00]/15 text-white'
                         : 'border-slate-800 bg-[#10141F] text-slate-400 hover:text-white'
                     }`}
                   >
-                    <span className="flex items-center gap-1.5 min-w-0">
+                    <span className="flex items-center gap-1">
                       <SocialBadgeIcon platform={ch.id} size="sm" />
-                      <span className="truncate">{langUI === 'bn' ? ch.bnName : ch.shortName}</span>
+                      <span>{langUI === 'bn' ? ch.bnName : ch.shortName}</span>
                     </span>
                     <span
                       className={`h-2 w-2 shrink-0 rounded-full ${
@@ -381,48 +370,39 @@ export const ReelChannelPreview: React.FC<Props> = ({ reel, langUI, onUpdated, c
               })}
             </div>
 
-            {/* Channel-Specific Live Status Banner */}
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-[#10141F] px-3 py-2 text-xs">
-              <div className="flex items-center gap-2 min-w-0">
-                <SocialBadgeIcon platform={channelTab} size="sm" />
-                <span className="font-extrabold text-white">{activeSpec.label}</span>
-                {!isTargetChannel && (
-                  <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-bold text-slate-400">
-                    {langUI === 'bn' ? 'সিলেক্টেড নয়' : 'Not Selected'}
-                  </span>
-                )}
-              </div>
-              {activeChannelUrl ? (
+            {/* Only show compact Live Link or Error/Retry banner when actionable — zero redundant status row! */}
+            {activeChannelUrl && (
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-2 text-xs">
+                <span className="inline-flex items-center gap-1.5 font-bold text-emerald-400">
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  {langUI === 'bn' ? 'লাইভ পাবলিশ হয়েছে ✓' : 'Published Live ✓'}
+                </span>
                 <a
                   href={activeChannelUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/15 px-2.5 py-1 text-[11px] font-bold text-emerald-400 hover:bg-emerald-500/25"
+                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/20 px-2.5 py-1 text-[11px] font-bold text-emerald-300 hover:bg-emerald-500/30"
                 >
-                  <CheckCircle2 className="h-3 w-3" />
                   <span>{langUI === 'bn' ? 'লাইভ দেখুন' : 'View Live'}</span>
                   <ExternalLink className="h-3 w-3" />
                 </a>
-              ) : activeChannelErr ? (
-                <button
-                  type="button"
-                  disabled={retryingChannel === channelTab}
-                  onClick={() => handleRetrySingle(channelTab)}
-                  className="inline-flex items-center gap-1 rounded-lg bg-[#C8FF00] px-2.5 py-1 text-[11px] font-extrabold text-slate-950 cursor-pointer"
-                >
-                  {retryingChannel === channelTab ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />}
-                  {langUI === 'bn' ? 'রিট্রাই' : 'Retry'}
-                </button>
-              ) : (
-                <span className="text-[11px] font-semibold text-slate-400">
-                  {activeChannelStatus ? activeChannelStatus.replace(/_/g, ' ') : langUI === 'bn' ? 'পাবলিশের জন্য রেডি' : 'Ready to publish'}
-                </span>
-              )}
-            </div>
+              </div>
+            )}
 
             {activeChannelErr && (
-              <div className="rounded-xl border border-rose-500/35 bg-rose-500/10 p-2.5 text-xs space-y-1">
-                <div className="font-bold text-rose-400">✕ {activeChannelErr}</div>
+              <div className="rounded-xl border border-rose-500/35 bg-rose-500/10 p-2.5 text-xs space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="font-bold text-rose-400">✕ {activeChannelErr}</div>
+                  <button
+                    type="button"
+                    disabled={retryingChannel === channelTab}
+                    onClick={() => handleRetrySingle(channelTab)}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#C8FF00] px-2.5 py-1 text-[11px] font-extrabold text-slate-950 cursor-pointer"
+                  >
+                    {retryingChannel === channelTab ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />}
+                    {langUI === 'bn' ? 'রিট্রাই' : 'Retry'}
+                  </button>
+                </div>
                 {activeChannelHint && <div className="text-[11px] text-amber-300">💡 {activeChannelHint}</div>}
               </div>
             )}

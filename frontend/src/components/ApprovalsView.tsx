@@ -395,36 +395,36 @@ export const ApprovalsView: React.FC<Props> = ({ reels, settingsMap, theme, lang
                         </span>
                       </div>
                     </div>
-                    <div className="flex gap-2">
+                    <div className="flex items-center gap-1.5">
                       <button
                         disabled={busyId === reel.id}
                         onClick={() => handleAction(reel, 'approve')}
-                        className="glow-lime flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#C8FF00] py-2.5 text-xs font-bold text-slate-950 hover:bg-[#d8ff40] cursor-pointer"
+                        className="glow-lime inline-flex h-8 flex-1 items-center justify-center gap-1 rounded-lg bg-[#C8FF00] px-3 text-[11px] font-extrabold whitespace-nowrap text-slate-950 hover:bg-[#d8ff40] cursor-pointer"
                       >
                         <CheckCircle2 className="h-3.5 w-3.5" /> Approve
                       </button>
                       <button
                         onClick={() => setInspectReel(reel)}
-                        className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2.5 text-slate-300 hover:text-white cursor-pointer"
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-700 bg-slate-900 text-slate-300 hover:text-white cursor-pointer"
                         title="View details"
                       >
-                        <Eye className="h-4 w-4" />
+                        <Eye className="h-3.5 w-3.5" />
                       </button>
                       <button
                         disabled={busyId === reel.id}
                         onClick={() => handleResendTelegram(reel.id)}
-                        className="rounded-xl border border-sky-500/40 bg-sky-500/10 px-3 py-2.5 text-sky-300 hover:bg-sky-500/20 cursor-pointer"
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-sky-500/40 bg-sky-500/10 text-sky-300 hover:bg-sky-500/20 cursor-pointer"
                         title="Send to Telegram"
                       >
-                        <Send className="h-4 w-4" />
+                        <Send className="h-3.5 w-3.5" />
                       </button>
                       <button
                         disabled={busyId === reel.id}
                         onClick={() => handleAction(reel, 'reject')}
-                        className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2.5 text-rose-300 hover:bg-rose-500/20 cursor-pointer"
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20 cursor-pointer"
                         title="Decline"
                       >
-                        <ThumbsDown className="h-4 w-4" />
+                        <ThumbsDown className="h-3.5 w-3.5" />
                       </button>
                     </div>
                   </div>
@@ -588,31 +588,31 @@ export const ApprovalsView: React.FC<Props> = ({ reels, settingsMap, theme, lang
 
                   {/* Card Action Bar */}
                   {!isAllLive && (
-                    <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                    <div className="flex flex-wrap items-center justify-end gap-1.5 pt-1">
                       {failedChs.length > 0 ? (
                         <>
                           <button
                             type="button"
                             disabled={busyId === reel.id}
                             onClick={() => handleDismissErrors(reel)}
-                            className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-bold text-slate-300 hover:text-white cursor-pointer"
+                            className="inline-flex h-8 items-center rounded-lg border border-slate-700 bg-slate-900 px-2.5 text-[11px] font-bold whitespace-nowrap text-slate-300 hover:text-white cursor-pointer"
                           >
-                            {langUI === 'bn' ? 'স্কিপ করুন' : 'Dismiss'}
+                            {langUI === 'bn' ? 'স্কিপ' : 'Dismiss'}
                           </button>
                           <button
                             type="button"
                             disabled={retryingKey === `${reel.id}:failed`}
                             onClick={() => handleRetryChannels(reel)}
-                            className="glow-lime inline-flex items-center gap-1.5 rounded-xl bg-[#C8FF00] px-4 py-1.5 text-xs font-extrabold text-slate-950 hover:bg-[#d8ff40] disabled:opacity-50 cursor-pointer"
+                            className="glow-lime inline-flex h-8 items-center gap-1 rounded-lg bg-[#C8FF00] px-3 text-[11px] font-extrabold whitespace-nowrap text-slate-950 hover:bg-[#d8ff40] disabled:opacity-50 cursor-pointer"
                           >
                             {retryingKey === `${reel.id}:failed` ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              <Loader2 className="h-3 w-3 animate-spin" />
                             ) : (
-                              <RefreshCw className="h-3.5 w-3.5" />
+                              <RefreshCw className="h-3 w-3" />
                             )}
                             {langUI === 'bn'
-                              ? `শুধু ফেইল্ড চ্যানেল রিট্রাই (${failedChs.length})`
-                              : `Retry Failed Only (${failedChs.length})`}
+                              ? `ফেইল্ড রিট্রাই (${failedChs.length})`
+                              : `Retry Failed (${failedChs.length})`}
                           </button>
                         </>
                       ) : (
@@ -620,10 +620,10 @@ export const ApprovalsView: React.FC<Props> = ({ reels, settingsMap, theme, lang
                           type="button"
                           disabled={busyId === reel.id}
                           onClick={() => handlePublishNow(reel)}
-                          className="inline-flex items-center gap-1.5 rounded-xl border border-[#C8FF00]/50 bg-[#C8FF00]/15 px-3.5 py-1.5 text-xs font-extrabold text-[#C8FF00] hover:bg-[#C8FF00]/25 disabled:opacity-50 cursor-pointer"
+                          className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#C8FF00]/50 bg-[#C8FF00]/15 px-3 text-[11px] font-extrabold whitespace-nowrap text-[#C8FF00] hover:bg-[#C8FF00]/25 disabled:opacity-50 cursor-pointer"
                         >
-                          {busyId === reel.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <UploadCloud className="h-3.5 w-3.5" />}
-                          {langUI === 'bn' ? 'এখনই লাইভ পাবলিশ করুন' : 'Publish Live Now'}
+                          {busyId === reel.id ? <Loader2 className="h-3 w-3 animate-spin" /> : <UploadCloud className="h-3 w-3" />}
+                          {langUI === 'bn' ? 'লাইভ পাবলিশ' : 'Publish Now'}
                         </button>
                       )}
                     </div>

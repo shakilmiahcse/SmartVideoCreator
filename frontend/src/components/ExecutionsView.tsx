@@ -252,7 +252,7 @@ export const ExecutionsView: React.FC<Props> = ({
             type="button"
             disabled={refreshing}
             onClick={() => loadExecutions(true)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-800 bg-[#0A0D14] px-3.5 py-2 text-xs font-bold text-slate-300 transition hover:border-[#C8FF00]/60 hover:text-white disabled:opacity-70 cursor-pointer"
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-800 bg-[#0A0D14] px-3 text-[11px] font-bold whitespace-nowrap text-slate-300 transition hover:border-[#C8FF00]/60 hover:text-white disabled:opacity-70 cursor-pointer"
           >
             <RefreshCw className={`h-3.5 w-3.5 text-[#C8FF00] ${refreshing ? 'animate-spin' : ''}`} />
             <span>

@@ -99,7 +99,10 @@ from app.services.scheduler_service import (
     trigger_system_node_now,
 )
 from app.services.telegram_service import (
+    ensure_telegram_webhook,
     extract_video_metadata_and_cover,
+    make_telegram_webhook_sig,
+    process_telegram_update,
     send_daily_publish_digest,
     send_publish_status_alert,
     send_reel_for_approval,
@@ -1022,6 +1025,29 @@ async def telegram_send_daily_report(user: Dict[str, Any] = Depends(require_appr
     """Sends today's Publishing Status Digest (All Live / Partial / Failed + 1-Tap Retry button) to Telegram."""
     settings = get_all_settings(raw=True, user_id=user["id"])
     return await send_daily_publish_digest(settings, user["id"])
+
+
+@app.post("/api/telegram/webhook/{user_id}/{sig}")
+async def telegram_realtime_webhook(user_id: int, sig: str, request: Request) -> Dict[str, Any]:
+    """
+    Instant (<300ms) Telegram Bot Webhook receiver on live HTTPS servers!
+    Processes Approve/Decline, Retry Failed, Skip, and Direct Phone Video Uploads in real time.
+    """
+    import hmac as _hmac
+
+    expected = make_telegram_webhook_sig(user_id)
+    if not _hmac.compare_digest(sig, expected):
+        raise HTTPException(403, "Invalid Telegram webhook signature")
+    try:
+        upd = await request.json()
+    except Exception:
+        return {"ok": True}
+    settings = get_all_settings(raw=True, user_id=user_id)
+    if not settings.get("telegram_bot_token", "").strip():
+        return {"ok": True}
+    async with httpx.AsyncClient(timeout=45) as client:
+        await process_telegram_update(upd, settings, user_id, client)
+    return {"ok": True}
 
 
 # ---------------- 1-CLICK SOCIAL OAUTH (YOUTUBE, FACEBOOK + IG PAGE PICKER, TIKTOK) ---------------- #

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import subprocess
 from datetime import datetime
@@ -9,7 +11,51 @@ from typing import Any, Dict, List
 import httpx
 
 from app.database import MEDIA_DIR, ensure_user_default_workspace, get_connection, log_pipeline, update_settings, utc_now
-from app.services.publisher_service import dispatch_publish
+from app.services.auth_service import _get_secret
+from app.services.publisher_service import _get_public_base_url, dispatch_publish
+
+# In-memory cache of users whose real-time HTTPS Telegram webhook is already registered this boot
+_REGISTERED_WEBHOOKS: set[str] = set()
+
+
+def make_telegram_webhook_sig(user_id: int) -> str:
+    """Deterministic, non-expiring HMAC-SHA256 signature for this user's Telegram webhook URL."""
+    return hmac.new(_get_secret(), f"tg_webhook:{int(user_id)}".encode("utf-8"), hashlib.sha256).hexdigest()[:32]
+
+
+async def ensure_telegram_webhook(settings: Dict[str, str], user_id: int, force: bool = False) -> Dict[str, Any]:
+    """
+    On a live HTTPS VPS (e.g. https://studio.awcbd.org), registers a real-time Telegram Webhook
+    so inline button taps (Approve / Decline / Retry Failed) respond in <300ms instead of waiting for polling!
+    """
+    token = settings.get("telegram_bot_token", "").strip()
+    base = _get_public_base_url()
+    if not token or not base.startswith("https://"):
+        return {"webhook_active": False}
+
+    cache_key = f"{user_id}:{token[-10:]}"
+    if not force and cache_key in _REGISTERED_WEBHOOKS:
+        return {"webhook_active": True}
+
+    sig = make_telegram_webhook_sig(user_id)
+    webhook_url = f"{base}/api/telegram/webhook/{user_id}/{sig}"
+    try:
+        async with httpx.AsyncClient(timeout=15) as client:
+            r = await client.post(
+                f"https://api.telegram.org/bot{token}/setWebhook",
+                json={
+                    "url": webhook_url,
+                    "allowed_updates": ["message", "channel_post", "callback_query"],
+                    "drop_pending_updates": False,
+                },
+            )
+            data = r.json()
+            if data.get("ok"):
+                _REGISTERED_WEBHOOKS.add(cache_key)
+                return {"webhook_active": True, "url": webhook_url}
+            return {"webhook_active": False, "error": data.get("description", "")}
+    except Exception as exc:
+        return {"webhook_active": False, "error": str(exc)[:120]}
 
 
 async def test_telegram_connection(settings: Dict[str, str]) -> Dict[str, Any]:
@@ -285,22 +331,17 @@ def extract_video_metadata_and_cover(video_path: Path, cover_path: Path) -> floa
     return dur
 
 
-async def sync_telegram_inbox(settings: Dict[str, str], user_id: int) -> Dict[str, Any]:
+async def process_telegram_update(
+    upd: Dict[str, Any],
+    settings: Dict[str, str],
+    user_id: int,
+    client: httpx.AsyncClient,
+) -> Dict[str, int]:
     """
-    Polls Telegram Bot getUpdates to:
-    1) Import any videos the user uploaded directly to their Telegram Bot (Direct Upload Mode!)
-    2) Process 1-Tap Approve / Reject inline button presses from Telegram!
+    Shared real-time update processor used by BOTH the instant HTTPS Telegram Webhook
+    and the local getUpdates poller. Handles Approve/Reject, Retry Failed, Skip, and Direct Video Uploads.
     """
     token = settings.get("telegram_bot_token", "").strip()
-    if not token:
-        return {
-            "ok": False,
-            "imported_videos": 0,
-            "approvals_processed": 0,
-            "message": "Connect your Telegram Bot Token in Settings & Social Channels first.",
-        }
-
-    last_offset = int(settings.get("telegram_last_update_id") or 0)
     default_platforms = [
         p.strip()
         for p in (settings.get("default_platforms") or "instagram,facebook_reels,tiktok,youtube_shorts").split(",")
@@ -312,21 +353,349 @@ async def sync_telegram_inbox(settings: Dict[str, str], user_id: int) -> Dict[st
 
     imported = 0
     approvals = 0
+
+    # A) Handle 1-Tap Inline Button Callbacks (Approve / Reject / Retry Failed / Skip)
+    cb = upd.get("callback_query")
+    if cb:
+        cb_data = str(cb.get("data", ""))
+        cb_id = cb.get("id")
+        cb_msg = cb.get("message") or {}
+        chat_id = cb_msg.get("chat", {}).get("id")
+        message_id = cb_msg.get("message_id")
+
+        if ":" in cb_data:
+            act, rid_str = cb_data.split(":", 1)
+            if rid_str.isdigit() and act in ("approve", "reject", "retry_pub", "skip_pub", "retry_all_failed"):
+                rid = int(rid_str)
+                reply_txt = ""
+                button_badge = ""
+
+                # Acknowledge immediately so Telegram button stops spinning right away!
+                if cb_id:
+                    try:
+                        await client.post(
+                            f"https://api.telegram.org/bot{token}/answerCallbackQuery",
+                            json={"callback_query_id": cb_id, "text": "⏳ Processing..."},
+                        )
+                    except Exception:
+                        pass
+
+                if act in ("approve", "reject"):
+                    conn = get_connection()
+                    row = conn.execute("SELECT * FROM reels WHERE id = ?", (rid,)).fetchone()
+                    if act == "approve" and row:
+                        rdict = dict(row)
+                        today_s = datetime.now().date().isoformat()
+                        sched_date = rdict.get("scheduled_date") or today_s
+                        sched_time = rdict.get("scheduled_time") or default_sched
+                        plats = json.loads(rdict.get("platforms_json") or json.dumps(default_platforms))
+                        pub_res = await dispatch_publish(
+                            rdict,
+                            plats,
+                            sched_time,
+                            settings,
+                            scheduled_date=sched_date,
+                            force_now=False,
+                        )
+                        conn.execute(
+                            """
+                            UPDATE reels
+                            SET approval_status='approved',
+                                status='published',
+                                current_step='published',
+                                scheduled_date = ?,
+                                publish_result_json = ?,
+                                updated_at=?
+                            WHERE id=?
+                            """,
+                            (sched_date, json.dumps(pub_res, ensure_ascii=False), utc_now(), rid),
+                        )
+                        log_pipeline(rid, "Telegram 1-Tap", "completed", f"Approved from Telegram ({pub_res.get('mode')}) ✓", pub_res)
+                        if pub_res.get("mode") == "live_published":
+                            urls = "\n".join(f"• {k}: {v}" for k, v in (pub_res.get("live_urls") or {}).items())
+                            reply_txt = f"🎉 Video #{rid} approved & published LIVE!\n{urls}"
+                            button_badge = "✅ Approved & Published Live"
+                        elif pub_res.get("mode") == "scheduled_waiting":
+                            reply_txt = f"✅ Video #{rid} approved & scheduled for {sched_date} at {sched_time} across: {', '.join(plats)}"
+                            button_badge = f"✅ Approved · Scheduled {sched_time}"
+                        elif pub_res.get("errors"):
+                            errs = "\n".join(f"• {k}: {str(v)[:130]}" for k, v in (pub_res.get("errors") or {}).items())
+                            reply_txt = f"⚠️ Video #{rid} approved, some channels need attention:\n{errs}"
+                            button_badge = "⚠️ Approved (Check Channel Errors)"
+                        else:
+                            reply_txt = f"✅ Video #{rid} approved & scheduled ({sched_date} {sched_time})!"
+                            button_badge = f"✅ Approved · {sched_time}"
+                    elif act == "reject":
+                        conn.execute(
+                            "UPDATE reels SET approval_status='rejected', status='rejected', updated_at=? WHERE id=?",
+                            (utc_now(), rid),
+                        )
+                        log_pipeline(rid, "Telegram 1-Tap", "rejected", "Declined from Telegram phone button.")
+                        reply_txt = f"❌ Video #{rid} declined."
+                        button_badge = "❌ Declined"
+                    else:
+                        reply_txt = f"Video #{rid} not found."
+                    conn.commit()
+                    conn.close()
+                    approvals += 1
+
+                elif act == "retry_pub":
+                    conn = get_connection()
+                    row = conn.execute("SELECT * FROM reels WHERE id = ? AND user_id = ?", (rid, user_id)).fetchone()
+                    conn.close()
+                    if row:
+                        rdict = dict(row)
+                        prev_pub = json.loads(rdict.get("publish_result_json") or "{}")
+                        all_plats = json.loads(rdict.get("platforms_json") or "[]")
+                        failed_only = prev_pub.get("failed_channels") or list((prev_pub.get("errors") or {}).keys()) or all_plats
+                        new_pub = await dispatch_publish(
+                            rdict,
+                            all_plats,
+                            rdict.get("scheduled_time") or "19:00",
+                            settings,
+                            scheduled_date=rdict.get("scheduled_date") or datetime.now().date().isoformat(),
+                            force_now=True,
+                            existing_result=prev_pub,
+                            only_platforms=failed_only,
+                        )
+                        conn2 = get_connection()
+                        conn2.execute(
+                            "UPDATE reels SET publish_result_json=?, updated_at=? WHERE id=?",
+                            (json.dumps(new_pub, ensure_ascii=False), utc_now(), rid),
+                        )
+                        conn2.commit()
+                        conn2.close()
+                        log_pipeline(rid, "Telegram Retry", "completed" if not new_pub.get("failed_channels") else "failed", f"Retried via Telegram ({new_pub.get('mode')})", new_pub)
+                        if new_pub.get("mode") == "live_published":
+                            urls = "\n".join(f"• {k}: {v}" for k, v in (new_pub.get("live_urls") or {}).items())
+                            reply_txt = f"🎉 Retry Succeeded! Reel #{rid} is now LIVE on all channels!\n{urls}"
+                            button_badge = "✅ All Channels Live"
+                        else:
+                            errs = "\n".join(f"• {k}: {str(v)[:130]}" for k, v in (new_pub.get("errors") or {}).items())
+                            reply_txt = f"⚠️ Reel #{rid} Retry Result ({new_pub.get('mode')}):\nStill failing:\n{errs}"
+                        approvals += 1
+                    else:
+                        reply_txt = f"Reel #{rid} not found."
+
+                elif act == "skip_pub":
+                    conn = get_connection()
+                    row = conn.execute("SELECT publish_result_json FROM reels WHERE id = ? AND user_id = ?", (rid, user_id)).fetchone()
+                    if row:
+                        prev_pub = json.loads(row["publish_result_json"] or "{}")
+                        prev_pub["dismissed"] = True
+                        prev_pub["errors"] = {}
+                        prev_pub["failed_channels"] = []
+                        if prev_pub.get("succeeded_channels"):
+                            prev_pub["mode"] = "live_published"
+                        conn.execute(
+                            "UPDATE reels SET publish_result_json=?, updated_at=? WHERE id=?",
+                            (json.dumps(prev_pub, ensure_ascii=False), utc_now(), rid),
+                        )
+                        conn.commit()
+                    conn.close()
+                    reply_txt = f"⏭️ Dismissed remaining failed channels for Reel #{rid}."
+                    button_badge = "⏭️ Skipped"
+                    approvals += 1
+
+                elif act == "retry_all_failed":
+                    conn = get_connection()
+                    bad_rows = conn.execute(
+                        """
+                        SELECT * FROM reels
+                        WHERE user_id = ? AND status = 'published'
+                          AND (publish_result_json LIKE '%"partial_published"%' OR publish_result_json LIKE '%"publish_failed"%' OR publish_result_json LIKE '%"publish_needs_setup"%')
+                        ORDER BY id DESC LIMIT 8
+                        """,
+                        (user_id,),
+                    ).fetchall()
+                    conn.close()
+                    fixed_cnt = 0
+                    still_cnt = 0
+                    summary_lines = []
+                    for br in bad_rows:
+                        rdict = dict(br)
+                        prev_pub = json.loads(rdict.get("publish_result_json") or "{}")
+                        all_plats = json.loads(rdict.get("platforms_json") or "[]")
+                        failed_only = prev_pub.get("failed_channels") or list((prev_pub.get("errors") or {}).keys()) or all_plats
+                        new_pub = await dispatch_publish(
+                            rdict,
+                            all_plats,
+                            rdict.get("scheduled_time") or "19:00",
+                            settings,
+                            scheduled_date=rdict.get("scheduled_date") or datetime.now().date().isoformat(),
+                            force_now=True,
+                            existing_result=prev_pub,
+                            only_platforms=failed_only,
+                        )
+                        conn2 = get_connection()
+                        conn2.execute(
+                            "UPDATE reels SET publish_result_json=?, updated_at=? WHERE id=?",
+                            (json.dumps(new_pub, ensure_ascii=False), utc_now(), rdict["id"]),
+                        )
+                        conn2.commit()
+                        conn2.close()
+                        if new_pub.get("mode") == "live_published":
+                            fixed_cnt += 1
+                            summary_lines.append(f"✅ #{rdict['id']} now all live!")
+                        else:
+                            still_cnt += 1
+                            err_k = ", ".join((new_pub.get("errors") or {}).keys())
+                            summary_lines.append(f"❌ #{rdict['id']} still failed: {err_k}")
+                    reply_txt = (
+                        f"🔄 Bulk Retry Finished!\n✅ Fixed: {fixed_cnt} | ❌ Still Failed: {still_cnt}\n"
+                        + ("\n".join(summary_lines) if summary_lines else "No failed videos found.")
+                    )
+                    button_badge = f"🔄 Retried ({fixed_cnt} Fixed)"
+                    approvals += 1
+
+                # Replace original Approve/Decline buttons with live status badge so user sees instant visual confirmation!
+                if chat_id and message_id and button_badge:
+                    try:
+                        await client.post(
+                            f"https://api.telegram.org/bot{token}/editMessageReplyMarkup",
+                            json={
+                                "chat_id": chat_id,
+                                "message_id": message_id,
+                                "reply_markup": {"inline_keyboard": [[{"text": button_badge, "callback_data": "noop"}]]},
+                            },
+                        )
+                    except Exception:
+                        pass
+
+                if chat_id and reply_txt:
+                    await client.post(
+                        f"https://api.telegram.org/bot{token}/sendMessage",
+                        json={"chat_id": chat_id, "text": reply_txt[:3900]},
+                    )
+        return {"imported": imported, "approvals": approvals}
+
+    # B) Handle Direct Video Uploads sent to the Telegram Bot
+    msg = upd.get("message") or upd.get("channel_post")
+    if msg and msg.get("video"):
+        vid = msg["video"]
+        file_id = vid.get("file_id")
+        caption = (msg.get("caption") or "").strip()
+        title = caption.splitlines()[0][:55] if caption else f"Telegram Upload ({vid.get('file_name', 'Video')})"
+        chat_id = msg.get("chat", {}).get("id")
+
+        if file_id:
+            f_info = (await client.get(f"https://api.telegram.org/bot{token}/getFile", params={"file_id": file_id})).json()
+            file_path_tg = f_info.get("result", {}).get("file_path")
+            if file_path_tg:
+                vid_bytes = (await client.get(f"https://api.telegram.org/file/bot{token}/{file_path_tg}")).content
+                now = utc_now()
+                today_s = datetime.now().date().isoformat()
+                ws = ensure_user_default_workspace(user_id)
+                conn = get_connection()
+                cur = conn.execute(
+                    """
+                    INSERT INTO reels (
+                        user_id, workspace_id, title, topic, niche, language, style, hook_used, caption, cta_keyword,
+                        status, current_step, progress, platforms_json, scheduled_date, scheduled_time,
+                        approval_status, telegram_sent, publish_result_json, created_at, updated_at
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, 'direct_upload', ?, ?, '', 'published', 'published', 100, ?, ?, ?, 'approved', 1, '{}', ?, ?)
+                    """,
+                    (
+                        user_id,
+                        int(ws["id"]),
+                        title,
+                        "Telegram Direct Upload",
+                        default_niche,
+                        default_lang,
+                        "Uploaded via Telegram",
+                        caption or title,
+                        json.dumps(default_platforms),
+                        today_s,
+                        default_sched,
+                        now,
+                        now,
+                    ),
+                )
+                new_id = cur.lastrowid
+                rdir = MEDIA_DIR / f"reel_{new_id}"
+                rdir.mkdir(parents=True, exist_ok=True)
+                vfile = rdir / "final_reel.mp4"
+                cfile = rdir / "cover.png"
+                vfile.write_bytes(vid_bytes)
+                dur = extract_video_metadata_and_cover(vfile, cfile)
+                rel_v = f"/media/reel_{new_id}/final_reel.mp4"
+                rel_c = f"/media/reel_{new_id}/cover.png" if cfile.exists() else ""
+                conn.execute(
+                    "UPDATE reels SET video_path=?, cover_path=?, duration_sec=? WHERE id=?",
+                    (rel_v, rel_c, dur, new_id),
+                )
+                conn.commit()
+                conn.close()
+                log_pipeline(
+                    new_id,
+                    "Telegram Direct Upload",
+                    "completed",
+                    f"Imported video ({dur}s) from Telegram & scheduled for {default_sched} across {len(default_platforms)} channels.",
+                )
+                imported += 1
+                if chat_id:
+                    await client.post(
+                        f"https://api.telegram.org/bot{token}/sendMessage",
+                        json={
+                            "chat_id": chat_id,
+                            "text": f"✅ Video #{new_id} received!\nScheduled for {default_sched} across: {', '.join(default_platforms)}",
+                        },
+                    )
+    return {"imported": imported, "approvals": approvals}
+
+
+async def sync_telegram_inbox(settings: Dict[str, str], user_id: int) -> Dict[str, Any]:
+    """
+    On live HTTPS servers: ensures Real-Time Telegram Webhook is registered (so button taps respond in <300ms!).
+    On local/HTTP dev servers: polls getUpdates with explicit allowed_updates including callback_query.
+    """
+    token = settings.get("telegram_bot_token", "").strip()
+    if not token:
+        return {
+            "ok": False,
+            "imported_videos": 0,
+            "approvals_processed": 0,
+            "message": "Connect your Telegram Bot Token in Settings & Social Channels first.",
+        }
+
+    # On live HTTPS VPS, use real-time Webhook so Approve/Decline buttons react INSTANTLY!
+    wh = await ensure_telegram_webhook(settings, user_id)
+    if wh.get("webhook_active"):
+        return {
+            "ok": True,
+            "imported_videos": 0,
+            "approvals_processed": 0,
+            "message": "Real-time Telegram Webhook active ✓ Button taps & uploads process instantly.",
+        }
+
+    last_offset = int(settings.get("telegram_last_update_id") or 0)
+    imported = 0
+    approvals = 0
     max_update_id = last_offset
 
     try:
         async with httpx.AsyncClient(timeout=45) as client:
             r = await client.get(
                 f"https://api.telegram.org/bot{token}/getUpdates",
-                params={"offset": last_offset + 1, "limit": 20, "timeout": 1},
+                params={
+                    "offset": last_offset + 1,
+                    "limit": 20,
+                    "timeout": 1,
+                    "allowed_updates": json.dumps(["message", "channel_post", "callback_query"]),
+                },
             )
             data = r.json()
             if not data.get("ok"):
+                desc = data.get("description", "Failed to check Telegram inbox")
+                # Auto-clear stale external webhook on HTTP/local mode if 409 Conflict occurs
+                if "webhook" in desc.lower():
+                    await client.post(f"https://api.telegram.org/bot{token}/deleteWebhook")
                 return {
                     "ok": False,
                     "imported_videos": 0,
                     "approvals_processed": 0,
-                    "message": data.get("description", "Failed to check Telegram inbox"),
+                    "message": desc,
                 }
 
             updates: List[Dict[str, Any]] = data.get("result", [])
@@ -334,239 +703,9 @@ async def sync_telegram_inbox(settings: Dict[str, str], user_id: int) -> Dict[st
                 uid = int(upd.get("update_id", 0))
                 if uid > max_update_id:
                     max_update_id = uid
-
-                # A) Handle 1-Tap Inline Approval / Decline callbacks
-                cb = upd.get("callback_query")
-                if cb:
-                    cb_data = str(cb.get("data", ""))
-                    cb_id = cb.get("id")
-                    chat_id = cb.get("message", {}).get("chat", {}).get("id")
-                    if ":" in cb_data:
-                        act, rid_str = cb_data.split(":", 1)
-                        if rid_str.isdigit() and act in ("approve", "reject", "retry_pub", "skip_pub", "retry_all_failed"):
-                            rid = int(rid_str)
-                            reply_txt = ""
-                            if act in ("approve", "reject"):
-                                conn = get_connection()
-                                if act == "approve":
-                                    today_s = datetime.now().date().isoformat()
-                                    conn.execute(
-                                        """
-                                        UPDATE reels
-                                        SET approval_status='approved',
-                                            status='published',
-                                            current_step='published',
-                                            scheduled_date = CASE WHEN scheduled_date = '' OR scheduled_date IS NULL THEN ? ELSE scheduled_date END,
-                                            publish_result_json = '{}',
-                                            updated_at=?
-                                        WHERE id=?
-                                        """,
-                                        (today_s, utc_now(), rid),
-                                    )
-                                    log_pipeline(rid, "Telegram 1-Tap", "completed", "Approved directly from Telegram phone button ✓ (queued for 24/7 Auto-Publisher)")
-                                    reply_txt = f"✅ Video #{rid} approved & queued for auto-publish across all connected channels!"
-                                else:
-                                    conn.execute(
-                                        "UPDATE reels SET approval_status='rejected', status='rejected', updated_at=? WHERE id=?",
-                                        (utc_now(), rid),
-                                    )
-                                    log_pipeline(rid, "Telegram 1-Tap", "rejected", "Declined from Telegram phone button.")
-                                    reply_txt = f"❌ Video #{rid} declined."
-                                conn.commit()
-                                conn.close()
-                                approvals += 1
-
-                            elif act == "retry_pub":
-                                conn = get_connection()
-                                row = conn.execute("SELECT * FROM reels WHERE id = ? AND user_id = ?", (rid, user_id)).fetchone()
-                                conn.close()
-                                if row:
-                                    rdict = dict(row)
-                                    prev_pub = json.loads(rdict.get("publish_result_json") or "{}")
-                                    all_plats = json.loads(rdict.get("platforms_json") or "[]")
-                                    failed_only = prev_pub.get("failed_channels") or list((prev_pub.get("errors") or {}).keys()) or all_plats
-                                    new_pub = await dispatch_publish(
-                                        rdict,
-                                        all_plats,
-                                        rdict.get("scheduled_time") or "19:00",
-                                        settings,
-                                        scheduled_date=rdict.get("scheduled_date") or datetime.now().date().isoformat(),
-                                        force_now=True,
-                                        existing_result=prev_pub,
-                                        only_platforms=failed_only,
-                                    )
-                                    conn2 = get_connection()
-                                    conn2.execute(
-                                        "UPDATE reels SET publish_result_json=?, updated_at=? WHERE id=?",
-                                        (json.dumps(new_pub, ensure_ascii=False), utc_now(), rid),
-                                    )
-                                    conn2.commit()
-                                    conn2.close()
-                                    log_pipeline(rid, "Telegram Retry", "completed" if not new_pub.get("failed_channels") else "failed", f"Retried via Telegram ({new_pub.get('mode')})", new_pub)
-                                    if new_pub.get("mode") == "live_published":
-                                        urls = "\n".join(f"• {k}: {v}" for k, v in (new_pub.get("live_urls") or {}).items())
-                                        reply_txt = f"🎉 Retry Succeeded! Reel #{rid} is now LIVE on all channels!\n{urls}"
-                                    else:
-                                        errs = "\n".join(f"• {k}: {v[:130]}" for k, v in (new_pub.get("errors") or {}).items())
-                                        reply_txt = f"⚠️ Reel #{rid} Retry Result ({new_pub.get('mode')}):\nStill failing:\n{errs}"
-                                    approvals += 1
-                                else:
-                                    reply_txt = f"Reel #{rid} not found."
-
-                            elif act == "skip_pub":
-                                conn = get_connection()
-                                row = conn.execute("SELECT publish_result_json FROM reels WHERE id = ? AND user_id = ?", (rid, user_id)).fetchone()
-                                if row:
-                                    prev_pub = json.loads(row["publish_result_json"] or "{}")
-                                    prev_pub["dismissed"] = True
-                                    prev_pub["errors"] = {}
-                                    prev_pub["failed_channels"] = []
-                                    if prev_pub.get("succeeded_channels"):
-                                        prev_pub["mode"] = "live_published"
-                                    conn.execute(
-                                        "UPDATE reels SET publish_result_json=?, updated_at=? WHERE id=?",
-                                        (json.dumps(prev_pub, ensure_ascii=False), utc_now(), rid),
-                                    )
-                                    conn.commit()
-                                conn.close()
-                                reply_txt = f"⏭️ Dismissed remaining failed channels for Reel #{rid}."
-                                approvals += 1
-
-                            elif act == "retry_all_failed":
-                                conn = get_connection()
-                                bad_rows = conn.execute(
-                                    """
-                                    SELECT * FROM reels
-                                    WHERE user_id = ? AND status = 'published'
-                                      AND (publish_result_json LIKE '%"partial_published"%' OR publish_result_json LIKE '%"publish_failed"%' OR publish_result_json LIKE '%"publish_needs_setup"%')
-                                    ORDER BY id DESC LIMIT 8
-                                    """,
-                                    (user_id,),
-                                ).fetchall()
-                                conn.close()
-                                fixed_cnt = 0
-                                still_cnt = 0
-                                summary_lines = []
-                                for br in bad_rows:
-                                    rdict = dict(br)
-                                    prev_pub = json.loads(rdict.get("publish_result_json") or "{}")
-                                    all_plats = json.loads(rdict.get("platforms_json") or "[]")
-                                    failed_only = prev_pub.get("failed_channels") or list((prev_pub.get("errors") or {}).keys()) or all_plats
-                                    new_pub = await dispatch_publish(
-                                        rdict,
-                                        all_plats,
-                                        rdict.get("scheduled_time") or "19:00",
-                                        settings,
-                                        scheduled_date=rdict.get("scheduled_date") or datetime.now().date().isoformat(),
-                                        force_now=True,
-                                        existing_result=prev_pub,
-                                        only_platforms=failed_only,
-                                    )
-                                    conn2 = get_connection()
-                                    conn2.execute(
-                                        "UPDATE reels SET publish_result_json=?, updated_at=? WHERE id=?",
-                                        (json.dumps(new_pub, ensure_ascii=False), utc_now(), rdict["id"]),
-                                    )
-                                    conn2.commit()
-                                    conn2.close()
-                                    if new_pub.get("mode") == "live_published":
-                                        fixed_cnt += 1
-                                        summary_lines.append(f"✅ #{rdict['id']} now all live!")
-                                    else:
-                                        still_cnt += 1
-                                        err_k = ", ".join((new_pub.get("errors") or {}).keys())
-                                        summary_lines.append(f"❌ #{rdict['id']} still failed: {err_k}")
-                                reply_txt = (
-                                    f"🔄 Bulk Retry Finished!\n✅ Fixed: {fixed_cnt} | ❌ Still Failed: {still_cnt}\n"
-                                    + ("\n".join(summary_lines) if summary_lines else "No failed videos found.")
-                                )
-                                approvals += 1
-
-                            if cb_id:
-                                await client.post(
-                                    f"https://api.telegram.org/bot{token}/answerCallbackQuery",
-                                    json={"callback_query_id": cb_id, "text": reply_txt[:180]},
-                                )
-                            if chat_id and reply_txt:
-                                await client.post(
-                                    f"https://api.telegram.org/bot{token}/sendMessage",
-                                    json={"chat_id": chat_id, "text": reply_txt[:3900]},
-                                )
-                    continue
-
-                # B) Handle Direct Video Uploads sent to the Telegram Bot!
-                msg = upd.get("message") or upd.get("channel_post")
-                if msg and msg.get("video"):
-                    vid = msg["video"]
-                    file_id = vid.get("file_id")
-                    caption = (msg.get("caption") or "").strip()
-                    title = caption.splitlines()[0][:55] if caption else f"Telegram Upload ({vid.get('file_name', 'Video')})"
-                    chat_id = msg.get("chat", {}).get("id")
-
-                    if file_id:
-                        f_info = (await client.get(f"https://api.telegram.org/bot{token}/getFile", params={"file_id": file_id})).json()
-                        file_path_tg = f_info.get("result", {}).get("file_path")
-                        if file_path_tg:
-                            vid_bytes = (await client.get(f"https://api.telegram.org/file/bot{token}/{file_path_tg}")).content
-                            now = utc_now()
-                            today_s = datetime.now().date().isoformat()
-                            ws = ensure_user_default_workspace(user_id)
-                            conn = get_connection()
-                            cur = conn.execute(
-                                """
-                                INSERT INTO reels (
-                                    user_id, workspace_id, title, topic, niche, language, style, hook_used, caption, cta_keyword,
-                                    status, current_step, progress, platforms_json, scheduled_date, scheduled_time,
-                                    approval_status, telegram_sent, publish_result_json, created_at, updated_at
-                                )
-                                VALUES (?, ?, ?, ?, ?, ?, 'direct_upload', ?, ?, '', 'published', 'published', 100, ?, ?, ?, 'approved', 1, '{}', ?, ?)
-                                """,
-                                (
-                                    user_id,
-                                    int(ws["id"]),
-                                    title,
-                                    "Telegram Direct Upload",
-                                    default_niche,
-                                    default_lang,
-                                    "Uploaded via Telegram",
-                                    caption or title,
-                                    json.dumps(default_platforms),
-                                    today_s,
-                                    default_sched,
-                                    now,
-                                    now,
-                                ),
-                            )
-                            new_id = cur.lastrowid
-                            rdir = MEDIA_DIR / f"reel_{new_id}"
-                            rdir.mkdir(parents=True, exist_ok=True)
-                            vfile = rdir / "final_reel.mp4"
-                            cfile = rdir / "cover.png"
-                            vfile.write_bytes(vid_bytes)
-                            dur = extract_video_metadata_and_cover(vfile, cfile)
-                            rel_v = f"/media/reel_{new_id}/final_reel.mp4"
-                            rel_c = f"/media/reel_{new_id}/cover.png" if cfile.exists() else ""
-                            conn.execute(
-                                "UPDATE reels SET video_path=?, cover_path=?, duration_sec=? WHERE id=?",
-                                (rel_v, rel_c, dur, new_id),
-                            )
-                            conn.commit()
-                            conn.close()
-                            log_pipeline(
-                                new_id,
-                                "Telegram Direct Upload",
-                                "completed",
-                                f"Imported video ({dur}s) from Telegram & scheduled for {default_sched} across {len(default_platforms)} channels.",
-                            )
-                            imported += 1
-                            if chat_id:
-                                await client.post(
-                                    f"https://api.telegram.org/bot{token}/sendMessage",
-                                    json={
-                                        "chat_id": chat_id,
-                                        "text": f"✅ Video #{new_id} received!\nScheduled for {default_sched} across: {', '.join(default_platforms)}",
-                                    },
-                                )
+                res = await process_telegram_update(upd, settings, user_id, client)
+                imported += res["imported"]
+                approvals += res["approvals"]
 
             if max_update_id > last_offset:
                 update_settings({"telegram_last_update_id": str(max_update_id)}, user_id=user_id)
