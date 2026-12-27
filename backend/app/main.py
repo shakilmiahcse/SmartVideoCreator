@@ -100,6 +100,8 @@ from app.services.scheduler_service import (
 )
 from app.services.telegram_service import (
     extract_video_metadata_and_cover,
+    send_daily_publish_digest,
+    send_publish_status_alert,
     send_reel_for_approval,
     sync_telegram_inbox,
     test_telegram_connection,
@@ -1011,6 +1013,13 @@ async def test_connection(
 async def telegram_sync(user: Dict[str, Any] = Depends(require_approved_user)) -> Dict[str, Any]:
     settings = get_all_settings(raw=True, user_id=user["id"])
     return await sync_telegram_inbox(settings, user["id"])
+
+
+@app.post("/api/telegram/send-daily-report")
+async def telegram_send_daily_report(user: Dict[str, Any] = Depends(require_approved_user)) -> Dict[str, Any]:
+    """Sends today's Publishing Status Digest (All Live / Partial / Failed + 1-Tap Retry button) to Telegram."""
+    settings = get_all_settings(raw=True, user_id=user["id"])
+    return await send_daily_publish_digest(settings, user["id"])
 
 
 # ---------------- 1-CLICK SOCIAL OAUTH (YOUTUBE, FACEBOOK + IG PAGE PICKER, TIKTOK) ---------------- #
@@ -2453,8 +2462,90 @@ async def publish_reel_now(
     elif pub_res.get("errors"):
         err_msg = " | ".join(f"{k}: {v}" for k, v in pub_res["errors"].items())
         log_pipeline(reel_id, "Live Publisher", "failed", err_msg, pub_res)
+        await send_publish_status_alert(settings, reel_id, reel.get("title", ""), pub_res)
     else:
         log_pipeline(reel_id, "Live Publisher", "completed", "Dispatched live.", pub_res)
+    return _serialize_reel(updated, include_logs=True)
+
+
+@app.post("/api/reels/{reel_id}/retry-publish")
+async def retry_reel_publish(
+    reel_id: int,
+    payload: Optional[Dict[str, Any]] = None,
+    user: Dict[str, Any] = Depends(require_approved_user),
+) -> Dict[str, Any]:
+    """
+    Retries ONLY failed or specifically requested social channels — preserves already-published channels
+    so videos are NEVER double-posted!
+    """
+    conn = get_connection()
+    row = conn.execute("SELECT * FROM reels WHERE id = ? AND user_id = ?", (reel_id, user["id"])).fetchone()
+    if not row:
+        conn.close()
+        raise HTTPException(404, "Reel not found")
+    reel = dict(row)
+    settings = get_all_settings(raw=True, user_id=user["id"])
+    all_platforms = json.loads(reel.get("platforms_json") or '["youtube_shorts","facebook_reels"]')
+    prev_pub = json.loads(reel.get("publish_result_json") or "{}")
+
+    req_channels = (payload or {}).get("channels") if isinstance(payload, dict) else None
+    if req_channels and isinstance(req_channels, list):
+        target_channels = [str(c) for c in req_channels if str(c).strip()]
+    else:
+        target_channels = prev_pub.get("failed_channels") or list((prev_pub.get("errors") or {}).keys()) or all_platforms
+
+    now_dt = datetime.now()
+    pub_res = await dispatch_publish(
+        reel,
+        all_platforms,
+        now_dt.strftime("%H:%M"),
+        settings,
+        scheduled_date=reel.get("scheduled_date") or now_dt.date().isoformat(),
+        force_now=True,
+        existing_result=prev_pub,
+        only_platforms=target_channels,
+    )
+    conn.execute(
+        "UPDATE reels SET publish_result_json = ?, updated_at = ? WHERE id = ?",
+        (json.dumps(pub_res, ensure_ascii=False), utc_now(), reel_id),
+    )
+    conn.commit()
+    updated = conn.execute("SELECT * FROM reels WHERE id = ?", (reel_id,)).fetchone()
+    conn.close()
+
+    if pub_res.get("mode") == "live_published":
+        log_pipeline(reel_id, "Manual Retry Publisher", "completed", f"Retried {', '.join(target_channels)} — all channels live ✓", pub_res)
+    else:
+        err_msg = " | ".join(f"{k}: {v}" for k, v in (pub_res.get("errors") or {}).items())
+        log_pipeline(reel_id, "Manual Retry Publisher", "failed", f"Retried {', '.join(target_channels)}: {err_msg}", pub_res)
+    return _serialize_reel(updated, include_logs=True)
+
+
+@app.post("/api/reels/{reel_id}/dismiss-publish-errors")
+async def dismiss_reel_publish_errors(
+    reel_id: int,
+    user: Dict[str, Any] = Depends(require_approved_user),
+) -> Dict[str, Any]:
+    """Marks remaining failed channel errors as dismissed/skipped for a partially published reel."""
+    conn = get_connection()
+    row = conn.execute("SELECT * FROM reels WHERE id = ? AND user_id = ?", (reel_id, user["id"])).fetchone()
+    if not row:
+        conn.close()
+        raise HTTPException(404, "Reel not found")
+    prev_pub = json.loads(row["publish_result_json"] or "{}")
+    prev_pub["dismissed"] = True
+    prev_pub["errors"] = {}
+    prev_pub["error_hints"] = {}
+    prev_pub["failed_channels"] = []
+    if prev_pub.get("succeeded_channels"):
+        prev_pub["mode"] = "live_published"
+    conn.execute(
+        "UPDATE reels SET publish_result_json = ?, updated_at = ? WHERE id = ?",
+        (json.dumps(prev_pub, ensure_ascii=False), utc_now(), reel_id),
+    )
+    conn.commit()
+    updated = conn.execute("SELECT * FROM reels WHERE id = ?", (reel_id,)).fetchone()
+    conn.close()
     return _serialize_reel(updated, include_logs=True)
 
 

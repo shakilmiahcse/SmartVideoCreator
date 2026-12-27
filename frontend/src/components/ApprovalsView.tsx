@@ -38,6 +38,8 @@ export const ApprovalsView: React.FC<Props> = ({ reels, settingsMap, theme, lang
   const isLight = theme === 'light';
   const [busyId, setBusyId] = useState<number | null>(null);
   const [syncingTg, setSyncingTg] = useState(false);
+  const [sendingReport, setSendingReport] = useState(false);
+  const [retryingKey, setRetryingKey] = useState<string | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [platformTab, setPlatformTab] = useState<string>('all');
   const [search, setSearch] = useState('');
@@ -123,6 +125,56 @@ export const ApprovalsView: React.FC<Props> = ({ reels, settingsMap, theme, lang
       swal.toast(err instanceof Error ? err.message : 'Publish failed', 'danger');
     } finally {
       setBusyId(null);
+    }
+  };
+
+  const handleRetryChannels = async (reel: ReelItem, channels?: string[]) => {
+    const key = `${reel.id}:${channels ? channels.join(',') : 'failed'}`;
+    setRetryingKey(key);
+    try {
+      const updated = await api.retryReelPublish(reel.id, channels);
+      const pub = (updated.publish_result || {}) as Record<string, any>;
+      if (pub.mode === 'live_published') {
+        swal.toast(
+          langUI === 'bn'
+            ? `সব ফেইল্ড চ্যানেল এখন লাইভ আপলোড হয়েছে! 🎉`
+            : `All failed channels are now live! 🎉`,
+          'success'
+        );
+      } else if (pub.errors && Object.keys(pub.errors).length > 0) {
+        const firstErr = Object.values(pub.errors)[0] as string;
+        swal.toast(firstErr, 'warning');
+      } else {
+        swal.toast(langUI === 'bn' ? 'রিট্রাই সম্পন্ন হয়েছে ✓' : 'Retry finished ✓', 'info');
+      }
+      onRefreshAll();
+    } catch (err) {
+      swal.toast(err instanceof Error ? err.message : 'Retry failed', 'danger');
+    } finally {
+      setRetryingKey(null);
+    }
+  };
+
+  const handleDismissErrors = async (reel: ReelItem) => {
+    setBusyId(reel.id);
+    try {
+      await api.dismissPublishErrors(reel.id);
+      swal.toast(langUI === 'bn' ? 'বাকি এররগুলো স্কিপ করা হয়েছে' : 'Remaining channel errors dismissed', 'info');
+      onRefreshAll();
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleSendDailyTelegramReport = async () => {
+    setSendingReport(true);
+    try {
+      const res = await api.sendTelegramDailyReport();
+      swal.toast(res.message, res.ok ? 'success' : 'warning');
+    } catch (err) {
+      swal.toast(err instanceof Error ? err.message : 'Report send failed', 'danger');
+    } finally {
+      setSendingReport(false);
     }
   };
 
@@ -393,88 +445,186 @@ export const ApprovalsView: React.FC<Props> = ({ reels, settingsMap, theme, lang
         </div>
       </SectionBlock>
 
-      {/* Block 3: Scheduled & Live Published Dispatch Monitor */}
+      {/* Block 3: Scheduled, Partial & Failed Publish Recovery Monitor */}
       {publishedReels.length > 0 && (
         <SectionBlock
           icon={<UploadCloud className="h-4 w-4" />}
-          title={langUI === 'bn' ? 'শিডিউল ও লাইভ পাবলিশ স্ট্যাটাস' : 'Scheduled & Live Publish Status'}
+          title={langUI === 'bn' ? 'শিডিউল, পার্শিয়াল ও ফেইল্ড রিকভারি মনিটর' : 'Scheduled, Partial & Failed Publish Recovery'}
           count={publishedReels.length}
+          headerRight={
+            <button
+              type="button"
+              disabled={sendingReport}
+              onClick={handleSendDailyTelegramReport}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-sky-500/40 bg-sky-500/10 px-3 py-1.5 text-xs font-bold text-sky-400 hover:bg-sky-500/20 disabled:opacity-50 cursor-pointer"
+              title="Send today's publishing report & 1-tap retry button to Telegram"
+            >
+              {sendingReport ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+              {langUI === 'bn' ? 'টেলিগ্রামে ডেইলি রিপোর্ট পাঠান' : 'Send Daily Report to Telegram'}
+            </button>
+          }
         >
-          <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-            {publishedReels.slice(0, 8).map((reel) => {
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            {publishedReels.slice(0, 10).map((reel) => {
               const pub = (reel.publish_result || {}) as Record<string, any>;
               const liveUrls = (pub.live_urls || {}) as Record<string, string>;
               const pubErrors = (pub.errors || {}) as Record<string, string>;
+              const pubHints = (pub.error_hints || {}) as Record<string, string>;
+              const succeededChs = (pub.succeeded_channels || Object.keys(liveUrls)) as string[];
+              const failedChs = (pub.failed_channels || Object.keys(pubErrors)) as string[];
               const isWaiting = pub.mode === 'scheduled_waiting' || pub.dispatched === false;
-              const isLive = pub.mode === 'live_published' && Object.keys(liveUrls).length > 0;
+              const isAllLive = pub.mode === 'live_published' && failedChs.length === 0;
+              const isPartial = pub.mode === 'partial_published' || (succeededChs.length > 0 && failedChs.length > 0);
+              const isFailed = !isPartial && (pub.mode === 'publish_failed' || pub.mode === 'publish_needs_setup' || failedChs.length > 0);
+
               return (
                 <div
                   key={reel.id}
-                  className="flex flex-col justify-between gap-3 rounded-2xl border border-slate-800 bg-[#0A0D14] p-4"
+                  className={`flex flex-col justify-between gap-3 rounded-2xl border bg-[#0A0D14] p-4 ${
+                    isPartial
+                      ? 'border-amber-500/45'
+                      : isFailed
+                      ? 'border-rose-500/45'
+                      : isAllLive
+                      ? 'border-emerald-500/35'
+                      : 'border-slate-800'
+                  }`}
                 >
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between gap-2">
+                  <div className="space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="font-mono text-xs font-bold text-[#C8FF00]">
                         #{reel.id} · {reel.scheduled_date || 'Today'} {reel.scheduled_time}
                       </span>
                       <span
                         className={`rounded-full px-2.5 py-0.5 text-[10px] font-extrabold ${
-                          isLive
+                          isAllLive
                             ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
+                            : isPartial
+                            ? 'bg-amber-500/15 text-amber-400 border border-amber-500/40'
+                            : isFailed
+                            ? 'bg-rose-500/15 text-rose-400 border border-rose-500/40'
                             : isWaiting
                             ? 'bg-sky-500/15 text-sky-400 border border-sky-500/30'
-                            : Object.keys(pubErrors).length > 0
-                            ? 'bg-amber-500/15 text-amber-400 border border-amber-500/30'
                             : 'bg-slate-800 text-slate-300 border border-slate-700'
                         }`}
                       >
-                        {isLive
+                        {isAllLive
                           ? langUI === 'bn'
-                            ? 'লাইভ আপলোড হয়েছে ✓'
-                            : 'LIVE UPLOADED ✓'
+                            ? 'সব চ্যানেলে লাইভ ✓'
+                            : 'ALL LIVE ✓'
+                          : isPartial
+                          ? langUI === 'bn'
+                            ? `আংশিক: ${succeededChs.length} লাইভ · ${failedChs.length} ফেইল্ড`
+                            : `PARTIAL: ${succeededChs.length} LIVE · ${failedChs.length} FAILED`
+                          : isFailed
+                          ? langUI === 'bn'
+                            ? `পাবলিশ ফেইল্ড (${failedChs.length})`
+                            : `PUBLISH FAILED (${failedChs.length})`
                           : isWaiting
                           ? langUI === 'bn'
                             ? 'শিডিউলের অপেক্ষায়'
                             : 'WAITING FOR SCHEDULE'
-                          : Object.keys(pubErrors).length > 0
-                          ? langUI === 'bn'
-                            ? 'OAuth / সেটআপ প্রয়োজন'
-                            : 'NEEDS CHANNEL OAUTH'
                           : langUI === 'bn'
                           ? 'স্টুডিওতে রেডি'
                           : 'READY IN STUDIO'}
                       </span>
                     </div>
+
                     <h4 className="text-sm font-bold text-white">{reel.title}</h4>
-                    {Object.entries(liveUrls).map(([ch, url]) => (
-                      <a
-                        key={ch}
-                        href={url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-bold text-emerald-400 hover:bg-emerald-500/20"
-                      >
-                        <ExternalLink className="h-3 w-3" />
-                        <span>{ch.replace('_', ' ')}: {url}</span>
-                      </a>
-                    ))}
-                    {Object.entries(pubErrors).map(([ch, err]) => (
-                      <div key={ch} className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-300">
-                        <strong className="uppercase">{ch.replace('_', ' ')}:</strong> {err}
+
+                    {/* Already Succeeded Channels (Protected from duplicate uploads!) */}
+                    {Object.keys(liveUrls).length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {Object.entries(liveUrls).map(([ch, url]) => (
+                          <a
+                            key={ch}
+                            href={url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-bold text-emerald-400 hover:bg-emerald-500/20"
+                          >
+                            <CheckCircle2 className="h-3 w-3" />
+                            <span>{ch.replace('_', ' ')}</span>
+                            <ExternalLink className="h-3 w-3 opacity-80" />
+                          </a>
+                        ))}
                       </div>
-                    ))}
+                    )}
+
+                    {/* Failed Channels with Exact Error Reason + Fix Hint + Per-Channel 1-Click Retry */}
+                    {Object.keys(pubErrors).length > 0 && (
+                      <div className="space-y-2">
+                        {Object.entries(pubErrors).map(([ch, err]) => {
+                          const rKey = `${reel.id}:${ch}`;
+                          return (
+                            <div key={ch} className="rounded-xl border border-rose-500/35 bg-rose-500/10 p-2.5 text-xs space-y-1.5">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <span className="font-extrabold uppercase text-rose-400">
+                                  ✕ {ch.replace('_', ' ')}
+                                </span>
+                                <button
+                                  type="button"
+                                  disabled={retryingKey === rKey}
+                                  onClick={() => handleRetryChannels(reel, [ch])}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-[#C8FF00]/50 bg-[#C8FF00] px-2.5 py-1 text-[11px] font-extrabold text-slate-950 hover:bg-[#d8ff40] disabled:opacity-50 cursor-pointer"
+                                >
+                                  {retryingKey === rKey ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />}
+                                  {langUI === 'bn' ? 'আবার চেষ্টা করুন' : 'Retry Channel'}
+                                </button>
+                              </div>
+                              <div className="text-[11px] text-rose-300 break-words">{err}</div>
+                              {pubHints[ch] && (
+                                <div className="text-[11px] font-semibold text-amber-300">
+                                  💡 {pubHints[ch]}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
-                  {!isLive && (
-                    <div className="flex justify-end">
-                      <button
-                        type="button"
-                        disabled={busyId === reel.id}
-                        onClick={() => handlePublishNow(reel)}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-[#C8FF00]/50 bg-[#C8FF00]/15 px-3.5 py-1.5 text-xs font-extrabold text-[#C8FF00] hover:bg-[#C8FF00]/25 disabled:opacity-50 cursor-pointer"
-                      >
-                        {busyId === reel.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <UploadCloud className="h-3.5 w-3.5" />}
-                        {langUI === 'bn' ? 'এখনই লাইভ পাবলিশ করুন' : 'Publish Live Now'}
-                      </button>
+
+                  {/* Card Action Bar */}
+                  {!isAllLive && (
+                    <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                      {failedChs.length > 0 ? (
+                        <>
+                          <button
+                            type="button"
+                            disabled={busyId === reel.id}
+                            onClick={() => handleDismissErrors(reel)}
+                            className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-bold text-slate-300 hover:text-white cursor-pointer"
+                          >
+                            {langUI === 'bn' ? 'স্কিপ করুন' : 'Dismiss'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={retryingKey === `${reel.id}:failed`}
+                            onClick={() => handleRetryChannels(reel)}
+                            className="glow-lime inline-flex items-center gap-1.5 rounded-xl bg-[#C8FF00] px-4 py-1.5 text-xs font-extrabold text-slate-950 hover:bg-[#d8ff40] disabled:opacity-50 cursor-pointer"
+                          >
+                            {retryingKey === `${reel.id}:failed` ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <RefreshCw className="h-3.5 w-3.5" />
+                            )}
+                            {langUI === 'bn'
+                              ? `শুধু ফেইল্ড চ্যানেল রিট্রাই (${failedChs.length})`
+                              : `Retry Failed Only (${failedChs.length})`}
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={busyId === reel.id}
+                          onClick={() => handlePublishNow(reel)}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-[#C8FF00]/50 bg-[#C8FF00]/15 px-3.5 py-1.5 text-xs font-extrabold text-[#C8FF00] hover:bg-[#C8FF00]/25 disabled:opacity-50 cursor-pointer"
+                        >
+                          {busyId === reel.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <UploadCloud className="h-3.5 w-3.5" />}
+                          {langUI === 'bn' ? 'এখনই লাইভ পাবলিশ করুন' : 'Publish Live Now'}
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>

@@ -642,6 +642,27 @@ def _is_future_schedule(scheduled_date: str, scheduled_time: str) -> bool:
         return False
 
 
+def diagnose_publish_error(channel: str, raw_error: str) -> str:
+    """Returns a clear actionable fix hint for a channel publish failure so bugs/auth issues can be fixed fast."""
+    low = (raw_error or "").lower()
+    ch = channel.replace("_", " ").title()
+    if "oauth" in low or "token" in low or "401" in low or "expired" in low or "permission" in low or "scope" in low:
+        return f"Reconnect {ch} in Settings → Social Channels (1-Click Login) and retry."
+    if "quota" in low or "429" in low or "rate limit" in low or "limit" in low:
+        return f"{ch} daily API limit reached — wait a bit and tap Retry."
+    if "file not found" in low or "mp4" in low or "format" in low or "processing" in low:
+        return f"Video file/format issue on {ch} — open Quick Edit → Save & Re-Render MP4, then Retry."
+    if "domain" in low or "https" in low or "public" in low:
+        return f"Ensure DOMAIN=https://your-domain is set in server .env so {ch} can download the MP4."
+    if "timeout" in low or "network" in low or "connect" in low:
+        return f"Temporary network issue reaching {ch} — click Retry to upload again."
+    return f"Inspect the error above, fix {ch} settings or bug if needed, then click Retry."
+
+
+def _is_channel_succeeded(status_val: str) -> bool:
+    return status_val in ("uploaded_live", "sent_to_tiktok_drafts", "dispatched_via_postiz", "uploaded_via_upload_post")
+
+
 async def dispatch_publish(
     reel: Dict[str, Any],
     platforms: List[str],
@@ -649,22 +670,44 @@ async def dispatch_publish(
     settings: Dict[str, str],
     scheduled_date: str = "",
     force_now: bool = False,
+    existing_result: Optional[Dict[str, Any]] = None,
+    only_platforms: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
     """
-    Publishes a video to connected social platforms:
-      - If scheduled in the future (and not force_now), queues it as `scheduled_waiting`
-        so the 24/7 Auto-Publisher executes the real upload at the exact scheduled minute.
-      - When due (or force_now=True), performs REAL live uploads to YouTube Shorts (OAuth 2.0),
-        Facebook Page Reels (Graph API), and/or Postiz.
+    Idempotent, partial-failure-aware social publisher:
+      - Preserves already-succeeded channels from `existing_result` (NEVER double-posts!).
+      - If `only_platforms` is provided, retries ONLY those specific channels.
+      - Tracks `succeeded_channels`, `failed_channels`, `live_urls`, `errors`, and `error_hints`.
+      - Returns clear `mode`: `scheduled_waiting` | `live_published` | `partial_published` | `publish_failed` | `studio_ready_download`.
     """
+    prev = existing_result if isinstance(existing_result, dict) else {}
+    prev_channels: Dict[str, str] = dict(prev.get("channels") or {})
+    prev_urls: Dict[str, str] = dict(prev.get("live_urls") or {})
+
+    # Carry forward already-succeeded channels so we NEVER duplicate live uploads!
+    channels_state: Dict[str, str] = {}
+    live_urls: Dict[str, str] = {}
+    for ch, st in prev_channels.items():
+        if _is_channel_succeeded(st):
+            channels_state[ch] = st
+            if prev_urls.get(ch):
+                live_urls[ch] = prev_urls[ch]
+    for ch, u in prev_urls.items():
+        if u and ch not in live_urls:
+            live_urls[ch] = u
+
     results: Dict[str, Any] = {
         "platforms": platforms,
         "scheduled_date": scheduled_date,
         "scheduled_time": scheduled_time,
         "dispatched": False,
-        "channels": {},
-        "live_urls": {},
+        "channels": channels_state,
+        "live_urls": live_urls,
         "errors": {},
+        "error_hints": {},
+        "succeeded_channels": [],
+        "failed_channels": [],
+        "last_attempt_at": datetime.now().isoformat(timespec="seconds"),
     }
 
     # If scheduled for a future time & not forced immediately, hold cleanly for 24/7 Auto-Publisher
@@ -672,39 +715,44 @@ async def dispatch_publish(
         results["mode"] = "scheduled_waiting"
         results["dispatched"] = False
         for p in platforms:
-            results["channels"][p] = f"scheduled_for_{scheduled_date}_{scheduled_time}"
+            if p not in results["channels"]:
+                results["channels"][p] = f"scheduled_for_{scheduled_date}_{scheduled_time}"
         return results
 
-    # Due now (or Publish Now clicked) — execute REAL dispatches!
-    # Priority 1: Easy All-in-One Hubs (Upload-Post / Postiz / Custom Make-Zapier-n8n Webhook)
+    # Determine which channels actually need to run right now (skip already-succeeded ones!)
+    target_list = only_platforms if only_platforms else platforms
+    pending_targets = [p for p in target_list if not _is_channel_succeeded(results["channels"].get(p, ""))]
+
+    # Priority 1: Easy All-in-One Hubs (only if retrying all / no specific single direct channel forced, or hub requested)
     upload_post_key = settings.get("upload_post_api_key", "").strip()
     upload_post_user = settings.get("upload_post_user", "").strip()
     custom_hook = settings.get("custom_webhook_url", "").strip()
     postiz_key = settings.get("postiz_api_key", "").strip()
     postiz_url = settings.get("postiz_endpoint", "").strip()
-    any_live = False
 
-    if upload_post_key and upload_post_user:
-        up = await upload_via_upload_post(reel, platforms, settings)
+    if pending_targets and upload_post_key and upload_post_user:
+        up = await upload_via_upload_post(reel, pending_targets, settings)
         if up.get("ok"):
-            results["dispatched"] = True
-            results["mode"] = "live_published"
-            for p in platforms:
+            for p in pending_targets:
                 results["channels"][p] = "uploaded_via_upload_post"
             results["live_urls"]["upload_post"] = up.get("url", "https://app.upload-post.com/")
-            return results
-        results["errors"]["upload_post"] = up.get("error", "Upload-Post failed")
+            pending_targets = []
+        else:
+            err = up.get("error", "Upload-Post failed")
+            results["errors"]["upload_post"] = err
+            results["error_hints"]["upload_post"] = diagnose_publish_error("upload_post", err)
 
-    if custom_hook.startswith("http"):
-        wh = await upload_via_custom_webhook(reel, platforms, scheduled_time, settings)
+    if pending_targets and custom_hook.startswith("http"):
+        wh = await upload_via_custom_webhook(reel, pending_targets, scheduled_time, settings)
         if wh.get("ok"):
-            any_live = True
             results["channels"]["webhook"] = "sent_to_webhook"
             results["live_urls"]["webhook"] = custom_hook
         else:
-            results["errors"]["webhook"] = wh.get("error", "Webhook failed")
+            err = wh.get("error", "Webhook failed")
+            results["errors"]["webhook"] = err
+            results["error_hints"]["webhook"] = diagnose_publish_error("webhook", err)
 
-    if postiz_key and postiz_url:
+    if pending_targets and postiz_key and postiz_url:
         try:
             public_vid = build_signed_public_video_url(int(reel.get("id") or 0))
             async with httpx.AsyncClient(timeout=30) as client:
@@ -712,7 +760,7 @@ async def dispatch_publish(
                     "type": "now" if force_now else "schedule",
                     "title": reel["title"],
                     "caption": reel["caption"],
-                    "platforms": platforms,
+                    "platforms": pending_targets,
                     "scheduled_time": scheduled_time,
                     "video_url": public_vid or reel["video_path"],
                     "media": [{"path": public_vid}] if public_vid else [],
@@ -724,34 +772,38 @@ async def dispatch_publish(
                 )
                 results["postiz_http"] = r.status_code
                 if r.status_code < 300:
-                    any_live = True
-                    results["dispatched"] = True
-                    results["mode"] = "live_published"
-                    for p in platforms:
+                    for p in pending_targets:
                         results["channels"][p] = "dispatched_via_postiz"
                     results["live_urls"]["postiz"] = "https://platform.postiz.com/launches"
-                    return results
-                results["errors"]["postiz"] = f"Postiz HTTP {r.status_code}"
+                    pending_targets = []
+                else:
+                    err = f"Postiz HTTP {r.status_code}"
+                    results["errors"]["postiz"] = err
+                    results["error_hints"]["postiz"] = diagnose_publish_error("postiz", err)
         except Exception as exc:
-            results["errors"]["postiz"] = str(exc)[:140]
+            err = str(exc)[:140]
+            results["errors"]["postiz"] = err
+            results["error_hints"]["postiz"] = diagnose_publish_error("postiz", err)
 
-    for p in platforms:
+    # Direct per-channel real publishing for every remaining pending channel
+    for p in pending_targets:
         if p == "youtube_shorts":
             if settings.get("youtube_refresh_token", "").strip():
                 yt = await upload_to_youtube_shorts(reel, settings)
                 if yt.get("ok"):
-                    any_live = True
                     results["channels"][p] = "uploaded_live"
                     if yt.get("url"):
                         results["live_urls"][p] = yt["url"]
                 else:
+                    err = yt.get("error", "YouTube upload failed")
                     results["channels"][p] = "upload_failed"
-                    results["errors"][p] = yt.get("error", "YouTube upload failed")
+                    results["errors"][p] = err
+                    results["error_hints"][p] = diagnose_publish_error(p, err)
             elif settings.get("youtube_api_key", "").strip():
+                err = "YouTube API Key is read-only (Trends only). Connect YouTube via Google Login in Settings."
                 results["channels"][p] = "oauth_required"
-                results["errors"][p] = (
-                    "YouTube API Key is read-only (for Trends only). Connect YouTube Channel (OAuth 2.0) in Settings → Social Channels to auto-upload Shorts."
-                )
+                results["errors"][p] = err
+                results["error_hints"][p] = diagnose_publish_error(p, err)
             else:
                 results["channels"][p] = "not_connected"
 
@@ -759,13 +811,14 @@ async def dispatch_publish(
             if settings.get("facebook_page_access_token", "").strip() and settings.get("facebook_page_id", "").strip():
                 fb = await upload_to_facebook_reels(reel, settings)
                 if fb.get("ok"):
-                    any_live = True
                     results["channels"][p] = "uploaded_live"
                     if fb.get("url"):
                         results["live_urls"][p] = fb["url"]
                 else:
+                    err = fb.get("error", "Facebook upload failed")
                     results["channels"][p] = "upload_failed"
-                    results["errors"][p] = fb.get("error", "Facebook upload failed")
+                    results["errors"][p] = err
+                    results["error_hints"][p] = diagnose_publish_error(p, err)
             else:
                 results["channels"][p] = "not_connected"
 
@@ -773,13 +826,14 @@ async def dispatch_publish(
             if settings.get("meta_access_token", "").strip() and settings.get("meta_ig_account_id", "").strip():
                 ig = await upload_to_instagram_reels(reel, settings)
                 if ig.get("ok"):
-                    any_live = True
                     results["channels"][p] = "uploaded_live"
                     if ig.get("url"):
                         results["live_urls"][p] = ig["url"]
                 else:
+                    err = ig.get("error", "Instagram upload failed")
                     results["channels"][p] = "upload_failed"
-                    results["errors"][p] = ig.get("error", "Instagram upload failed")
+                    results["errors"][p] = err
+                    results["error_hints"][p] = diagnose_publish_error(p, err)
             else:
                 results["channels"][p] = "not_connected"
 
@@ -787,24 +841,44 @@ async def dispatch_publish(
             if settings.get("tiktok_access_token", "").strip():
                 tt = await upload_to_tiktok(reel, settings)
                 if tt.get("ok"):
-                    any_live = True
                     results["channels"][p] = tt.get("status", "uploaded_live")
                     if tt.get("url"):
                         results["live_urls"][p] = tt["url"]
                 else:
+                    err = tt.get("error", "TikTok upload failed")
                     results["channels"][p] = "upload_failed"
-                    results["errors"][p] = tt.get("error", "TikTok upload failed")
+                    results["errors"][p] = err
+                    results["error_hints"][p] = diagnose_publish_error(p, err)
             else:
                 results["channels"][p] = "not_connected"
 
         else:
             results["channels"][p] = "scheduled_in_studio"
 
+    # Carry forward previous errors for untouched channels when retrying only a single specific channel
+    if only_platforms:
+        prev_errs = prev.get("errors") or {}
+        prev_hints = prev.get("error_hints") or {}
+        for ch, err_msg in prev_errs.items():
+            if ch not in only_platforms and not _is_channel_succeeded(results["channels"].get(ch, "")):
+                results["errors"][ch] = err_msg
+                if prev_hints.get(ch):
+                    results["error_hints"][ch] = prev_hints[ch]
+                if ch not in results["channels"]:
+                    results["channels"][ch] = prev_channels.get(ch, "upload_failed")
+
+    succeeded = [ch for ch, st in results["channels"].items() if _is_channel_succeeded(st)]
+    failed = [ch for ch in results["errors"].keys() if ch not in succeeded]
+    results["succeeded_channels"] = succeeded
+    results["failed_channels"] = failed
     results["dispatched"] = True
-    if any_live:
+
+    if succeeded and failed:
+        results["mode"] = "partial_published"
+    elif succeeded and not failed:
         results["mode"] = "live_published"
-    elif results["errors"]:
-        results["mode"] = "publish_needs_setup"
+    elif failed:
+        results["mode"] = "publish_failed"
     else:
         results["mode"] = "studio_ready_download"
     return results

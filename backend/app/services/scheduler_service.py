@@ -20,7 +20,7 @@ from app.services.diagnostics_service import diagnose_error
 from app.services.llm_service import generate_analytics_feedback
 from app.services.pipeline_service import execute_reel_pipeline
 from app.services.publisher_service import dispatch_publish, fetch_youtube_outliers
-from app.services.telegram_service import sync_telegram_inbox
+from app.services.telegram_service import send_daily_publish_digest, send_publish_status_alert, sync_telegram_inbox
 
 SCHEDULER_STATE: Dict[str, Any] = {
     "running": False,
@@ -325,11 +325,12 @@ async def _run_scheduler_tick(tick_count: int) -> None:
                     _record_run(uid, "auto_publisher", today_str, "completed", f"Reel #{rdict['id']}: {msg[:200]}")
                     SCHEDULER_STATE["auto_publishes"] += 1
                     SCHEDULER_STATE["last_event"] = f"Live uploaded Reel #{rdict['id']}"
-                elif pub.get("errors"):
-                    err_summary = " | ".join(f"{k}: {v}" for k, v in pub["errors"].items())
-                    log_pipeline(rdict["id"], "24/7 Auto-Publisher", "failed", err_summary, pub)
-                    _record_run(uid, "auto_publisher", today_str, "failed", f"Reel #{rdict['id']}: {err_summary[:220]}")
-                    SCHEDULER_STATE["last_event"] = f"Publish warning Reel #{rdict['id']}"
+                elif pub.get("mode") in ("partial_published", "publish_failed") or pub.get("errors"):
+                    err_summary = " | ".join(f"{k}: {v}" for k, v in (pub.get("errors") or {}).items())
+                    log_pipeline(rdict["id"], "24/7 Auto-Publisher", "failed", f"[{pub.get('mode')}] {err_summary}", pub)
+                    _record_run(uid, "auto_publisher", today_str, "failed", f"Reel #{rdict['id']} ({pub.get('mode')}): {err_summary[:200]}")
+                    SCHEDULER_STATE["last_event"] = f"Publish alert Reel #{rdict['id']}"
+                    await send_publish_status_alert(settings, rdict["id"], rdict.get("title", ""), pub)
                 else:
                     log_pipeline(rdict["id"], "24/7 Auto-Publisher", "completed", f"Marked ready at scheduled time {rdict['scheduled_time']}", pub)
                     SCHEDULER_STATE["auto_publishes"] += 1
@@ -404,6 +405,26 @@ async def _run_scheduler_tick(tick_count: int) -> None:
                 _record_run(uid, "daily_metrics_sync", today_str, "completed", res.get("message", "Synced"))
             except Exception:
                 pass
+
+        # 6. Daily Telegram Publishing Health Digest (21:00 — reports failed/partial schedules with 1-tap Retry!)
+        if (
+            settings.get("telegram_bot_token", "").strip()
+            and settings.get("telegram_chat_id", "").strip()
+            and hhmm == "21:00"
+            and not _has_run_today(uid, "daily_publish_digest", today_str)
+        ):
+            try:
+                dres = await send_daily_publish_digest(settings, uid)
+                _record_run(
+                    uid,
+                    "daily_publish_digest",
+                    today_str,
+                    "completed" if dres.get("sent") else "failed",
+                    dres.get("message", "Daily Telegram digest"),
+                )
+                SCHEDULER_STATE["last_event"] = dres.get("message", "Daily Telegram digest sent")
+            except Exception as exc:
+                _record_run(uid, "daily_publish_digest", today_str, "failed", str(exc)[:200])
 
 
 async def _scheduler_loop() -> None:

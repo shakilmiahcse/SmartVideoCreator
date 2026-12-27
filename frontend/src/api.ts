@@ -365,6 +365,15 @@ export const api = {
     payload: { action: 'approve' | 'reject'; scheduled_date?: string; scheduled_time?: string; platforms?: string[] }
   ) => request<ReelItem>(`/api/reels/${id}/approve`, { method: 'POST', body: JSON.stringify(payload) }),
   publishReelNow: (id: number) => request<ReelItem>(`/api/reels/${id}/publish-now`, { method: 'POST' }),
+  retryReelPublish: (id: number, channels?: string[]) =>
+    request<ReelItem>(`/api/reels/${id}/retry-publish`, {
+      method: 'POST',
+      body: JSON.stringify(channels ? { channels } : {}),
+    }),
+  dismissPublishErrors: (id: number) =>
+    request<ReelItem>(`/api/reels/${id}/dismiss-publish-errors`, { method: 'POST' }),
+  sendTelegramDailyReport: () =>
+    request<{ ok: boolean; sent: boolean; message: string }>('/api/telegram/send-daily-report', { method: 'POST' }),
   sendTelegram: (id: number) =>
     request<{ sent: boolean; reason?: string }>(`/api/reels/${id}/telegram`, { method: 'POST' }),
   syncTelegram: () =>
