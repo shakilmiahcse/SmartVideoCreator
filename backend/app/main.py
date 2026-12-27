@@ -347,7 +347,9 @@ async def serve_signed_public_media(reel_id: int, sig: str, filename: str):
     target = (safe_dir / filename).resolve()
     if not str(target).startswith(str(MEDIA_DIR.resolve())) or not target.is_file():
         raise HTTPException(404, "Media file not found")
-    return FileResponse(str(target), media_type="video/mp4")
+    ext = target.suffix.lower()
+    mtype = "image/png" if ext == ".png" else "image/jpeg" if ext in (".jpg", ".jpeg") else "video/mp4"
+    return FileResponse(str(target), media_type=mtype)
 
 
 # ---------------- AUTHENTICATION & APPROVAL GATE ---------------- #
@@ -2546,6 +2548,46 @@ async def dismiss_reel_publish_errors(
     conn.commit()
     updated = conn.execute("SELECT * FROM reels WHERE id = ?", (reel_id,)).fetchone()
     conn.close()
+    return _serialize_reel(updated, include_logs=True)
+
+
+@app.post("/api/reels/{reel_id}/cover")
+async def upload_custom_reel_cover(
+    reel_id: int,
+    cover: UploadFile = File(...),
+    user: Dict[str, Any] = Depends(require_approved_user),
+) -> Dict[str, Any]:
+    """Replaces a reel's cover thumbnail (cover.png) with a user-uploaded custom image for YT/FB/IG."""
+    conn = get_connection()
+    row = conn.execute("SELECT * FROM reels WHERE id = ? AND user_id = ?", (reel_id, user["id"])).fetchone()
+    if not row:
+        conn.close()
+        raise HTTPException(404, "Reel not found")
+
+    raw_bytes = await cover.read()
+    if not raw_bytes or len(raw_bytes) > 15 * 1024 * 1024:
+        conn.close()
+        raise HTTPException(400, "Cover image must be a valid image under 15 MB.")
+
+    rdir = MEDIA_DIR / f"reel_{reel_id}"
+    rdir.mkdir(parents=True, exist_ok=True)
+    cfile = rdir / "cover.png"
+    try:
+        import io
+        from PIL import Image
+
+        with Image.open(io.BytesIO(raw_bytes)) as im:
+            im.convert("RGB").save(cfile, format="PNG", optimize=True)
+    except Exception:
+        conn.close()
+        raise HTTPException(400, "Unsupported image file — please upload a PNG, JPG, or WebP image.")
+
+    rel_c = f"/media/reel_{reel_id}/cover.png"
+    conn.execute("UPDATE reels SET cover_path = ?, updated_at = ? WHERE id = ?", (rel_c, utc_now(), reel_id))
+    conn.commit()
+    updated = conn.execute("SELECT * FROM reels WHERE id = ?", (reel_id,)).fetchone()
+    conn.close()
+    log_pipeline(reel_id, "Cover Designer", "completed", "Custom cover thumbnail uploaded ✓")
     return _serialize_reel(updated, include_logs=True)
 
 

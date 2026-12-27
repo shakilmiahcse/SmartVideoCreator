@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import io
 import os
 from datetime import datetime
 from pathlib import Path
@@ -11,6 +12,42 @@ import httpx
 
 from app.database import MEDIA_DIR
 from app.services.auth_service import create_access_token
+
+
+def _resolve_cover_file(reel: Dict[str, Any]) -> Optional[Path]:
+    cp = (reel.get("cover_path") or "").strip()
+    if cp:
+        rel = cp.lstrip("/")
+        if rel.startswith("media/"):
+            rel = rel[len("media/"):]
+        candidate = (MEDIA_DIR / rel).resolve()
+        if candidate.is_file():
+            return candidate
+    if reel.get("id"):
+        for name in ("cover.png", "cover.jpg", "cover.jpeg"):
+            fb = MEDIA_DIR / f"reel_{reel['id']}" / name
+            if fb.is_file():
+                return fb
+    return None
+
+
+def _cover_to_jpeg_bytes(cover_path: Path) -> bytes:
+    """Converts cover PNG/JPG to optimized JPEG (<2 MB, YouTube/Facebook thumbnail safe)."""
+    try:
+        from PIL import Image
+
+        with Image.open(cover_path) as im:
+            rgb = im.convert("RGB")
+            buf = io.BytesIO()
+            rgb.save(buf, format="JPEG", quality=90, optimize=True)
+            data = buf.getvalue()
+            if len(data) > 1_900_000:
+                buf = io.BytesIO()
+                rgb.save(buf, format="JPEG", quality=76, optimize=True)
+                data = buf.getvalue()
+            return data
+    except Exception:
+        return cover_path.read_bytes()
 
 
 def _get_public_base_url() -> str:
@@ -232,10 +269,41 @@ async def upload_to_youtube_shorts(reel: Dict[str, Any], settings: Dict[str, str
 
             up_data = up_r.json()
             vid_id = up_data.get("id", "")
+            cover_uploaded = False
+            cover_note = ""
+
+            # Step 3: Upload custom cover thumbnail (cover.png -> JPEG <2MB) via YouTube Thumbnails API
+            cfile = _resolve_cover_file(reel)
+            if vid_id and cfile:
+                try:
+                    jpeg_bytes = _cover_to_jpeg_bytes(cfile)
+                    th_r = await client.post(
+                        "https://www.googleapis.com/upload/youtube/v3/thumbnails/set",
+                        params={"videoId": vid_id, "uploadType": "media"},
+                        headers={
+                            "Authorization": f"Bearer {access_token}",
+                            "Content-Type": "image/jpeg",
+                        },
+                        content=jpeg_bytes,
+                    )
+                    if th_r.status_code in (200, 201):
+                        cover_uploaded = True
+                    else:
+                        msg = th_r.text[:160]
+                        try:
+                            msg = th_r.json().get("error", {}).get("message", msg)
+                        except Exception:
+                            pass
+                        cover_note = f"Cover skipped by YouTube ({th_r.status_code}): {msg}"
+                except Exception as exc:
+                    cover_note = f"Cover upload skipped: {str(exc)[:120]}"
+
             return {
                 "ok": True,
                 "video_id": vid_id,
                 "url": f"https://youtube.com/shorts/{vid_id}" if vid_id else "",
+                "cover_uploaded": cover_uploaded,
+                "cover_note": cover_note,
                 "status": "uploaded_live",
             }
     except Exception as exc:
@@ -300,10 +368,24 @@ async def upload_to_facebook_reels(reel: Dict[str, Any], settings: Dict[str, str
             )
             d3 = s3.json()
             if s3.status_code == 200 and d3.get("success"):
+                cover_uploaded = False
+                cfile = _resolve_cover_file(reel)
+                if vid_id and cfile:
+                    try:
+                        jpeg_bytes = _cover_to_jpeg_bytes(cfile)
+                        th_r = await client.post(
+                            f"https://graph.facebook.com/v20.0/{vid_id}/thumbnails",
+                            data={"is_preferred": "true", "access_token": token},
+                            files={"source": ("cover.jpg", jpeg_bytes, "image/jpeg")},
+                        )
+                        cover_uploaded = th_r.status_code == 200
+                    except Exception:
+                        pass
                 return {
                     "ok": True,
                     "video_id": vid_id,
                     "url": f"https://www.facebook.com/reel/{vid_id}",
+                    "cover_uploaded": cover_uploaded,
                     "status": "uploaded_live",
                 }
             err = d3.get("error", {}).get("message", f"HTTP {s3.status_code}")
@@ -345,16 +427,25 @@ async def upload_to_instagram_reels(reel: Dict[str, Any], settings: Dict[str, st
 
     try:
         async with httpx.AsyncClient(timeout=60) as client:
-            # Step 1: Create Reels media container
+            # Step 1: Create Reels media container (with custom cover_url if cover.png exists!)
+            container_data: Dict[str, str] = {
+                "media_type": "REELS",
+                "video_url": public_url,
+                "caption": caption,
+                "share_to_feed": "true",
+                "access_token": token,
+            }
+            cfile = _resolve_cover_file(reel)
+            if cfile:
+                cov_url = build_signed_public_video_url(int(reel.get("id") or 0), cfile.name)
+                if cov_url:
+                    container_data["cover_url"] = cov_url
+
             c_r = await client.post(
-                f"{graph_host}/{ig_id}/media",
-                data={
-                    "media_type": "REELS",
-                    "video_url": public_url,
-                    "caption": caption,
-                    "share_to_feed": "true",
-                    "access_token": token,
-                },
+                f"https://graph.facebook.com/v20.0/{ig_id}/media"
+                if settings.get("instagram_auth_type", "fb_login") != "ig_login"
+                else f"https://graph.instagram.com/v20.0/{ig_id}/media",
+                data=container_data,
             )
             c_data = c_r.json()
             if c_r.status_code != 200 or not c_data.get("id"):

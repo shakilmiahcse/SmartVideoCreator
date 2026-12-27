@@ -1,14 +1,17 @@
 import React, { useState } from 'react';
 import {
+  ArrowRight,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Clapperboard,
   Cpu,
   FileText,
+  Film,
   Mic,
   Radio,
   Settings2,
+  ShieldCheck,
 } from 'lucide-react';
 import type { HealthData } from '../../types';
 
@@ -18,57 +21,164 @@ interface Props {
   onOpenSettings: () => void;
 }
 
-const APP_MAP: Array<{ key: string; label: string; group: 'ai' | 'social' }> = [
-  { key: 'anthropic_api_key', label: 'Claude', group: 'ai' },
-  { key: 'gemini_api_key', label: 'Gemini', group: 'ai' },
-  { key: 'openai_api_key', label: 'OpenAI', group: 'ai' },
-  { key: 'elevenlabs_api_key', label: 'ElevenLabs', group: 'ai' },
-  { key: 'facebook_page_access_token', label: 'Facebook', group: 'social' },
-  { key: 'meta_access_token', label: 'Instagram', group: 'social' },
-  { key: 'youtube_api_key', label: 'YouTube', group: 'social' },
-  { key: 'tiktok_access_token', label: 'TikTok', group: 'social' },
-  { key: 'telegram_bot_token', label: 'Telegram', group: 'social' },
-  { key: 'postiz_api_key', label: 'Postiz', group: 'social' },
-];
+interface FallbackStep {
+  name: string;
+  state: 'active' | 'ready' | 'missing' | 'fallback';
+  note?: string;
+}
 
 export const ActiveEnginesBar: React.FC<Props> = ({ health, langUI, onOpenSettings }) => {
   const [expanded, setExpanded] = useState(true);
   const configured = new Set(health?.configured_apis || []);
   const llmProv = (health?.active_llm?.provider || 'local_smart').toLowerCase();
+  const llmModel = health?.active_llm?.model || '';
   const hasLiveLlm = !llmProv.startsWith('local') && llmProv !== '';
-  const hasProVoice = health?.tts_provider === 'elevenlabs' && configured.has('elevenlabs_api_key');
-  const hasAiArt =
-    (health?.image_provider === 'gemini_imagen' && configured.has('gemini_api_key')) ||
-    (health?.image_provider === 'openai_image' && configured.has('openai_api_key'));
 
-  const connectedApps = APP_MAP.filter((a) => configured.has(a.key));
+  const hasClaude = configured.has('anthropic_api_key');
+  const hasGemini = configured.has('gemini_api_key');
+  const hasOpenAI = configured.has('openai_api_key');
+  const hasEleven = configured.has('elevenlabs_api_key');
+  const hasYT = configured.has('youtube_refresh_token') || configured.has('youtube_api_key');
+  const hasFB = configured.has('facebook_page_access_token');
+  const hasIG = configured.has('meta_access_token');
+  const hasTT = configured.has('tiktok_access_token');
+  const hasTG = configured.has('telegram_bot_token');
+  const hasHub = configured.has('upload_post_api_key') || configured.has('postiz_api_key') || configured.has('custom_webhook_url');
 
-  const llmName =
-    llmProv === 'claude'
-      ? 'Claude Live API'
-      : llmProv === 'gemini'
-      ? 'Google Gemini API'
-      : llmProv === 'openai'
-      ? 'OpenAI GPT API'
-      : langUI === 'bn'
-      ? 'বিল্ট-ইন স্মার্ট ইঞ্জিন (ফ্রি)'
-      : 'Built-in Smart Engine (Free)';
+  const voiceProv = (health?.tts_provider || 'edge_tts').toLowerCase();
+  const activeVoice =
+    voiceProv === 'elevenlabs' && hasEleven
+      ? 'elevenlabs'
+      : voiceProv === 'openai_tts' && hasOpenAI
+      ? 'openai_tts'
+      : 'edge_tts';
 
-  const voiceName = hasProVoice
-    ? 'ElevenLabs Pro Voice + BGM'
-    : langUI === 'bn'
-    ? 'ফ্রি নিউরাল ভয়েস (EN/বাংলা) + BGM'
-    : 'Free Neural Voice (EN/BN) + BGM';
+  const imgProv = (health?.image_provider || 'motion_cards').toLowerCase();
+  const activeVisual =
+    imgProv === 'gemini_imagen' && hasGemini
+      ? 'gemini_imagen'
+      : imgProv === 'openai_image' && hasOpenAI
+      ? 'openai_image'
+      : 'local_vector';
 
-  const visualName = hasAiArt
-    ? langUI === 'bn'
-      ? 'AI আর্টওয়ার্ক + HD ভিডিও'
-      : 'AI Artwork + HD Studio'
-    : langUI === 'bn'
-    ? 'লোকাল HD মোশন গ্রাফিক্স (ফ্রি)'
-    : 'Built-in HD Motion Graphics (Free)';
+  const stages: Array<{
+    num: string;
+    title: string;
+    agent: string;
+    icon: React.ComponentType<{ className?: string }>;
+    chain: FallbackStep[];
+    summary: string;
+  }> = [
+    {
+      num: '01',
+      title: langUI === 'bn' ? 'স্ক্রিপ্ট, হুক ও ফ্যাক্ট-চেক' : 'Script, Hook & Fact-Check',
+      agent: 'Strategy + Writer + Fact-Check QA',
+      icon: FileText,
+      chain: [
+        { name: 'Claude', state: llmProv === 'claude' ? 'active' : hasClaude ? 'ready' : 'missing' },
+        {
+          name: llmProv === 'gemini' && llmModel ? `Gemini (${llmModel})` : 'Gemini 3.5',
+          state: llmProv === 'gemini' ? 'active' : hasGemini ? 'ready' : 'missing',
+        },
+        { name: 'OpenAI', state: llmProv === 'openai' ? 'active' : hasOpenAI ? 'ready' : 'missing' },
+        {
+          name: langUI === 'bn' ? 'বিল্ট-ইন স্মার্ট (ফ্রি)' : 'Built-in Smart (Free)',
+          state: !hasLiveLlm ? 'active' : 'fallback',
+        },
+      ],
+      summary: hasLiveLlm
+        ? langUI === 'bn'
+          ? 'কানেক্টেড AI কাজ করছে; বন্ধ হলে পরেরটি অটো চলবে'
+          : 'Live AI active; auto-falls back if quota/key fails'
+        : langUI === 'bn'
+        ? 'API ছাড়াই বিল্ট-ইন ফ্রি ইঞ্জিন কাজ করছে'
+        : 'Running 100% free via built-in smart fallback',
+    },
+    {
+      num: '02',
+      title: langUI === 'bn' ? 'ভয়েসওভার ও ব্যাকগ্রাউন্ড মিউজিক' : 'Voiceover & Auto-Duck BGM',
+      agent: 'Voiceover + Timing + BGM Agent',
+      icon: Mic,
+      chain: [
+        { name: 'ElevenLabs', state: activeVoice === 'elevenlabs' ? 'active' : hasEleven ? 'ready' : 'missing' },
+        { name: 'OpenAI TTS', state: activeVoice === 'openai_tts' ? 'active' : hasOpenAI ? 'ready' : 'missing' },
+        {
+          name: langUI === 'bn' ? 'Edge Neural (ফ্রি EN/বাংলা)' : 'Edge Neural (Free EN/BN)',
+          state: activeVoice === 'edge_tts' ? 'active' : 'fallback',
+        },
+      ],
+      summary:
+        activeVoice === 'edge_tts'
+          ? langUI === 'bn'
+            ? 'ফ্রি নিউরাল ভয়েস + অটো-ডাকিং মিউজিক চালু'
+            : 'Free Neural EN/BN voice + auto-ducked BGM active'
+          : langUI === 'bn'
+          ? 'প্রো ভয়েস চালু; এরর হলে ফ্রি Edge-TTS অটো চলবে'
+          : 'Pro voice active; auto-falls back to free Edge-TTS',
+    },
+    {
+      num: '03',
+      title: langUI === 'bn' ? 'সিন ভিজুয়াল ও কভার ডিজাইন' : 'Scene Visuals & Cover Art',
+      agent: 'Visual Designer + Frame QA Agent',
+      icon: Clapperboard,
+      chain: [
+        { name: 'Gemini Imagen', state: activeVisual === 'gemini_imagen' ? 'active' : hasGemini ? 'ready' : 'missing' },
+        { name: 'OpenAI Art', state: activeVisual === 'openai_image' ? 'active' : hasOpenAI ? 'ready' : 'missing' },
+        {
+          name: langUI === 'bn' ? 'লোকাল HD ভেক্টর (ফ্রি)' : 'Local HD Vector (Free)',
+          state: activeVisual === 'local_vector' ? 'active' : 'fallback',
+        },
+      ],
+      summary: langUI === 'bn'
+        ? 'প্রতিটি সিন + ইউটিউব/রিলস কভার (1080×1920) তৈরি'
+        : 'Renders 1080×1920 scenes + custom Cover Thumbnail',
+    },
+    {
+      num: '04',
+      title: langUI === 'bn' ? 'ভিডিও এডিটিং ও ক্যাপশন' : 'Video Render & Captions',
+      agent: 'FFmpeg Compositor Engine',
+      icon: Film,
+      chain: [
+        { name: 'FFmpeg H.264', state: health?.ffmpeg_available ? 'active' : 'missing' },
+        { name: 'ASS Captions', state: 'active' },
+        { name: 'Auto-Duck Mix', state: 'active' },
+      ],
+      summary: langUI === 'bn'
+        ? 'লোকাল সার্ভারে ফ্রি 1080×1920 @ 30fps MP4 রেন্ডার'
+        : 'Always runs locally — zero render fees or watermarks',
+    },
+    {
+      num: '05',
+      title: langUI === 'bn' ? 'পাবলিশ ও ২৪/৭ রিকভারি' : 'Multi-Channel & 24/7 Watchdog',
+      agent: 'Publisher + Telegram Watchdog',
+      icon: Radio,
+      chain: [
+        { name: 'YouTube', state: hasYT ? 'active' : 'missing' },
+        { name: 'Facebook', state: hasFB ? 'active' : 'missing' },
+        { name: 'Instagram', state: hasIG ? 'active' : 'missing' },
+        { name: 'TikTok', state: hasTT ? 'active' : 'missing' },
+        { name: 'Telegram', state: hasTG ? 'active' : 'missing' },
+        ...(hasHub ? [{ name: 'Hub/Webhook', state: 'active' as const }] : []),
+        { name: 'MP4 Download', state: 'fallback' },
+      ],
+      summary: langUI === 'bn'
+        ? 'কোনো চ্যানেল ফেইল করলে টেলিগ্রামে অ্যালার্ট ও ১-ট্যাপ রিট্রাই'
+        : 'Auto-publishes + alerts Telegram with 1-tap retry on failure',
+    },
+  ];
 
-  const pubCount = connectedApps.filter((a) => a.group === 'social').length;
+  const pillClass = (st: FallbackStep['state']) => {
+    if (st === 'active') {
+      return 'border-emerald-500/50 bg-emerald-500/15 text-emerald-400 font-extrabold';
+    }
+    if (st === 'ready') {
+      return 'border-sky-500/40 bg-sky-500/10 text-sky-400 font-bold';
+    }
+    if (st === 'fallback') {
+      return 'border-[#C8FF00]/45 bg-[#C8FF00]/10 text-[#C8FF00] font-bold';
+    }
+    return 'border-slate-800 bg-[#0A0D14] text-slate-500 line-through decoration-slate-600/60';
+  };
 
   return (
     <div className="rounded-2xl border border-slate-800 bg-[#10141F] overflow-hidden shadow-sm">
@@ -80,29 +190,26 @@ export const ActiveEnginesBar: React.FC<Props> = ({ health, langUI, onOpenSettin
           </div>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-extrabold text-white">
-                {langUI === 'bn' ? 'অ্যাক্টিভ ভিডিও ইঞ্জিন ও কানেক্টেড API স্ট্যাটাস' : 'Active Video Engines & Connected APIs'}
+              <span className="text-sm font-extrabold text-white">
+                {langUI === 'bn'
+                  ? 'ভিডিও জেনারেশন এজেন্ট ও অটো-ফলব্যাক ম্যাপ'
+                  : 'AI Agents, Tools & Auto-Fallback Blueprint'}
               </span>
-              {hasLiveLlm ? (
-                <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/35 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-400">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                  {langUI === 'bn' ? 'লাইভ API চালু' : 'LIVE API MODE'}
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/35 bg-amber-500/12 px-2 py-0.5 text-[10px] font-bold text-amber-400">
-                  <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
-                  {langUI === 'bn' ? 'API ছাড়াই বিল্ট-ইন ফ্রি মোড চালু' : 'ZERO-API BUILT-IN MODE'}
-                </span>
-              )}
+              <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/35 bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-bold text-emerald-400">
+                <ShieldCheck className="h-3 w-3" />
+                {hasLiveLlm
+                  ? langUI === 'bn'
+                    ? `লাইভ AI (${llmProv.toUpperCase()}) + অটো-ফলব্যাক`
+                    : `LIVE AI (${llmProv.toUpperCase()}) + AUTO-FALLBACK`
+                  : langUI === 'bn'
+                  ? '১০০% ফ্রি বিল্ট-ইন অটো-ফলব্যাক চালু'
+                  : '100% FREE BUILT-IN FALLBACK ACTIVE'}
+              </span>
             </div>
             <p className="text-[11px] text-slate-400">
-              {hasLiveLlm
-                ? langUI === 'bn'
-                  ? `আপনার কানেক্টেড API (${connectedApps.map((a) => a.label).join(', ')}) দিয়ে লাইভ জেনারেশন চলছে।`
-                  : `Running live with your connected apps: ${connectedApps.map((a) => a.label).join(', ')}.`
-                : langUI === 'bn'
-                ? 'কোনো API ছাড়াই আপনার টপিক, হুক ব্যাংক, ফ্রি বাংলা/ইংরেজি ভয়েস ও লোকাল HD গ্রাফিক্স দিয়ে রিল তৈরি হচ্ছে। AI API যুক্ত করলে কাস্টম স্ক্রিপ্ট আরও স্মার্ট হবে।'
-                : 'Works with zero APIs using your Topic, Hook Bank, Lessons, Free EN/BN Voice & Local HD Motion Graphics. Connect Claude/Gemini anytime to upgrade to live AI writing.'}
+              {langUI === 'bn'
+                ? 'কোন এজেন্ট কোন টুল ব্যবহার করছে এবং কোনো API না থাকলে বা ক্রেডিট শেষ হলে কোন বিকল্প (Fallback) অটোমেটিক কাজ করবে তা এখানে দেখুন।'
+                : 'See which agent & tool runs each step — if any paid API is missing or out of credits, the next fallback takes over automatically.'}
             </p>
           </div>
         </div>
@@ -111,136 +218,86 @@ export const ActiveEnginesBar: React.FC<Props> = ({ health, langUI, onOpenSettin
           <button
             type="button"
             onClick={onOpenSettings}
-            className="inline-flex items-center gap-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-[11px] font-bold text-[#C8FF00] hover:border-[#C8FF00]/60 cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-bold text-[#C8FF00] hover:border-[#C8FF00]/60 cursor-pointer"
           >
             <Settings2 className="h-3.5 w-3.5" />
-            {langUI === 'bn' ? 'API কানেক্ট' : 'Connect APIs'}
+            {langUI === 'bn' ? 'কনফিগার করুন' : 'Configure'}
           </button>
           <button
             type="button"
             onClick={() => setExpanded((e) => !e)}
             className="rounded-xl border border-slate-800 bg-[#0A0D14] p-1.5 text-slate-400 hover:text-white cursor-pointer"
-            title={expanded ? 'Hide details' : 'Show engine details'}
+            title={expanded ? 'Collapse' : 'Expand'}
           >
             {expanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
           </button>
         </div>
       </div>
 
-      {/* Visual 4-Engine Breakdown + Connected Apps Matrix */}
       {expanded && (
-        <div className="border-t border-slate-800/80 bg-[#0A0D14] px-4 py-3.5 space-y-3">
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
-            {[
-              {
-                title: langUI === 'bn' ? '১. স্ক্রিপ্ট ও হুক' : '1. Script & Hooks',
-                engine: llmName,
-                live: hasLiveLlm,
-                sub: hasLiveLlm
-                  ? langUI === 'bn'
-                    ? 'লাইভ AI স্ক্রিপ্ট + ফ্যাক্ট-চেক'
-                    : 'Live AI writer + fact-check'
-                  : langUI === 'bn'
-                  ? 'হুক ব্যাংক + লেসন টেমপ্লেট ভিত্তিক'
-                  : 'Built-in Hook Bank + Lessons',
-                icon: FileText,
-              },
-              {
-                title: langUI === 'bn' ? '২. ভয়েস ও মিউজিক' : '2. Voice & BGM',
-                engine: voiceName,
-                live: true,
-                sub: hasProVoice
-                  ? 'ElevenLabs Studio'
-                  : langUI === 'bn'
-                  ? 'সম্পূর্ণ ফ্রি · অটো-ডাকিং মিউজিক'
-                  : '100% Free · Auto-ducked BGM',
-                icon: Mic,
-              },
-              {
-                title: langUI === 'bn' ? '৩. ভিজুয়াল ও ভিডিও' : '3. Visuals & Export',
-                engine: visualName,
-                live: true,
-                sub: hasAiArt
-                  ? 'AI Artwork + HD Video'
-                  : langUI === 'bn'
-                  ? 'লোকাল 1080×1920 + ক্যাপশন'
-                  : 'Local 1080×1920 + Captions',
-                icon: Clapperboard,
-              },
-              {
-                title: langUI === 'bn' ? '৪. পাবলিশ ও রিমোট' : '4. Publish & Remote',
-                engine:
-                  pubCount > 0
-                    ? `${pubCount} ${langUI === 'bn' ? 'চ্যানেল কানেক্টেড' : 'Channels Live'}`
-                    : langUI === 'bn'
-                    ? 'প্রিভিউ ও কিউ মোড'
-                    : 'Preview & Queue Mode',
-                live: pubCount > 0,
-                sub:
-                  pubCount > 0
-                    ? langUI === 'bn'
-                      ? 'অটো-পোস্ট ও টেলিগ্রাম রেডি'
-                      : 'Auto-post & remote ready'
-                    : langUI === 'bn'
-                    ? 'ডাউনলোড রেডি · API দিলে অটো-পোস্ট'
-                    : 'MP4 ready · Connect API to auto-post',
-                icon: Radio,
-              },
-            ].map((card) => {
-              const Icon = card.icon;
-              return (
-                <div
-                  key={card.title}
-                  className="rounded-xl border border-slate-800 bg-[#10141F] p-3 space-y-1"
-                >
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                      <Icon className="h-3 w-3 text-[#C8FF00]" />
-                      {card.title}
-                    </span>
-                    <span
-                      className={`h-2 w-2 rounded-full ${
-                        card.live ? 'bg-emerald-400' : 'bg-amber-400'
-                      }`}
-                    />
-                  </div>
-                  <div className="truncate text-xs font-extrabold text-white">{card.engine}</div>
-                  <div className="truncate text-[10px] text-slate-400">{card.sub}</div>
-                </div>
-              );
-            })}
+        <div className="border-t border-slate-800/80 bg-[#0A0D14] p-4 space-y-3">
+          {/* Legend */}
+          <div className="flex flex-wrap items-center gap-3 text-[11px]">
+            <span className="inline-flex items-center gap-1.5 font-bold text-emerald-400">
+              <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
+              {langUI === 'bn' ? 'এখন চলছে (Active)' : 'Active Now'}
+            </span>
+            <span className="inline-flex items-center gap-1.5 font-bold text-sky-400">
+              <span className="h-2 w-2 rounded-full bg-sky-400" />
+              {langUI === 'bn' ? 'কানেক্টেড ব্যাকআপ' : 'Ready Backup'}
+            </span>
+            <span className="inline-flex items-center gap-1.5 font-bold text-[#C8FF00]">
+              <span className="h-2 w-2 rounded-full bg-[#C8FF00]" />
+              {langUI === 'bn' ? 'অটো ফ্রি বিকল্প (Fallback)' : 'Guaranteed Free Fallback'}
+            </span>
+            <span className="inline-flex items-center gap-1.5 font-semibold text-slate-500">
+              <span className="h-2 w-2 rounded-full bg-slate-600" />
+              {langUI === 'bn' ? 'সেট নেই (স্কিপড)' : 'Not Set (Skipped)'}
+            </span>
           </div>
 
-          {/* Visual Per-App Connection Status Strip */}
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="mr-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-              {langUI === 'bn' ? 'অ্যাপ স্ট্যাটাস:' : 'Apps:'}
-            </span>
-            {APP_MAP.map((app) => {
-              const on = configured.has(app.key);
+          {/* 5-Stage Visual Fallback Blueprint Cards */}
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-5">
+            {stages.map((st) => {
+              const Icon = st.icon;
               return (
-                <button
-                  key={app.key}
-                  type="button"
+                <div
+                  key={st.num}
                   onClick={onOpenSettings}
-                  title={
-                    on
-                      ? `${app.label}: Connected & Active ✓`
-                      : `${app.label}: Not connected yet — click to connect in Settings`
-                  }
-                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-bold transition cursor-pointer ${
-                    on
-                      ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-400'
-                      : 'border-slate-800 bg-[#10141F] text-slate-500 hover:border-slate-700 hover:text-slate-300'
-                  }`}
+                  className="flex flex-col justify-between gap-2.5 rounded-2xl border border-slate-800 bg-[#10141F] p-3.5 transition hover:border-[#C8FF00]/45 cursor-pointer"
                 >
-                  {on ? (
-                    <CheckCircle2 className="h-2.5 w-2.5 text-emerald-400" />
-                  ) : (
-                    <span className="h-1.5 w-1.5 rounded-full bg-slate-600" />
-                  )}
-                  <span>{app.label}</span>
-                </button>
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-extrabold text-[#C8FF00]">
+                        <Icon className="h-3.5 w-3.5" />
+                        {st.num}
+                      </span>
+                      <span className="truncate text-[10px] font-semibold text-slate-400">{st.agent}</span>
+                    </div>
+                    <div className="text-xs font-extrabold text-white">{st.title}</div>
+
+                    {/* Visual Primary -> Fallback Chain */}
+                    <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                      {st.chain.map((step, idx) => (
+                        <React.Fragment key={step.name}>
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[10px] ${pillClass(
+                              step.state
+                            )}`}
+                          >
+                            {step.state === 'active' && <CheckCircle2 className="h-2.5 w-2.5 shrink-0" />}
+                            <span>{step.name}</span>
+                          </span>
+                          {idx < st.chain.length - 1 && st.num !== '04' && st.num !== '05' && (
+                            <ArrowRight className="h-2.5 w-2.5 shrink-0 text-slate-600" />
+                          )}
+                        </React.Fragment>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="border-t border-slate-800/80 pt-2 text-[10px] text-slate-400">{st.summary}</div>
+                </div>
               );
             })}
           </div>

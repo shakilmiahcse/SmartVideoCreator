@@ -372,6 +372,31 @@ export const api = {
     }),
   dismissPublishErrors: (id: number) =>
     request<ReelItem>(`/api/reels/${id}/dismiss-publish-errors`, { method: 'POST' }),
+  uploadReelCover: async (id: number, file: File): Promise<ReelItem> => {
+    const fd = new FormData();
+    fd.append('cover', file);
+    const token = getStoredToken();
+    const wsId = getStoredWorkspaceId();
+    const headers: Record<string, string> = {};
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+    if (wsId) headers['X-Workspace-Id'] = String(wsId);
+    const res = await fetch(`/api/reels/${id}/cover`, {
+      method: 'POST',
+      credentials: 'include',
+      headers,
+      body: fd,
+    });
+    if (!res.ok) {
+      let msg = `HTTP ${res.status}`;
+      try {
+        msg = (await res.json()).detail || msg;
+      } catch {
+        // ignore
+      }
+      throw new Error(msg);
+    }
+    return res.json() as Promise<ReelItem>;
+  },
   sendTelegramDailyReport: () =>
     request<{ ok: boolean; sent: boolean; message: string }>('/api/telegram/send-daily-report', { method: 'POST' }),
   sendTelegram: (id: number) =>

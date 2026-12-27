@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { Calendar, Clock, FileText, Loader2, Music, RefreshCw, Save } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Calendar, Clock, FileText, Image as ImageIcon, Loader2, Music, RefreshCw, Save } from 'lucide-react';
 import { api } from '../../api';
 import type { ReelItem, ReelScene } from '../../types';
 import { DetailModal } from './DetailModal';
@@ -35,6 +35,9 @@ export const QuickEditReelModal: React.FC<Props> = ({ reel, langUI, onClose, onS
   const [tab, setTab] = useState<'details' | 'script'>('details');
   const [saving, setSaving] = useState(false);
   const [rerendering, setRerendering] = useState(false);
+  const [uploadingCover, setUploadingCover] = useState(false);
+  const [coverVersion, setCoverVersion] = useState(0);
+  const coverFileRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (!reel) return;
@@ -94,6 +97,23 @@ export const QuickEditReelModal: React.FC<Props> = ({ reel, langUI, onClose, onS
     } finally {
       setSaving(false);
       setRerendering(false);
+    }
+  };
+
+  const handleCoverFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !reel) return;
+    setUploadingCover(true);
+    try {
+      const updated = await api.uploadReelCover(reel.id, file);
+      setCoverVersion((v) => v + 1);
+      onSaved(updated);
+      swal.toast(langUI === 'bn' ? 'কাস্টম কভার আপডেট হয়েছে ✓' : 'Custom cover thumbnail updated ✓', 'success');
+    } catch (err) {
+      swal.toast(err instanceof Error ? err.message : 'Cover upload failed', 'danger');
+    } finally {
+      setUploadingCover(false);
+      if (coverFileRef.current) coverFileRef.current.value = '';
     }
   };
 
@@ -247,7 +267,24 @@ export const QuickEditReelModal: React.FC<Props> = ({ reel, langUI, onClose, onS
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 {PLATFORM_META.map((ch) => {
                   const on = platforms.includes(ch.id);
-                  return (
+                  const handleCoverFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !reel) return;
+    setUploadingCover(true);
+    try {
+      const updated = await api.uploadReelCover(reel.id, file);
+      setCoverVersion((v) => v + 1);
+      onSaved(updated);
+      swal.toast(langUI === 'bn' ? 'কাস্টম কভার আপডেট হয়েছে ✓' : 'Custom cover thumbnail updated ✓', 'success');
+    } catch (err) {
+      swal.toast(err instanceof Error ? err.message : 'Cover upload failed', 'danger');
+    } finally {
+      setUploadingCover(false);
+      if (coverFileRef.current) coverFileRef.current.value = '';
+    }
+  };
+
+  return (
                     <button
                       key={ch.id}
                       type="button"
@@ -264,6 +301,49 @@ export const QuickEditReelModal: React.FC<Props> = ({ reel, langUI, onClose, onS
                   );
                 })}
               </div>
+            </div>
+
+            {/* Custom Cover Thumbnail Uploader */}
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-[#0A0D14] p-3">
+              <div className="flex items-center gap-3">
+                <div className="h-14 w-9 shrink-0 overflow-hidden rounded-lg border border-slate-700 bg-black">
+                  {reel.cover_path ? (
+                    <img
+                      src={`${reel.cover_path}?v=${coverVersion}&t=${encodeURIComponent(reel.updated_at || '')}`}
+                      alt="Cover"
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <div className="flex h-full w-full items-center justify-center text-slate-600">
+                      <ImageIcon className="h-4 w-4" />
+                    </div>
+                  )}
+                </div>
+                <div>
+                  <div className="text-xs font-bold text-white">
+                    {langUI === 'bn' ? 'কভার থাম্বনেইল (YouTube / FB / IG)' : 'Cover Thumbnail (YouTube / FB / IG)'}
+                  </div>
+                  <div className="text-[11px] text-slate-400">
+                    {langUI === 'bn' ? 'নিজের তৈরি কাস্টম PNG/JPG কভার আপলোড করুন' : 'Replace with your own Canva/Photoshop PNG or JPG cover'}
+                  </div>
+                </div>
+              </div>
+              <input
+                ref={coverFileRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                onChange={handleCoverFileChange}
+                className="hidden"
+              />
+              <button
+                type="button"
+                disabled={uploadingCover}
+                onClick={() => coverFileRef.current?.click()}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#C8FF00]/50 bg-[#C8FF00]/15 px-3.5 py-2 text-xs font-bold text-[#C8FF00] hover:bg-[#C8FF00]/25 cursor-pointer"
+              >
+                {uploadingCover ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ImageIcon className="h-3.5 w-3.5" />}
+                {langUI === 'bn' ? 'নতুন কভার আপলোড' : 'Upload Cover'}
+              </button>
             </div>
 
             {/* Background Music Mood (with Auto-Ducking) */}

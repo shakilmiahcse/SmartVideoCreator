@@ -28,6 +28,7 @@ import type { HealthData, HookItem, ReelItem, TabKey, TopicItem } from '../types
 import { StatusPill } from './DashboardView';
 import { ActiveEnginesBar } from './ui/ActiveEnginesBar';
 import { BGM_OPTIONS, QuickEditReelModal } from './ui/QuickEditReelModal';
+import { ReelChannelPreview } from './ui/ReelChannelPreview';
 import { Select2 } from './ui/Select2';
 import { PLATFORM_META, SocialBadgeIcon } from './ui/SocialIcons';
 import { useSwal } from './ui/SweetAlert';
@@ -1092,101 +1093,14 @@ export const ReelStudioView: React.FC<Props> = ({
               )}
 
               {inspectorTab === 'preview' && (
-                <div className="grid grid-cols-1 gap-5 md:grid-cols-12">
-                  <div className="flex flex-col items-center md:col-span-6">
-                    <div className="mb-2 flex gap-1.5">
-                      <button
-                        onClick={() => setPreviewMode('video')}
-                        className={`rounded-lg px-3 py-1 text-[11px] font-bold cursor-pointer ${
-                          previewMode === 'video' ? 'bg-[#C8FF00] text-slate-950' : 'bg-slate-900 text-slate-400'
-                        }`}
-                      >
-                        MP4
-                      </button>
-                      <button
-                        onClick={() => setPreviewMode('cover')}
-                        className={`rounded-lg px-3 py-1 text-[11px] font-bold cursor-pointer ${
-                          previewMode === 'cover' ? 'bg-[#C8FF00] text-slate-950' : 'bg-slate-900 text-slate-400'
-                        }`}
-                      >
-                        Cover
-                      </button>
-                    </div>
-                    <div className="relative aspect-[9/16] w-full max-w-[250px] overflow-hidden rounded-[26px] border-4 border-slate-800 bg-black shadow-2xl">
-                      {activeReel.video_path && previewMode === 'video' ? (
-                        <video
-                          key={activeReel.video_path}
-                          src={`${activeReel.video_path}?t=${activeReel.updated_at}#t=0.1`}
-                          preload="metadata"
-                          controls
-                          playsInline
-                          className="h-full w-full bg-black object-contain"
-                        />
-                      ) : activeReel.cover_path ? (
-                        <img
-                          src={`${activeReel.cover_path}?t=${activeReel.updated_at}`}
-                          alt="Cover"
-                          className="h-full w-full object-cover"
-                        />
-                      ) : (
-                        <div className="flex h-full w-full flex-col items-center justify-center p-4">
-                          <Loader2 className="h-8 w-8 animate-spin text-[#C8FF00]" />
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="flex flex-col justify-between space-y-3 md:col-span-6">
-                    <div className="space-y-3">
-                      <div className="grid grid-cols-2 gap-2.5 text-center">
-                        <div className="rounded-xl border border-slate-800 bg-[#0A0D14] p-3">
-                          <div className="font-mono text-lg font-extrabold text-white">
-                            {activeReel.duration_sec ? `${activeReel.duration_sec}s` : `${activeReel.progress}%`}
-                          </div>
-                          <div className="text-[10px] font-semibold text-slate-400">DURATION</div>
-                        </div>
-                        <div className="rounded-xl border border-slate-800 bg-[#0A0D14] p-3">
-                          <div className="font-mono text-lg font-extrabold text-[#C8FF00]">
-                            {activeReel.views > 0 ? activeReel.views.toLocaleString() : activeReel.scheduled_time}
-                          </div>
-                          <div className="text-[10px] font-semibold text-slate-400">
-                            {activeReel.views > 0 ? 'VIEWS' : 'PUBLISH'}
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="rounded-xl border border-slate-800 bg-[#0A0D14] p-3">
-                        <div className="text-[10px] font-bold uppercase text-slate-500">CAPTION</div>
-                        <p className="mt-1 line-clamp-5 whitespace-pre-wrap text-xs text-slate-200">
-                          {activeReel.caption || '...'}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex gap-2">
-                      {activeReel.video_path && (
-                        <a
-                          href={activeReel.video_path}
-                          download={`reelforge_${activeReel.id}.mp4`}
-                          className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-slate-900 border border-slate-700 py-2.5 text-xs font-bold text-white hover:border-[#C8FF00]/60"
-                        >
-                          <Download className="h-3.5 w-3.5 text-[#C8FF00]" />
-                          MP4
-                        </a>
-                      )}
-                      {activeReel.cover_path && (
-                        <a
-                          href={activeReel.cover_path}
-                          download={`reelforge_${activeReel.id}_cover.png`}
-                          className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-slate-900 border border-slate-700 py-2.5 text-xs font-bold text-slate-300 hover:text-white"
-                        >
-                          <ImageIcon className="h-3.5 w-3.5" />
-                          Cover
-                        </a>
-                      )}
-                    </div>
-                  </div>
-                </div>
+                <ReelChannelPreview
+                  reel={activeReel}
+                  langUI={langUI}
+                  onUpdated={(updated) => {
+                    setActiveReel(updated);
+                    onRefreshAll();
+                  }}
+                />
               )}
 
               {inspectorTab === 'script' && (

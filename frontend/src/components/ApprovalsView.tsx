@@ -7,6 +7,7 @@ import { StatusPill } from './DashboardView';
 import { ChartTooltip } from './ui/ChartTooltip';
 import { DetailModal } from './ui/DetailModal';
 import { PaginationBar } from './ui/PaginationBar';
+import { ReelChannelPreview } from './ui/ReelChannelPreview';
 import { SectionBlock } from './ui/SectionBlock';
 import { Select2 } from './ui/Select2';
 import { PLATFORM_META, SocialBadgeIcon } from './ui/SocialIcons';
@@ -634,13 +635,14 @@ export const ApprovalsView: React.FC<Props> = ({ reels, settingsMap, theme, lang
         </SectionBlock>
       )}
 
-      {/* Detail Inspection Modal */}
+      {/* Detail Inspection Modal (Full Video + Cover + Per-Channel Titles & Fact-Check) */}
       <DetailModal
         open={!!inspectReel}
         onClose={() => setInspectReel(null)}
+        maxWidthClass="max-w-4xl"
         badge={inspectReel ? `APPROVAL REVIEW · #${inspectReel.id}` : ''}
         title={inspectReel?.title || ''}
-        subtitle={inspectReel ? `Scheduled: ${inspectReel.scheduled_time}` : ''}
+        subtitle={inspectReel ? `Scheduled: ${inspectReel.scheduled_date || 'Today'} ${inspectReel.scheduled_time}` : ''}
         footer={
           inspectReel && (
             <>
@@ -661,21 +663,29 @@ export const ApprovalsView: React.FC<Props> = ({ reels, settingsMap, theme, lang
         }
       >
         {inspectReel && (
-          <div className="space-y-4">
-            <div className="rounded-xl border border-slate-800 bg-[#0A0D14] p-3.5 text-xs text-slate-200 whitespace-pre-wrap">
-              {inspectReel.caption}
-            </div>
-            <div className="space-y-2">
-              <div className="text-[10px] font-bold uppercase text-slate-400">Fact-Check Audit</div>
-              {inspectReel.fact_checks.map((fc, i) => (
-                <div key={i} className="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-[#0A0D14] px-3 py-2 text-xs">
-                  <span className="text-slate-300">{fc.rewritten_claim || fc.claim}</span>
-                  <span className={fc.status === 'verified' ? 'font-bold text-emerald-400' : 'font-bold text-amber-400'}>
-                    {fc.status.toUpperCase()}
-                  </span>
-                </div>
-              ))}
-            </div>
+          <div className="space-y-5">
+            <ReelChannelPreview
+              reel={inspectReel}
+              langUI={langUI}
+              compact
+              onUpdated={(updated) => {
+                setInspectReel(updated);
+                onRefreshAll();
+              }}
+            />
+            {inspectReel.fact_checks.length > 0 && (
+              <div className="space-y-2 border-t border-slate-800 pt-4">
+                <div className="text-[10px] font-bold uppercase text-slate-400">Fact-Check Audit</div>
+                {inspectReel.fact_checks.map((fc, i) => (
+                  <div key={i} className="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-[#0A0D14] px-3 py-2 text-xs">
+                    <span className="text-slate-300">{fc.rewritten_claim || fc.claim}</span>
+                    <span className={fc.status === 'verified' ? 'font-bold text-emerald-400' : 'font-bold text-amber-400'}>
+                      {fc.status.toUpperCase()}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
       </DetailModal>
