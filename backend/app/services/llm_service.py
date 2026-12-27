@@ -134,6 +134,39 @@ async def call_llm_json(
     return None, "local_smart_demo"
 
 
+def _build_dynamic_agent_context(settings: Dict[str, str]) -> Tuple[str, str]:
+    """Extracts user-configured Dynamic Skills and Knowledge Sources to inject into AI agents."""
+    skills_lines: List[str] = []
+    try:
+        raw_skills = json.loads(settings.get("agent_skills_json") or "[]")
+        if isinstance(raw_skills, list):
+            for sk in raw_skills:
+                if isinstance(sk, dict) and sk.get("enabled", True) and str(sk.get("instruction", "")).strip():
+                    name = str(sk.get("name") or "Skill").strip()
+                    inst = str(sk.get("instruction") or "").strip()
+                    skills_lines.append(f"- [{name}]: {inst}")
+    except Exception:
+        pass
+
+    sources_lines: List[str] = []
+    try:
+        raw_sources = json.loads(settings.get("agent_sources_json") or "[]")
+        if isinstance(raw_sources, list):
+            for src in raw_sources:
+                if isinstance(src, dict) and src.get("enabled", True) and str(src.get("content", "")).strip():
+                    title = str(src.get("title") or "Source").strip()
+                    stype = str(src.get("type") or "fact").upper()
+                    content = str(src.get("content") or "").strip()
+                    sources_lines.append(f"- ({stype}) {title}: {content}")
+    except Exception:
+        pass
+
+    return (
+        "\n".join(skills_lines) if skills_lines else "- Keep pacing crisp, clear, and authentic.",
+        "\n".join(sources_lines) if sources_lines else "- No extra external brand sources attached.",
+    )
+
+
 async def generate_reel_script(
     settings: Dict[str, str],
     topic: str,
@@ -150,11 +183,19 @@ async def generate_reel_script(
     brand_tone = settings.get("brand_tone") or "Punchy, high-retention creator educator"
     target_audience = settings.get("target_audience") or "Creators, founders & AI automation builders"
     custom_rules = settings.get("custom_system_instructions") or ""
+    script_sys = (
+        settings.get("agent_prompt_script")
+        or "You are an elite viral short-form video scriptwriter and AI automation strategist."
+    ).strip()
+    visual_sys = (settings.get("agent_prompt_visual") or "").strip()
+    skills_block, sources_block = _build_dynamic_agent_context(settings)
 
     system_prompt = (
-        f"You are an elite viral short-form video scriptwriter and AI automation strategist. "
-        f"Brand Tone: {brand_tone}. Target Audience: {target_audience}. "
-        f"{custom_rules} Return ONLY valid JSON with no markdown commentary."
+        f"{script_sys}\n"
+        f"Brand Tone: {brand_tone}. Target Audience: {target_audience}.\n"
+        + (f"Visual Direction Skill: {visual_sys}\n" if visual_sys else "")
+        + (f"Additional Brand Rules: {custom_rules}\n" if custom_rules else "")
+        + "Return ONLY valid JSON with no markdown commentary."
     )
     user_prompt = f"""Create a high-retention vertical reel script ({scene_count} scenes).
 Topic: {topic}
@@ -165,6 +206,13 @@ Visual Style: {style}
 CTA Keyword: {cta_keyword}
 Brand Tone: {brand_tone}
 Target Audience: {target_audience}
+
+Active Dynamic Skills (MUST follow):
+{skills_block}
+
+Brand Knowledge Sources & Reference Facts (ground your script in these):
+{sources_block}
+
 Lessons learned from past reels (MUST apply):
 {lessons_block}
 
@@ -311,9 +359,17 @@ async def fact_check_script(
     script_data: Dict[str, Any],
     language: str,
 ) -> Tuple[List[Dict[str, Any]], Dict[str, Any], str]:
-    """Verifies factual claims and rewrites overstated/unsourced claims."""
-    system_prompt = "You are a strict fact-checking editor for short-form social media scripts. Return ONLY valid JSON."
+    """Verifies factual claims and rewrites overstated/unsourced claims using custom prompt & brand sources."""
+    fc_sys = (
+        settings.get("agent_prompt_factcheck")
+        or "You are a strict fact-checking editor for short-form social media scripts."
+    ).strip()
+    _, sources_block = _build_dynamic_agent_context(settings)
+    system_prompt = f"{fc_sys} Return ONLY valid JSON."
     user_prompt = f"""Inspect the following reel script JSON for exaggerated, unverifiable, or unsourced factual claims.
+Trusted Brand Knowledge Sources:
+{sources_block}
+
 Script JSON:
 {json.dumps(script_data, ensure_ascii=False)}
 
@@ -378,13 +434,21 @@ async def generate_analytics_feedback(
     verdict: str,
     language: str,
 ) -> Tuple[Dict[str, Any], str]:
-    system_prompt = "You are a social media growth analyst. Return ONLY valid JSON."
+    an_sys = (
+        settings.get("agent_prompt_analytics")
+        or "You are a social media growth analyst."
+    ).strip()
+    skills_block, _ = _build_dynamic_agent_context(settings)
+    system_prompt = f"{an_sys} Return ONLY valid JSON."
     user_prompt = f"""Reel performance after 3 days:
 Title: {reel_title}
 Hook Used: {hook_used}
 Views: {views}, Shares: {shares}, Saves: {saves}, Follows: {follows}
 Verdict: {verdict}
 Language: {language}
+
+Active Brand Skills:
+{skills_block}
 
 If verdict == "hit", generate 3 fresh A/B test hooks to remake the winning concept.
 If verdict == "flop", write 1 sharp, concrete lesson to add to the content map.

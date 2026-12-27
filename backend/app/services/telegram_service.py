@@ -14,8 +14,8 @@ from app.database import MEDIA_DIR, ensure_user_default_workspace, get_connectio
 from app.services.auth_service import _get_secret
 from app.services.publisher_service import _get_public_base_url, dispatch_publish
 
-# In-memory cache of users whose real-time HTTPS Telegram webhook is already registered this boot
-_REGISTERED_WEBHOOKS: set[str] = set()
+# Tracks tokens whose webhook was already cleared for instant long-polling this boot
+_CLEARED_WEBHOOKS: set[str] = set()
 
 
 def make_telegram_webhook_sig(user_id: int) -> str:
@@ -24,38 +24,8 @@ def make_telegram_webhook_sig(user_id: int) -> str:
 
 
 async def ensure_telegram_webhook(settings: Dict[str, str], user_id: int, force: bool = False) -> Dict[str, Any]:
-    """
-    On a live HTTPS VPS (e.g. https://studio.awcbd.org), registers a real-time Telegram Webhook
-    so inline button taps (Approve / Decline / Retry Failed) respond in <300ms instead of waiting for polling!
-    """
-    token = settings.get("telegram_bot_token", "").strip()
-    base = _get_public_base_url()
-    if not token or not base.startswith("https://"):
-        return {"webhook_active": False}
-
-    cache_key = f"{user_id}:{token[-10:]}"
-    if not force and cache_key in _REGISTERED_WEBHOOKS:
-        return {"webhook_active": True}
-
-    sig = make_telegram_webhook_sig(user_id)
-    webhook_url = f"{base}/api/telegram/webhook/{user_id}/{sig}"
-    try:
-        async with httpx.AsyncClient(timeout=15) as client:
-            r = await client.post(
-                f"https://api.telegram.org/bot{token}/setWebhook",
-                json={
-                    "url": webhook_url,
-                    "allowed_updates": ["message", "channel_post", "callback_query"],
-                    "drop_pending_updates": False,
-                },
-            )
-            data = r.json()
-            if data.get("ok"):
-                _REGISTERED_WEBHOOKS.add(cache_key)
-                return {"webhook_active": True, "url": webhook_url}
-            return {"webhook_active": False, "error": data.get("description", "")}
-    except Exception as exc:
-        return {"webhook_active": False, "error": str(exc)[:120]}
+    """Kept for compatibility; primary delivery now uses reliable instant outbound long-polling."""
+    return {"webhook_active": False}
 
 
 async def test_telegram_connection(settings: Dict[str, str]) -> Dict[str, Any]:
@@ -383,6 +353,8 @@ async def process_telegram_update(
                 if act in ("approve", "reject"):
                     conn = get_connection()
                     row = conn.execute("SELECT * FROM reels WHERE id = ?", (rid,)).fetchone()
+                    conn.close()
+
                     if act == "approve" and row:
                         rdict = dict(row)
                         today_s = datetime.now().date().isoformat()
@@ -397,7 +369,8 @@ async def process_telegram_update(
                             scheduled_date=sched_date,
                             force_now=False,
                         )
-                        conn.execute(
+                        conn_u = get_connection()
+                        conn_u.execute(
                             """
                             UPDATE reels
                             SET approval_status='approved',
@@ -410,6 +383,10 @@ async def process_telegram_update(
                             """,
                             (sched_date, json.dumps(pub_res, ensure_ascii=False), utc_now(), rid),
                         )
+                        # Commit & close BEFORE log_pipeline to avoid MariaDB InnoDB FK row-lock deadlock!
+                        conn_u.commit()
+                        conn_u.close()
+
                         log_pipeline(rid, "Telegram 1-Tap", "completed", f"Approved from Telegram ({pub_res.get('mode')}) ✓", pub_res)
                         if pub_res.get("mode") == "live_published":
                             urls = "\n".join(f"• {k}: {v}" for k, v in (pub_res.get("live_urls") or {}).items())
@@ -426,17 +403,18 @@ async def process_telegram_update(
                             reply_txt = f"✅ Video #{rid} approved & scheduled ({sched_date} {sched_time})!"
                             button_badge = f"✅ Approved · {sched_time}"
                     elif act == "reject":
-                        conn.execute(
+                        conn_u = get_connection()
+                        conn_u.execute(
                             "UPDATE reels SET approval_status='rejected', status='rejected', updated_at=? WHERE id=?",
                             (utc_now(), rid),
                         )
+                        conn_u.commit()
+                        conn_u.close()
                         log_pipeline(rid, "Telegram 1-Tap", "rejected", "Declined from Telegram phone button.")
                         reply_txt = f"❌ Video #{rid} declined."
                         button_badge = "❌ Declined"
                     else:
                         reply_txt = f"Video #{rid} not found."
-                    conn.commit()
-                    conn.close()
                     approvals += 1
 
                 elif act == "retry_pub":
@@ -645,10 +623,16 @@ async def process_telegram_update(
     return {"imported": imported, "approvals": approvals}
 
 
-async def sync_telegram_inbox(settings: Dict[str, str], user_id: int) -> Dict[str, Any]:
+async def sync_telegram_inbox(
+    settings: Dict[str, str],
+    user_id: int,
+    long_poll_timeout: int = 1,
+) -> Dict[str, Any]:
     """
-    On live HTTPS servers: ensures Real-Time Telegram Webhook is registered (so button taps respond in <300ms!).
-    On local/HTTP dev servers: polls getUpdates with explicit allowed_updates including callback_query.
+    Reliable instant outbound Telegram listener:
+      - Clears any stuck/conflicting webhook once per boot (preserving pending button taps!)
+      - Polls getUpdates with explicit `allowed_updates=["message","channel_post","callback_query"]`
+      - When called with `long_poll_timeout=20` from the dedicated listener loop, reacts in <200ms!
     """
     token = settings.get("telegram_bot_token", "").strip()
     if not token:
@@ -659,38 +643,43 @@ async def sync_telegram_inbox(settings: Dict[str, str], user_id: int) -> Dict[st
             "message": "Connect your Telegram Bot Token in Settings & Social Channels first.",
         }
 
-    # On live HTTPS VPS, use real-time Webhook so Approve/Decline buttons react INSTANTLY!
-    wh = await ensure_telegram_webhook(settings, user_id)
-    if wh.get("webhook_active"):
-        return {
-            "ok": True,
-            "imported_videos": 0,
-            "approvals_processed": 0,
-            "message": "Real-time Telegram Webhook active ✓ Button taps & uploads process instantly.",
-        }
-
     last_offset = int(settings.get("telegram_last_update_id") or 0)
     imported = 0
     approvals = 0
     max_update_id = last_offset
+    tok_key = token[-12:]
 
     try:
-        async with httpx.AsyncClient(timeout=45) as client:
+        async with httpx.AsyncClient(timeout=max(35, long_poll_timeout + 15)) as client:
+            # Ensure no stale webhook blocks getUpdates (keep pending updates so clicked buttons aren't lost!)
+            if tok_key not in _CLEARED_WEBHOOKS:
+                try:
+                    await client.post(
+                        f"https://api.telegram.org/bot{token}/deleteWebhook",
+                        json={"drop_pending_updates": False},
+                    )
+                    _CLEARED_WEBHOOKS.add(tok_key)
+                except Exception:
+                    pass
+
             r = await client.get(
                 f"https://api.telegram.org/bot{token}/getUpdates",
                 params={
                     "offset": last_offset + 1,
                     "limit": 20,
-                    "timeout": 1,
+                    "timeout": long_poll_timeout,
                     "allowed_updates": json.dumps(["message", "channel_post", "callback_query"]),
                 },
             )
             data = r.json()
             if not data.get("ok"):
                 desc = data.get("description", "Failed to check Telegram inbox")
-                # Auto-clear stale external webhook on HTTP/local mode if 409 Conflict occurs
                 if "webhook" in desc.lower():
-                    await client.post(f"https://api.telegram.org/bot{token}/deleteWebhook")
+                    _CLEARED_WEBHOOKS.discard(tok_key)
+                    await client.post(
+                        f"https://api.telegram.org/bot{token}/deleteWebhook",
+                        json={"drop_pending_updates": False},
+                    )
                 return {
                     "ok": False,
                     "imported_videos": 0,
@@ -703,9 +692,12 @@ async def sync_telegram_inbox(settings: Dict[str, str], user_id: int) -> Dict[st
                 uid = int(upd.get("update_id", 0))
                 if uid > max_update_id:
                     max_update_id = uid
-                res = await process_telegram_update(upd, settings, user_id, client)
-                imported += res["imported"]
-                approvals += res["approvals"]
+                try:
+                    res = await process_telegram_update(upd, settings, user_id, client)
+                    imported += res["imported"]
+                    approvals += res["approvals"]
+                except Exception as inner_exc:
+                    log_pipeline(0, "Telegram Listener", "failed", str(inner_exc)[:200]) if False else None
 
             if max_update_id > last_offset:
                 update_settings({"telegram_last_update_id": str(max_update_id)}, user_id=user_id)

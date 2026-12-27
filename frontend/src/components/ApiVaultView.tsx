@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import type { SettingItem } from '../types';
+import { AgentBrainStudio } from './ui/AgentBrainStudio';
 import { ConnectionGuideModal, type GuideProviderId } from './ui/ConnectionGuideModal';
 import { DetailModal } from './ui/DetailModal';
 import { PLATFORM_META, SocialBadgeIcon } from './ui/SocialIcons';
@@ -510,7 +511,7 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
               badge: connectedAiCount > 0 ? `${connectedAiCount}` : undefined,
             },
             { id: 'video', label: langUI === 'bn' ? 'ভিডিও ও ক্যাপশন' : 'Video & Captions', icon: Clapperboard },
-            { id: 'strategy', label: langUI === 'bn' ? 'ব্র্যান্ড স্টাইল' : 'Brand Style', icon: Wand2 },
+            { id: 'strategy', label: langUI === 'bn' ? 'ব্র্যান্ড, স্কিল ও প্রম্পট' : 'Brand, Skills & Prompts', icon: Wand2 },
             { id: 'automation', label: langUI === 'bn' ? 'সময় ও অটো-গ্রোথ' : 'Schedule & Growth', icon: Clock },
           ].map((t) => {
             const Icon = t.icon;
@@ -1624,8 +1625,12 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
       )}
 
       {/* ================= TAB 5: BRAND STYLE & WRITING ================= */}
+      {/* ================= TAB 5: BRAND STYLE, DYNAMIC SKILLS, SOURCES & AGENT PROMPTS ================= */}
       {subTab === 'strategy' && (
-        <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
+        <div className="space-y-5">
+          <AgentBrainStudio form={form} metaByKey={metaByKey} langUI={langUI} onChange={setVal} />
+
+          <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
           <div className="rounded-2xl border border-slate-800 bg-[#10141F] p-5 space-y-4">
             <h2 className="text-sm font-bold text-white">Writing Assistant & Quality Checks</h2>
             <div className="grid grid-cols-2 gap-3">
@@ -1724,6 +1729,7 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
                 className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3 py-2 text-xs text-white"
               />
             </div>
+          </div>
           </div>
         </div>
       )}

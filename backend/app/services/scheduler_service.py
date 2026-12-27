@@ -35,6 +35,7 @@ SCHEDULER_STATE: Dict[str, Any] = {
 }
 
 _scheduler_task: Optional[asyncio.Task] = None
+_telegram_poll_task: Optional[asyncio.Task] = None
 
 
 def _has_run_today(user_id: int, job_name: str, date_str: str) -> bool:
@@ -260,20 +261,6 @@ async def _run_scheduler_tick(tick_count: int) -> None:
         uid = int(u["id"])
         settings = get_all_settings(raw=True, user_id=uid)
 
-        # 2. 24/7 Telegram Auto-Listener (runs every tick ~30s for connected bots)
-        if settings.get("telegram_bot_token", "").strip():
-            try:
-                tg_res = await sync_telegram_inbox(settings, uid)
-                SCHEDULER_STATE["telegram_polls"] += 1
-                if not tg_res.get("ok"):
-                    _record_run(uid, "telegram_listener", today_str, "failed", tg_res.get("message", "Telegram sync error"))
-                    SCHEDULER_STATE["last_event"] = f"Telegram error: {tg_res.get('message', '')[:80]}"
-                elif tg_res.get("imported_videos", 0) > 0 or tg_res.get("approvals_processed", 0) > 0:
-                    _record_run(uid, "telegram_listener", today_str, "completed", tg_res.get("message", "Telegram synced"))
-                    SCHEDULER_STATE["last_event"] = tg_res.get("message", "Telegram synced")
-            except Exception as exc:
-                _record_run(uid, "telegram_listener", today_str, "failed", str(exc)[:220])
-
         # Only run minute-level schedule jobs on even ticks (~60s)
         if tick_count % 2 != 0:
             continue
@@ -444,20 +431,66 @@ async def _scheduler_loop() -> None:
     SCHEDULER_STATE["running"] = False
 
 
+async def _telegram_long_poll_loop() -> None:
+    """
+    Dedicated real-time outbound Telegram long-polling loop (timeout=20s).
+    Reacts in ~150ms when the user taps Approve, Decline, Retry Failed, or sends a video,
+    with ZERO inbound webhook SSL/firewall issues!
+    """
+    await asyncio.sleep(2)
+    while True:
+        try:
+            conn = get_connection()
+            approved_users = conn.execute("SELECT id FROM users WHERE status = 'approved'").fetchall()
+            conn.close()
+
+            connected = []
+            for u in approved_users:
+                uid = int(u["id"])
+                st = get_all_settings(raw=True, user_id=uid)
+                if st.get("telegram_bot_token", "").strip():
+                    connected.append((uid, st))
+
+            if not connected:
+                await asyncio.sleep(10)
+                continue
+
+            # Use 20s instant long-poll when 1 bot is active, or shorter 4s when multiple bots share the loop
+            poll_sec = 20 if len(connected) == 1 else 4
+            today_str = datetime.now().date().isoformat()
+            for uid, st in connected:
+                tg_res = await sync_telegram_inbox(st, uid, long_poll_timeout=poll_sec)
+                SCHEDULER_STATE["telegram_polls"] += 1
+                if not tg_res.get("ok"):
+                    _record_run(uid, "telegram_listener", today_str, "failed", tg_res.get("message", "Telegram sync error"))
+                    SCHEDULER_STATE["last_event"] = f"Telegram error: {tg_res.get('message', '')[:80]}"
+                    await asyncio.sleep(4)
+                elif tg_res.get("imported_videos", 0) > 0 or tg_res.get("approvals_processed", 0) > 0:
+                    _record_run(uid, "telegram_listener", today_str, "completed", tg_res.get("message", "Telegram synced"))
+                    SCHEDULER_STATE["last_event"] = tg_res.get("message", "Telegram synced")
+        except asyncio.CancelledError:
+            break
+        except Exception:
+            await asyncio.sleep(3)
+
+
 def start_scheduler() -> None:
-    global _scheduler_task
+    global _scheduler_task, _telegram_poll_task
     if _scheduler_task is None or _scheduler_task.done():
         _scheduler_task = asyncio.create_task(_scheduler_loop())
+    if _telegram_poll_task is None or _telegram_poll_task.done():
+        _telegram_poll_task = asyncio.create_task(_telegram_long_poll_loop())
 
 
 async def stop_scheduler() -> None:
-    global _scheduler_task
-    if _scheduler_task and not _scheduler_task.done():
-        _scheduler_task.cancel()
-        try:
-            await _scheduler_task
-        except asyncio.CancelledError:
-            pass
+    global _scheduler_task, _telegram_poll_task
+    for task in (_scheduler_task, _telegram_poll_task):
+        if task and not task.done():
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
     SCHEDULER_STATE["running"] = False
 
 

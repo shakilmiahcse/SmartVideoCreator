@@ -189,6 +189,87 @@ DEFAULT_SETTINGS: Dict[str, Dict[str, Any]] = {
     "brand_tone": {"value": "Punchy, high-retention creator educator — clear, practical, zero fluff", "category": "strategy", "secret": False, "label": "Brand Voice & Tone", "recommended": "Punchy creator educator"},
     "target_audience": {"value": "Creators, founders, marketers & AI automation builders", "category": "strategy", "secret": False, "label": "Target Audience Persona", "recommended": "Creators & founders"},
     "custom_system_instructions": {"value": "Open with a pattern-interrupt hook in the first 2 seconds. Keep every sentence short and spoken naturally.", "category": "strategy", "secret": False, "label": "Custom AI Prompt Guardrails", "recommended": "2s hook + short sentences"},
+    "agent_prompt_script": {
+        "value": "You are an elite viral short-form video scriptwriter. Open with a pattern-interrupt hook in the first 2 seconds. Use short, punchy spoken sentences (8-16 words max), concrete real-world steps, zero filler, and end with a natural CTA keyword prompt.",
+        "category": "strategy",
+        "secret": False,
+        "label": "Script & Hook Agent System Prompt",
+        "recommended": "Recommended standard viral scriptwriter prompt",
+    },
+    "agent_prompt_factcheck": {
+        "value": "You are a strict fact-checking editor for short-form social media scripts. Verify every statistic, timeframe, and claim against the provided Knowledge Sources. Rewrite exaggerated guarantees or unverified numbers into accurate, trustworthy statements.",
+        "category": "strategy",
+        "secret": False,
+        "label": "Fact-Check QA Agent System Prompt",
+        "recommended": "Recommended anti-hallucination fact-check prompt",
+    },
+    "agent_prompt_visual": {
+        "value": "You are a vertical 9:16 short-form art director. Design clean, high-contrast focal scenes with bold 3-5 word cover headlines, modern lighting, clear visual hierarchy, and zero cluttered small text.",
+        "category": "strategy",
+        "secret": False,
+        "label": "Visual & Cover Agent System Prompt",
+        "recommended": "Recommended 9:16 visual direction prompt",
+    },
+    "agent_prompt_analytics": {
+        "value": "You are a data-driven short-form growth analyst. Study views, saves, shares, and follows to identify why a video succeeded or flopped. Output 3 sharp A/B follow-up hooks for HIT reels or 1 concrete, repeatable lesson for LOW reels.",
+        "category": "strategy",
+        "secret": False,
+        "label": "Growth & Analytics Agent System Prompt",
+        "recommended": "Recommended 3-day feedback loop prompt",
+    },
+    "agent_skills_json": {
+        "value": json.dumps(
+            [
+                {
+                    "id": "viral_hook_2s",
+                    "name": "2-Second Pattern-Interrupt Hook",
+                    "enabled": True,
+                    "instruction": "Start every video with a bold curiosity gap, contrarian claim, or concrete result in the first 2 seconds so viewers stop scrolling.",
+                },
+                {
+                    "id": "natural_spoken_rhythm",
+                    "name": "Natural Spoken Rhythm (EN + বাংলা)",
+                    "enabled": True,
+                    "instruction": "Write how real creators talk out loud — avoid robotic corporate phrases or stiff textbook Bangla translations.",
+                },
+                {
+                    "id": "cta_dm_funnel",
+                    "name": "Comment-to-DM Funnel CTA",
+                    "enabled": True,
+                    "instruction": "In the final scene and caption, invite viewers to comment the CTA keyword to receive the guide, checklist, or link.",
+                },
+                {
+                    "id": "anti_clickbait_trust",
+                    "name": "Trust & Proof Guardrail",
+                    "enabled": True,
+                    "instruction": "Back every promise with a concrete step or workflow detail; never invent fake statistics or guaranteed income claims.",
+                },
+            ],
+            ensure_ascii=False,
+        ),
+        "category": "strategy",
+        "secret": False,
+        "label": "Dynamic AI Agent Skills",
+        "recommended": "4 modular active skills",
+    },
+    "agent_sources_json": {
+        "value": json.dumps(
+            [
+                {
+                    "id": "brand_core_facts",
+                    "title": "Brand & Product Core Facts",
+                    "type": "fact",
+                    "enabled": True,
+                    "content": "Focus on practical, repeatable workflows and real tools that save creators hours every week.",
+                }
+            ],
+            ensure_ascii=False,
+        ),
+        "category": "strategy",
+        "secret": False,
+        "label": "Dynamic Knowledge Sources & Brand Facts",
+        "recommended": "Injected into Writer & Fact-Check agents",
+    },
     "enable_fact_check": {"value": "true", "category": "strategy", "secret": False, "label": "Auto Fact-Check & Claim Rewrite", "recommended": "Enabled"},
     "enable_frame_check": {"value": "true", "category": "strategy", "secret": False, "label": "AI Vision Frame QA Check", "recommended": "Enabled"},
 
