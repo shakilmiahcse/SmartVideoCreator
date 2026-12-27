@@ -7,7 +7,7 @@ import shutil
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -17,6 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from app.database import (
     BACKUP_DIR,
     DB_ENGINE,
+    DEFAULT_SETTINGS,
     MEDIA_DIR,
     create_db_backup,
     ensure_user_default_workspace,
@@ -859,26 +860,23 @@ async def get_settings(user: Dict[str, Any] = Depends(require_approved_user)) ->
     return get_all_settings(raw=False, user_id=user["id"])
 
 
-@app.put("/api/settings")
-async def put_settings(
-    req: SettingsUpdateRequest,
-    user: Dict[str, Any] = Depends(require_approved_user),
-) -> Dict[str, Any]:
-    return update_settings(req.updates, user_id=user["id"])
+PROVIDER_CREDENTIAL_KEYS: Dict[str, List[str]] = {
+    "claude": ["anthropic_api_key"],
+    "gemini": ["gemini_api_key"],
+    "openai": ["openai_api_key"],
+    "elevenlabs": ["elevenlabs_api_key"],
+    "telegram": ["telegram_bot_token", "telegram_chat_id"],
+    "youtube": ["youtube_api_key"],
+    "facebook": ["facebook_page_id", "facebook_page_access_token"],
+    "instagram": ["meta_ig_account_id", "meta_access_token"],
+    "tiktok": ["tiktok_access_token"],
+    "postiz": ["postiz_api_key", "postiz_endpoint"],
+    "manychat": ["manychat_api_key"],
+}
 
 
-@app.post("/api/settings/reset-defaults")
-async def reset_settings_defaults(user: Dict[str, Any] = Depends(require_approved_user)) -> Dict[str, Any]:
-    return reset_user_recommended_settings(user["id"], preserve_secrets=True)
-
-
-@app.post("/api/settings/test")
-async def test_connection(
-    req: TestConnectionRequest,
-    user: Dict[str, Any] = Depends(require_approved_user),
-) -> Dict[str, Any]:
-    settings = get_all_settings(raw=True, user_id=user["id"])
-    p = req.provider.lower()
+async def _run_provider_test(provider: str, settings: Dict[str, str]) -> Dict[str, Any]:
+    p = provider.lower()
     if p in ("claude", "gemini", "openai"):
         return await test_llm_provider(p, settings)
     if p == "elevenlabs":
@@ -898,6 +896,79 @@ async def test_connection(
     if p == "manychat":
         return await test_manychat_connection(settings)
     return {"ok": False, "message": f"Test not supported for '{p}'."}
+
+
+@app.put("/api/settings")
+async def put_settings(
+    req: SettingsUpdateRequest,
+    user: Dict[str, Any] = Depends(require_approved_user),
+) -> Dict[str, Any]:
+    existing = get_all_settings(raw=True, user_id=user["id"])
+    candidate = dict(existing)
+    changed_keys: set[str] = set()
+
+    for k, v in req.updates.items():
+        if k not in DEFAULT_SETTINGS:
+            continue
+        is_secret = bool(DEFAULT_SETTINGS[k]["secret"])
+        if is_secret and "•" in v:
+            continue
+        clean_v = v.strip()
+        if clean_v != existing.get(k, "").strip():
+            candidate[k] = clean_v
+            changed_keys.add(k)
+
+    # Strictly live-verify any newly entered or modified non-empty credentials BEFORE saving!
+    # (Clearing a credential to "" to disconnect is always allowed.)
+    providers_to_verify: List[str] = []
+    for prov, keys in PROVIDER_CREDENTIAL_KEYS.items():
+        if not any(k in changed_keys for k in keys):
+            continue
+        # Only verify if at least one credential key for this provider is now non-empty
+        primary_keys = [k for k in keys if k != "postiz_endpoint"]
+        if any(candidate.get(k, "").strip() for k in primary_keys):
+            providers_to_verify.append(prov)
+
+    failures: List[str] = []
+    for prov in providers_to_verify:
+        res = await _run_provider_test(prov, candidate)
+        if not res.get("ok"):
+            failures.append(f"{prov.upper()}: {res.get('message', 'Invalid credentials')}")
+
+    if failures:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid credentials rejected — " + " | ".join(failures),
+        )
+
+    return update_settings(req.updates, user_id=user["id"])
+
+
+@app.post("/api/settings/reset-defaults")
+async def reset_settings_defaults(user: Dict[str, Any] = Depends(require_approved_user)) -> Dict[str, Any]:
+    return reset_user_recommended_settings(user["id"], preserve_secrets=True)
+
+
+@app.post("/api/settings/test")
+async def test_connection(
+    req: TestConnectionRequest,
+    user: Dict[str, Any] = Depends(require_approved_user),
+) -> Dict[str, Any]:
+    settings = get_all_settings(raw=True, user_id=user["id"])
+    clean_overrides: Dict[str, str] = {}
+    for k, v in (req.overrides or {}).items():
+        if k in DEFAULT_SETTINGS and not (bool(DEFAULT_SETTINGS[k]["secret"]) and "•" in v):
+            clean_overrides[k] = v.strip()
+            settings[k] = v.strip()
+
+    res = await _run_provider_test(req.provider, settings)
+    # Only persist the tested provider's credentials if live verification SUCCEEDED
+    if res.get("ok") and clean_overrides:
+        allowed_keys = set(PROVIDER_CREDENTIAL_KEYS.get(req.provider.lower(), []))
+        to_save = {k: v for k, v in clean_overrides.items() if k in allowed_keys}
+        if to_save:
+            update_settings(to_save, user_id=user["id"])
+    return res
 
 
 @app.post("/api/telegram/sync")

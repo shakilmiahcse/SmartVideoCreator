@@ -43,6 +43,20 @@ const ACCENT_PRESETS = ['#C8FF00', '#38BDF8', '#A855F7', '#FB7185', '#F59E0B', '
 
 type SettingsTab = 'social' | 'telegram' | 'ai_voice' | 'video' | 'strategy' | 'automation';
 
+const PROVIDER_FORM_KEYS: Record<string, string[]> = {
+  claude: ['anthropic_api_key', 'claude_model'],
+  gemini: ['gemini_api_key', 'gemini_model'],
+  openai: ['openai_api_key', 'openai_model'],
+  elevenlabs: ['elevenlabs_api_key', 'elevenlabs_voice_id'],
+  telegram: ['telegram_bot_token', 'telegram_chat_id'],
+  youtube: ['youtube_api_key'],
+  facebook: ['facebook_page_id', 'facebook_page_access_token'],
+  instagram: ['meta_ig_account_id', 'meta_access_token'],
+  tiktok: ['tiktok_access_token'],
+  postiz: ['postiz_api_key', 'postiz_endpoint'],
+  manychat: ['manychat_api_key'],
+};
+
 export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => {
   const swal = useSwal();
   const [subTab, setSubTab] = useState<SettingsTab>('social');
@@ -88,12 +102,22 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
     try {
       await api.updateSettings(form);
       swal.toast(
-        langUI === 'bn' ? 'সব সেটিংস সফলভাবে সেভ হয়েছে ✓' : 'All settings saved ✓',
+        langUI === 'bn' ? 'সব সেটিংস ও ক্রেডেনশিয়াল ভেরিফাই হয়ে সেভ হয়েছে ✓' : 'Settings & credentials verified and saved ✓',
         'success'
       );
       onSaved();
     } catch (err) {
-      swal.toast(err instanceof Error ? err.message : 'Save failed', 'danger');
+      const msg = err instanceof Error ? err.message : 'Save failed';
+      await swal.confirm({
+        title: langUI === 'bn' ? 'ক্রেডেনশিয়াল ভেরিফিকেশন ব্যর্থ হয়েছে' : 'Credential Verification Failed',
+        text:
+          langUI === 'bn'
+            ? `ভুল বা অকার্যকর API কী/টোকেন সেভ করা হয়নি।\n\nকারণ: ${msg}`
+            : `Invalid or unverified API credentials were NOT saved.\n\nReason: ${msg}`,
+        variant: 'danger',
+        confirmText: langUI === 'bn' ? 'ঠিক আছে' : 'Got It',
+        cancelText: langUI === 'bn' ? 'বন্ধ করুন' : 'Close',
+      });
     } finally {
       setSaving(false);
     }
@@ -126,11 +150,16 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
   const handleTest = async (provider: string) => {
     setTesting((p) => ({ ...p, [provider]: true }));
     try {
-      await api.updateSettings(form);
-      const res = await api.testConnection(provider);
+      const overrides: Record<string, string> = {};
+      (PROVIDER_FORM_KEYS[provider] || []).forEach((k) => {
+        if (form[k] !== undefined) overrides[k] = form[k];
+      });
+      const res = await api.testConnection(provider, overrides);
       setTestResult((p) => ({ ...p, [provider]: res }));
-      swal.toast(res.message, res.ok ? 'success' : 'warning');
-      onSaved();
+      swal.toast(res.message, res.ok ? 'success' : 'danger');
+      if (res.ok) {
+        onSaved();
+      }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Connection failed';
       setTestResult((p) => ({ ...p, [provider]: { ok: false, message: msg } }));
@@ -173,6 +202,7 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
   ) => {
     const isShown = !!revealed[key];
     const tRes = testProvider ? testResult[testProvider] : undefined;
+    const hasVal = !!(form[key] || '').trim();
 
     return (
       <div className="space-y-1.5">
@@ -180,19 +210,50 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
         <div className="flex gap-2">
           <div className="relative flex-1">
             <input
-              type={isShown ? 'text' : 'password'}
+              type="text"
+              name={`vault_secret_${key}`}
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="off"
+              spellCheck={false}
+              data-lpignore="true"
+              data-1p-ignore="true"
+              data-bwignore="true"
               value={form[key] ?? ''}
               onChange={(e) => setVal(key, e.target.value)}
               placeholder={placeholder}
-              className="w-full rounded-xl border border-slate-800 bg-[#080B12] py-2.5 pl-3.5 pr-10 font-mono text-xs text-white placeholder-slate-500 focus:border-[#C8FF00] focus:outline-none"
+              className={`w-full rounded-xl border border-slate-800 bg-[#080B12] py-2.5 pl-3.5 pr-16 font-mono text-xs text-white placeholder-slate-500 focus:border-[#C8FF00] focus:outline-none ${
+                isShown ? '' : 'secret-mask-input'
+              }`}
             />
-            <button
-              type="button"
-              onClick={() => setRevealed((r) => ({ ...r, [key]: !r[key] }))}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-200 cursor-pointer"
-            >
-              {isShown ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-            </button>
+            <div className="absolute right-2.5 top-1/2 flex -translate-y-1/2 items-center gap-1.5">
+              {hasVal && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setVal(key, '');
+                    if (testProvider) {
+                      setTestResult((p) => {
+                        const next = { ...p };
+                        delete next[testProvider];
+                        return next;
+                      });
+                    }
+                  }}
+                  title={langUI === 'bn' ? 'ক্লিয়ার / ডিসকানেক্ট করুন' : 'Clear / Disconnect'}
+                  className="text-slate-500 hover:text-rose-400 cursor-pointer"
+                >
+                  <XCircle className="h-3.5 w-3.5" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setRevealed((r) => ({ ...r, [key]: !r[key] }))}
+                className="text-slate-500 hover:text-slate-200 cursor-pointer"
+              >
+                {isShown ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
           </div>
           {testProvider && (
             <button
@@ -206,7 +267,7 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
               ) : (
                 <Zap className="h-3.5 w-3.5 text-[#C8FF00]" />
               )}
-              Test
+              {langUI === 'bn' ? 'টেস্ট ও কানেক্ট' : 'Verify & Connect'}
             </button>
           )}
         </div>
@@ -389,6 +450,12 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
                 <div>
                   <label className="mb-1.5 block text-xs font-semibold text-slate-300">Facebook Page ID</label>
                   <input
+                    type="text"
+                    name="vault_field_fb_page_num"
+                    autoComplete="off"
+                    spellCheck={false}
+                    data-lpignore="true"
+                    data-1p-ignore="true"
                     value={form.facebook_page_id || ''}
                     onChange={(e) => setVal('facebook_page_id', e.target.value)}
                     placeholder="e.g. 1048291042..."
@@ -420,6 +487,12 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
                 <div>
                   <label className="mb-1.5 block text-xs font-semibold text-slate-300">Instagram Business Account ID</label>
                   <input
+                    type="text"
+                    name="vault_field_ig_biz_num"
+                    autoComplete="off"
+                    spellCheck={false}
+                    data-lpignore="true"
+                    data-1p-ignore="true"
                     value={form.meta_ig_account_id || ''}
                     onChange={(e) => setVal('meta_ig_account_id', e.target.value)}
                     placeholder="e.g. 17841400..."
@@ -514,6 +587,12 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
               <div>
                 <label className="mb-1.5 block text-xs font-semibold text-slate-300">Publish URL</label>
                 <input
+                  type="text"
+                  name="vault_field_postiz_url"
+                  autoComplete="off"
+                  spellCheck={false}
+                  data-lpignore="true"
+                  data-1p-ignore="true"
                   value={form.postiz_endpoint || ''}
                   onChange={(e) => setVal('postiz_endpoint', e.target.value)}
                   className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3.5 py-2.5 font-mono text-xs text-white focus:border-[#C8FF00] focus:outline-none"
@@ -613,6 +692,12 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
               <div>
                 <label className="mb-1.5 block text-xs font-semibold text-slate-300">Your Telegram Chat ID (from @userinfobot)</label>
                 <input
+                  type="text"
+                  name="vault_field_tg_chat_num"
+                  autoComplete="off"
+                  spellCheck={false}
+                  data-lpignore="true"
+                  data-1p-ignore="true"
                   value={form.telegram_chat_id || ''}
                   onChange={(e) => setVal('telegram_chat_id', e.target.value)}
                   placeholder="e.g. 582910421"

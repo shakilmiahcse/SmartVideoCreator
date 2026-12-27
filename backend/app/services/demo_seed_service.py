@@ -105,7 +105,7 @@ DEMO_REELS: List[Dict[str, Any]] = [
         "niche": "AI Automation & Tech",
         "language": "bn",
         "style": "blocky_3d",
-        "hook_used": "আমি ৭ দিন ধরে আমার পুরো ইনস্টাগ্রাম পেজ একটা AI এজেন্টকে দিয়ে চালালাম!",
+        "hook_used": "আমি ৭ দিন ধরে আমার পুরো সোশ্যাল মিডিয়া চ্যানেল একটা AI এজেন্টকে দিয়ে চালালাম!",
         "cover_headline": "লোকাল AI রিল ফ্যাক্টরি",
         "caption": "নিজের পিসি বা VPS-এ ফ্রি নিউরাল ভয়েস ও কাইনেটিক ক্যাপশনসহ রিল! গাইড পেতে কমেন্ট করুন 'AGENT'। #BanglaAI #Reels",
         "status": "ready_for_approval",

@@ -55,6 +55,7 @@ class SettingsUpdateRequest(BaseModel):
 
 class TestConnectionRequest(BaseModel):
     provider: str
+    overrides: Dict[str, str] = Field(default_factory=dict)
 
 
 class HookCreateRequest(BaseModel):

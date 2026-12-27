@@ -233,13 +233,13 @@ SEED_HOOKS = [
     ("Nobody shows you this 1 automation setting that saves 10 hours a week", "Curiosity Gap", "en", 10.5, 1),
     ("3 free AI tools that feel illegal to use for reels", "Listicle / Value", "en", 9.4, 1),
     ("Would you let an AI agent write, edit, and post your reels while you sleep?", "Question Hook", "en", 12.6, 1),
-    ("আমি ৭ দিন ধরে আমার পুরো ইনস্টাগ্রাম পেজ একটা AI এজেন্টকে দিয়ে চালালাম!", "Story / Experiment", "bn", 13.5, 1),
+    ("আমি ৭ দিন ধরে আমার পুরো সোশ্যাল মিডিয়া চ্যানেল একটা AI এজেন্টকে দিয়ে চালালাম!", "Story / Experiment", "bn", 13.5, 1),
     ("এখনো হাতে ভিডিও এডিট করছেন? এই একটা AI পাইপলাইন আপনার ১০ ঘণ্টা বাঁচাবে!", "Question Hook", "bn", 11.2, 1),
     ("কেউ আপনাকে এই গোপন AI অটোমেশন সেটিংসটা দেখায় না!", "Curiosity Gap", "bn", 10.9, 1),
 ]
 
 SEED_TOPICS = [
-    ("AI Agent That Runs Your Instagram Automatically", "AI Automation & Tech", "not_yet", "en", 12.4, "High-intent workflow breakdown"),
+    ("AI Agent That Runs Your Social Media Automatically", "AI Automation & Tech", "not_yet", "en", 12.4, "High-intent multi-channel workflow breakdown"),
     ("AI Tools That Edit Short-Form Videos Automatically", "AI Automation & Tech", "not_yet", "en", 10.8, "Outlier topic from top creator channels"),
     ("Automate Email Replies With Claude + Local Scripts", "AI Automation & Tech", "made", "en", 8.2, "Already published last week"),
     ("Free Design & Motion Graphics Stack for Creators", "AI Automation & Tech", "made", "en", 7.9, "Good saves-to-views ratio"),
@@ -254,7 +254,7 @@ SEED_LESSONS = [
 ]
 
 SEED_RESEARCH = [
-    ("@andiexplains", "An AI Agent That Runs Your Instagram", 412000, 34000, 12.1, "At 6am, the research agent checks the last 30 reels...", "YouTube / IG"),
+    ("@andiexplains", "An AI Agent That Runs Your Social Media", 412000, 34000, 12.1, "At 6am, the research agent checks the last 30 reels...", "Multi-Channel"),
     ("@techflow.ai", "Stop Editing Videos Manually — Use This Local Stack", 285000, 26000, 11.0, "Stop editing videos by hand.", "Instagram"),
     ("@buildwithai", "Why 90% of AI Reels Flop (And How to Fix It)", 198000, 19000, 10.4, "Nobody tells you why AI videos lose reach...", "TikTok"),
     ("@creatorops", "How I Replaced 5 Paid SaaS Tools With One Python Script", 330000, 31000, 10.6, "I canceled $300/month in subscriptions with one script.", "YouTube Shorts"),
@@ -664,6 +664,17 @@ def init_db() -> None:
     )
     cur.execute(
         f"UPDATE settings SET value = 'instagram,facebook_reels,tiktok,youtube_shorts' WHERE {key_col} = 'default_platforms' AND value = 'instagram,tiktok,youtube_shorts'"
+    )
+
+    # Upgrade legacy Instagram-only seed copy to multi-channel Social Media copy
+    cur.execute(
+        "UPDATE content_map SET topic = 'AI Agent That Runs Your Social Media Automatically' WHERE topic = 'AI Agent That Runs Your Instagram Automatically'"
+    )
+    cur.execute(
+        "UPDATE hook_bank SET hook_text = 'আমি ৭ দিন ধরে আমার পুরো সোশ্যাল মিডিয়া চ্যানেল একটা AI এজেন্টকে দিয়ে চালালাম!' WHERE hook_text = 'আমি ৭ দিন ধরে আমার পুরো ইনস্টাগ্রাম পেজ একটা AI এজেন্টকে দিয়ে চালালাম!'"
+    )
+    cur.execute(
+        "UPDATE research_outliers SET title = 'An AI Agent That Runs Your Social Media', platform = 'Multi-Channel' WHERE title = 'An AI Agent That Runs Your Instagram'"
     )
 
     # Backfill empty scheduled_date values across upcoming/recent days so Content Calendar is populated cleanly

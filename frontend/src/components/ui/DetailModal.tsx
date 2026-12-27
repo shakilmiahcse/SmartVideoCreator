@@ -54,7 +54,7 @@ export const DetailModal: React.FC<Props> = ({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`macos-glass-sheet animate-pop-in flex max-h-[88vh] w-full ${maxWidthClass} flex-col overflow-hidden rounded-3xl border border-white/60 dark:border-slate-700/80 bg-[#10141F]`}
+        className={`macos-glass-sheet animate-pop-in flex max-h-[88vh] w-full ${maxWidthClass} flex-col overflow-hidden rounded-3xl border border-slate-200 dark:border-slate-700/80`}
       >
         {/* Fixed Header */}
         <div className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-800 px-6 py-4">
@@ -80,7 +80,7 @@ export const DetailModal: React.FC<Props> = ({
 
         {/* Fixed Footer */}
         {footer && (
-          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2.5 border-t border-slate-800 bg-[#0B0E16] px-6 py-3.5">
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2.5 border-t border-slate-800 px-6 py-3.5">
             {footer}
           </div>
         )}

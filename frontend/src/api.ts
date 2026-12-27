@@ -178,10 +178,10 @@ export const api = {
     request<{ items: SettingItem[] }>('/api/settings/reset-defaults', {
       method: 'POST',
     }),
-  testConnection: (provider: string) =>
+  testConnection: (provider: string, overrides?: Record<string, string>) =>
     request<{ ok: boolean; message: string }>('/api/settings/test', {
       method: 'POST',
-      body: JSON.stringify({ provider }),
+      body: JSON.stringify({ provider, overrides: overrides || {} }),
     }),
 
   // Hooks
