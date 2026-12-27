@@ -1,16 +1,17 @@
 import React, { useMemo, useState } from 'react';
 import {
   BookOpen,
-  Bot,
   CheckCircle2,
+  Cpu,
   Database,
   FileText,
   Globe,
+  Layers,
+  Lightbulb,
   Palette,
   Plus,
   RotateCcw,
   ShieldCheck,
-  Sparkles,
   Trash2,
   TrendingUp,
 } from 'lucide-react';
@@ -162,7 +163,7 @@ export const AgentBrainStudio: React.FC<Props> = ({ form, metaByKey, langUI, onC
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800/80 px-5 py-4">
         <div className="flex items-center gap-3">
           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#C8FF00]/15 text-[#C8FF00]">
-            <Bot className="h-4 w-4" />
+            <Cpu className="h-4 w-4" />
           </div>
           <div>
             <h2 className="text-sm font-extrabold text-white">
@@ -183,7 +184,7 @@ export const AgentBrainStudio: React.FC<Props> = ({ form, metaByKey, langUI, onC
             {
               id: 'skills' as const,
               label: langUI === 'bn' ? `স্কিলস (${activeCountSkills})` : `Skills (${activeCountSkills})`,
-              icon: Sparkles,
+              icon: Layers,
             },
             {
               id: 'sources' as const,
@@ -453,13 +454,16 @@ export const AgentBrainStudio: React.FC<Props> = ({ form, metaByKey, langUI, onC
                 placeholder="Write custom system instructions for this AI agent..."
                 className="w-full rounded-xl border border-slate-800 bg-[#080B12] p-3.5 font-mono text-xs leading-relaxed text-white focus:border-[#C8FF00] focus:outline-none"
               />
-              <div className="flex items-center justify-between text-[11px] text-slate-400">
-                <span>
-                  {langUI === 'bn'
-                    ? '💡 অ্যাক্টিভ স্কিলস এবং নলেজ সোর্স অটোমেটিক এই প্রম্পটের সাথে যুক্ত হয়ে যাবে।'
-                    : '💡 Active Skills & enabled Knowledge Sources are automatically injected alongside this System Prompt.'}
+              <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
+                <span className="inline-flex items-center gap-1.5">
+                  <Lightbulb className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                  <span>
+                    {langUI === 'bn'
+                      ? 'অ্যাক্টিভ স্কিলস এবং নলেজ সোর্স অটোমেটিক এই প্রম্পটের সাথে যুক্ত হয়ে যাবে।'
+                      : 'Active Skills & enabled Knowledge Sources are automatically injected alongside this System Prompt.'}
+                  </span>
                 </span>
-                <span className="font-mono">{(form[activeAgentKey] || '').length} chars</span>
+                <span className="shrink-0 font-mono">{(form[activeAgentKey] || '').length} chars</span>
               </div>
             </div>
           </div>

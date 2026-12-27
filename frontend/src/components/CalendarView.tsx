@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Clapperboard,
   Clock,
   Edit3,
   Flame,
@@ -13,7 +14,6 @@ import {
   Play,
   Plus,
   UploadCloud,
-  Wand2,
   X,
 } from 'lucide-react';
 import { api } from '../api';
@@ -47,10 +47,10 @@ const PLAT_DOT_COLOR: Record<string, string> = {
 };
 
 const QUICK_TIMES = [
-  { val: '09:00', label: '9:00 AM', tag: 'Morning' },
-  { val: '13:00', label: '1:00 PM', tag: 'Lunch' },
-  { val: '19:00', label: '7:00 PM', tag: 'Peak 🔥' },
-  { val: '21:00', label: '9:00 PM', tag: 'Night' },
+  { val: '09:00', label: '9:00 AM', tag: 'Morning', peak: false },
+  { val: '13:00', label: '1:00 PM', tag: 'Lunch', peak: false },
+  { val: '19:00', label: '7:00 PM', tag: 'Peak', peak: true },
+  { val: '21:00', label: '9:00 PM', tag: 'Night', peak: false },
 ];
 
 function toISODate(d: Date): string {
@@ -498,7 +498,10 @@ export const CalendarView: React.FC<Props> = ({
                         }`}
                       >
                         <span className="font-mono">{qt.label}</span>
-                        <span className={`text-[10px] ${active ? 'text-[#C8FF00]' : 'text-slate-500'}`}>{qt.tag}</span>
+                        <span className={`inline-flex items-center gap-0.5 text-[10px] ${active ? 'text-[#C8FF00]' : 'text-slate-500'}`}>
+                          {qt.peak && <Flame className="h-2.5 w-2.5 text-amber-400" />}
+                          <span>{qt.tag}</span>
+                        </span>
                       </button>
                     );
                   })}
@@ -527,7 +530,7 @@ export const CalendarView: React.FC<Props> = ({
                       : 'border-slate-800 bg-[#0A0D14] text-slate-400 hover:text-white'
                   }`}
                 >
-                  <Wand2 className="h-3.5 w-3.5 text-[#C8FF00]" />
+                  <Clapperboard className="h-3.5 w-3.5 text-[#C8FF00]" />
                   {langUI === 'bn' ? 'অটো AI ভিডিও' : 'Auto AI Video'}
                 </button>
                 <button

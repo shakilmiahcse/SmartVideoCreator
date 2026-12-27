@@ -16,7 +16,6 @@ import {
   UserCheck,
   UserPlus,
   Users,
-  Wand2,
   XCircle,
 } from 'lucide-react';
 import { api } from '../api';
@@ -696,7 +695,7 @@ export const AdminUsersView: React.FC<Props> = ({ currentUser, langUI, onRefresh
                   onClick={generateStrongPassword}
                   className="inline-flex items-center gap-1 text-[11px] font-bold text-[#C8FF00] hover:underline cursor-pointer"
                 >
-                  <Wand2 className="h-3 w-3" /> {langUI === 'bn' ? 'অটো জেনারেট' : 'Generate Strong'}
+                  <KeyRound className="h-3 w-3" /> {langUI === 'bn' ? 'অটো জেনারেট' : 'Generate Strong'}
                 </button>
               </div>
               <input

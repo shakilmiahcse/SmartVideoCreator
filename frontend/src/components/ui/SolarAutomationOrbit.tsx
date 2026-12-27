@@ -3,6 +3,7 @@ import {
   ArrowRight,
   CheckCircle2,
   Clapperboard,
+  FileText,
   Flame,
   Pause,
   Play,
@@ -10,7 +11,6 @@ import {
   Share2,
   TrendingUp,
   UploadCloud,
-  Wand2,
 } from 'lucide-react';
 import type { TabKey } from '../../types';
 
@@ -126,7 +126,7 @@ export const SolarAutomationOrbit: React.FC<Props> = ({
       tab: 'studio',
       ctaEn: 'Open Writer',
       ctaBn: 'স্টুডিও খুলুন',
-      icon: Wand2,
+      icon: FileText,
     },
     {
       id: '03',
@@ -205,7 +205,7 @@ export const SolarAutomationOrbit: React.FC<Props> = ({
       chipBn: 'শেখা ও গ্রোথ লুপ',
       descEn: 'Tracks HIT vs LOW videos and feeds winning lessons straight back into the next orbit.',
       descBn: 'কোন ভিডিও হিট হলো তা বিশ্লেষণ করে সেই শিক্ষা পরের রাউন্ডে কাজে লাগায়।',
-      metricLabel: `${hitCount} HIT 🔥`,
+      metricLabel: `${hitCount} HIT Reels`,
       colorDark: '#FBBF24',
       colorLight: '#D97706',
       gradStart: '#FDE68A',

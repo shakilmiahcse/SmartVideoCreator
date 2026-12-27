@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { CheckCircle2, Clock, ExternalLink, Eye, Loader2, RefreshCw, Search, Send, ThumbsDown, UploadCloud, Video } from 'lucide-react';
+import { CheckCircle2, Clock, ExternalLink, Eye, Lightbulb, Loader2, RefreshCw, Search, Send, ThumbsDown, UploadCloud, Video, XCircle } from 'lucide-react';
 import { Bar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis } from 'recharts';
 import { api } from '../api';
 import type { ReelItem } from '../types';
@@ -114,7 +114,7 @@ export const ApprovalsView: React.FC<Props> = ({ reels, settingsMap, theme, lang
       const updated = await api.publishReelNow(reel.id);
       const pub = (updated.publish_result || {}) as Record<string, any>;
       if (pub.mode === 'live_published') {
-        swal.toast(langUI === 'bn' ? 'ভিডিও সফলভাবে লাইভ আপলোড হয়েছে! 🎉' : 'Video uploaded live! 🎉', 'success');
+        swal.toast(langUI === 'bn' ? 'ভিডিও সফলভাবে লাইভ আপলোড হয়েছে' : 'Video uploaded live successfully', 'success');
       } else if (pub.errors && Object.keys(pub.errors).length > 0) {
         const firstErr = Object.values(pub.errors)[0] as string;
         swal.toast(firstErr, 'warning');
@@ -138,8 +138,8 @@ export const ApprovalsView: React.FC<Props> = ({ reels, settingsMap, theme, lang
       if (pub.mode === 'live_published') {
         swal.toast(
           langUI === 'bn'
-            ? `সব ফেইল্ড চ্যানেল এখন লাইভ আপলোড হয়েছে! 🎉`
-            : `All failed channels are now live! 🎉`,
+            ? 'সব ফেইল্ড চ্যানেল এখন লাইভ আপলোড হয়েছে'
+            : 'All failed channels are now live',
           'success'
         );
       } else if (pub.errors && Object.keys(pub.errors).length > 0) {
@@ -390,8 +390,8 @@ export const ApprovalsView: React.FC<Props> = ({ reels, settingsMap, theme, lang
                             <span>{p.replace('_shorts', '').replace('_reels', '')}</span>
                           </span>
                         ))}
-                        <span className="rounded-lg bg-[#C8FF00]/15 px-2 py-1 font-mono text-[10px] font-bold text-[#C8FF00]">
-                          ⏰ {reel.scheduled_time}
+                        <span className="inline-flex items-center gap-1 rounded-lg bg-[#C8FF00]/15 px-2 py-1 font-mono text-[10px] font-bold text-[#C8FF00]">
+                          <Clock className="h-3 w-3" /> {reel.scheduled_time}
                         </span>
                       </div>
                     </div>
@@ -560,8 +560,9 @@ export const ApprovalsView: React.FC<Props> = ({ reels, settingsMap, theme, lang
                           return (
                             <div key={ch} className="rounded-xl border border-rose-500/35 bg-rose-500/10 p-2.5 text-xs space-y-1.5">
                               <div className="flex flex-wrap items-center justify-between gap-2">
-                                <span className="font-extrabold uppercase text-rose-400">
-                                  ✕ {ch.replace('_', ' ')}
+                                <span className="inline-flex items-center gap-1 font-extrabold uppercase text-rose-400">
+                                  <XCircle className="h-3.5 w-3.5 shrink-0" />
+                                  <span>{ch.replace('_', ' ')}</span>
                                 </span>
                                 <button
                                   type="button"
@@ -575,8 +576,9 @@ export const ApprovalsView: React.FC<Props> = ({ reels, settingsMap, theme, lang
                               </div>
                               <div className="text-[11px] text-rose-300 break-words">{err}</div>
                               {pubHints[ch] && (
-                                <div className="text-[11px] font-semibold text-amber-300">
-                                  💡 {pubHints[ch]}
+                                <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-amber-300">
+                                  <Lightbulb className="h-3.5 w-3.5 shrink-0" />
+                                  <span>{pubHints[ch]}</span>
                                 </div>
                               )}
                             </div>

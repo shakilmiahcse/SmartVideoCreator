@@ -23,7 +23,6 @@ import {
   Sliders,
   Smartphone,
   UploadCloud,
-  Wand2,
   XCircle,
   Zap,
 } from 'lucide-react';
@@ -511,7 +510,7 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
               badge: connectedAiCount > 0 ? `${connectedAiCount}` : undefined,
             },
             { id: 'video', label: langUI === 'bn' ? 'ভিডিও ও ক্যাপশন' : 'Video & Captions', icon: Clapperboard },
-            { id: 'strategy', label: langUI === 'bn' ? 'ব্র্যান্ড, স্কিল ও প্রম্পট' : 'Brand, Skills & Prompts', icon: Wand2 },
+            { id: 'strategy', label: langUI === 'bn' ? 'ব্র্যান্ড, স্কিল ও প্রম্পট' : 'Brand, Skills & Prompts', icon: Sliders },
             { id: 'automation', label: langUI === 'bn' ? 'সময় ও অটো-গ্রোথ' : 'Schedule & Growth', icon: Clock },
           ].map((t) => {
             const Icon = t.icon;
@@ -1017,8 +1016,9 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
                     {langUI === 'bn' ? 'AI রিল তৈরি' : 'AI Makes Reel'}
                   </div>
                   <ArrowRight className="h-3.5 w-3.5 shrink-0 text-sky-400" />
-                  <div className="flex-1 rounded-xl border border-sky-500/40 bg-sky-500/10 px-2.5 py-2 text-center font-bold text-sky-400">
-                    {langUI === 'bn' ? 'ফোনে Yes ট্যাপ' : 'Tap ✅ on Phone'}
+                  <div className="flex flex-1 items-center justify-center gap-1 rounded-xl border border-sky-500/40 bg-sky-500/10 px-2.5 py-2 text-center font-bold text-sky-400">
+                    <CheckCircle2 className="h-3 w-3 shrink-0" />
+                    <span>{langUI === 'bn' ? 'ফোনে Yes ট্যাপ' : 'Tap Yes on Phone'}</span>
                   </div>
                   <ArrowRight className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
                   <div className="flex-1 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-2 text-center font-bold text-emerald-400">

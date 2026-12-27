@@ -196,7 +196,7 @@ export const AnalyticsView: React.FC<Props> = ({ reels, lessons, settingsMap, th
       });
       setResultReel(updated);
       swal.toast(
-        updated.verdict === 'hit' ? 'HIT detected! A/B hooks added to Hook Bank 🔥' : 'FLOP analyzed — Lesson saved to prompt loop ✓',
+        updated.verdict === 'hit' ? 'HIT detected! A/B hooks added to Hook Bank' : 'FLOP analyzed — Lesson saved to prompt loop',
         updated.verdict === 'hit' ? 'success' : 'info'
       );
       onRefreshAll();
@@ -471,13 +471,20 @@ export const AnalyticsView: React.FC<Props> = ({ reels, lessons, settingsMap, th
                       <td className="px-4 py-3 text-right font-mono font-bold text-[#C8FF00]">{virality}%</td>
                       <td className="px-4 py-3 text-right">
                         <span
-                          className={`rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase ${
+                          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase ${
                             r.verdict === 'hit'
                               ? 'bg-[#C8FF00]/15 text-[#C8FF00] border border-[#C8FF00]/40'
                               : 'bg-rose-500/15 text-rose-400 border border-rose-500/30'
                           }`}
                         >
-                          {r.verdict === 'hit' ? 'HIT 🔥' : 'LOW'}
+                          {r.verdict === 'hit' ? (
+                            <>
+                              <Flame className="h-3 w-3" />
+                              <span>HIT</span>
+                            </>
+                          ) : (
+                            'LOW'
+                          )}
                         </span>
                       </td>
                     </tr>
@@ -562,8 +569,9 @@ export const AnalyticsView: React.FC<Props> = ({ reels, lessons, settingsMap, th
               stroke={isLight ? '#059669' : '#10B981'}
               strokeWidth="1.8"
             />
-            <text x="172" y="31" fill={isLight ? '#047857' : '#34D399'} fontSize="10" fontWeight="800">
-              🔥 HIT VERDICT
+            <circle cx="176" cy="27" r="4" fill={isLight ? '#059669' : '#34D399'} />
+            <text x="186" y="31" fill={isLight ? '#047857' : '#34D399'} fontSize="10" fontWeight="800">
+              HIT VERDICT
             </text>
             <text x="172" y="47" fill={isLight ? '#065F46' : '#D1FAE5'} fontSize="9">
               Spawns {configuredAbCount}× A/B Hooks
@@ -579,8 +587,9 @@ export const AnalyticsView: React.FC<Props> = ({ reels, lessons, settingsMap, th
               stroke={isLight ? '#E11D48' : '#F43F5E'}
               strokeWidth="1.8"
             />
-            <text x="172" y="103" fill={isLight ? '#BE123C' : '#FB7185'} fontSize="10" fontWeight="800">
-              📝 FLOP VERDICT
+            <circle cx="176" cy="99" r="4" fill={isLight ? '#E11D48' : '#FB7185'} />
+            <text x="186" y="103" fill={isLight ? '#BE123C' : '#FB7185'} fontSize="10" fontWeight="800">
+              FLOP VERDICT
             </text>
             <text x="172" y="119" fill={isLight ? '#9F1239' : '#FFE4E6'} fontSize="9">
               Saves 1 Lesson → Smarter
@@ -606,9 +615,10 @@ export const AnalyticsView: React.FC<Props> = ({ reels, lessons, settingsMap, th
                     setSaves('3300');
                     setFollows('367');
                   }}
-                  className="rounded-lg bg-emerald-500/15 px-2.5 py-1 text-[11px] font-bold text-emerald-300 cursor-pointer"
+                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/15 px-2.5 py-1 text-[11px] font-bold text-emerald-300 cursor-pointer"
                 >
-                  HIT 🔥
+                  <Flame className="h-3 w-3" />
+                  <span>HIT</span>
                 </button>
                 <button
                   type="button"

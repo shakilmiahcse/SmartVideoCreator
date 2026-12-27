@@ -6,6 +6,7 @@ import {
   Copy,
   ExternalLink,
   Layers,
+  MapPin,
   ShieldCheck,
   Workflow,
 } from 'lucide-react';
@@ -650,8 +651,9 @@ export const ConnectionGuideModal: React.FC<Props> = ({ provider, langUI, onClos
                   <p className="font-medium text-white">{langUI === 'bn' ? st.bn : st.en}</p>
 
                   {st.path && (
-                    <div className="inline-block rounded-lg border border-slate-800 bg-[#10141F] px-2.5 py-1 font-mono text-[10px] font-semibold text-slate-400">
-                      📍 {st.path}
+                    <div className="inline-flex items-center gap-1.5 rounded-lg border border-slate-800 bg-[#10141F] px-2.5 py-1 font-mono text-[10px] font-semibold text-slate-400">
+                      <MapPin className="h-3 w-3 shrink-0 text-[#C8FF00]" />
+                      <span>{st.path}</span>
                     </div>
                   )}
 

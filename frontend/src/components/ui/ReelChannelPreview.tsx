@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Calendar,
   CheckCircle2,
   Clock,
@@ -7,11 +8,13 @@ import {
   Download,
   ExternalLink,
   Image as ImageIcon,
+  Lightbulb,
   Loader2,
   Maximize2,
   Music,
   RefreshCw,
   UploadCloud,
+  XCircle,
 } from 'lucide-react';
 import { api } from '../../api';
 import type { ReelItem } from '../../types';
@@ -92,7 +95,7 @@ export const ReelChannelPreview: React.FC<Props> = ({ reel, langUI, onUpdated, c
       const updated = await api.publishReelNow(reel.id);
       const p = (updated.publish_result || {}) as Record<string, any>;
       if (p.mode === 'live_published') {
-        swal.toast(langUI === 'bn' ? 'সব চ্যানেলে লাইভ আপলোড হয়েছে! 🎉' : 'Uploaded live! 🎉', 'success');
+        swal.toast(langUI === 'bn' ? 'সব চ্যানেলে লাইভ আপলোড হয়েছে' : 'Uploaded live across all channels', 'success');
       } else if (p.errors && Object.keys(p.errors).length > 0) {
         swal.toast(String(Object.values(p.errors)[0]), 'warning');
       }
@@ -392,7 +395,10 @@ export const ReelChannelPreview: React.FC<Props> = ({ reel, langUI, onUpdated, c
             {activeChannelErr && (
               <div className="rounded-xl border border-rose-500/35 bg-rose-500/10 p-2.5 text-xs space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
-                  <div className="font-bold text-rose-400">✕ {activeChannelErr}</div>
+                  <div className="inline-flex items-center gap-1.5 font-bold text-rose-400">
+                    <XCircle className="h-3.5 w-3.5 shrink-0" />
+                    <span>{activeChannelErr}</span>
+                  </div>
                   <button
                     type="button"
                     disabled={retryingChannel === channelTab}
@@ -403,7 +409,12 @@ export const ReelChannelPreview: React.FC<Props> = ({ reel, langUI, onUpdated, c
                     {langUI === 'bn' ? 'রিট্রাই' : 'Retry'}
                   </button>
                 </div>
-                {activeChannelHint && <div className="text-[11px] text-amber-300">💡 {activeChannelHint}</div>}
+                {activeChannelHint && (
+                  <div className="inline-flex items-center gap-1.5 text-[11px] text-amber-300">
+                    <Lightbulb className="h-3.5 w-3.5 shrink-0" />
+                    <span>{activeChannelHint}</span>
+                  </div>
+                )}
               </div>
             )}
 
@@ -470,10 +481,13 @@ export const ReelChannelPreview: React.FC<Props> = ({ reel, langUI, onUpdated, c
           </div>
 
           {failedChs.length > 0 && !activeChannelErr && (
-            <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-300">
-              ⚠️ {langUI === 'bn' ? 'ফেইল্ড চ্যানেল:' : 'Failed channels:'}{' '}
-              <strong>{failedChs.map((c) => c.replace('_', ' ')).join(', ')}</strong> —{' '}
-              {langUI === 'bn' ? 'উপরের ওই চ্যানেল ট্যাবে ক্লিক করে এরর দেখুন ও রিট্রাই করুন।' : 'click that tab above to inspect & retry.'}
+            <div className="flex items-start gap-2 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-300">
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <span>
+                {langUI === 'bn' ? 'ফেইল্ড চ্যানেল:' : 'Failed channels:'}{' '}
+                <strong>{failedChs.map((c) => c.replace('_', ' ')).join(', ')}</strong> —{' '}
+                {langUI === 'bn' ? 'উপরের ওই চ্যানেল ট্যাবে ক্লিক করে এরর দেখুন ও রিট্রাই করুন।' : 'click that tab above to inspect & retry.'}
+              </span>
             </div>
           )}
         </div>

@@ -514,7 +514,12 @@ export const WorkflowNodeCanvas: React.FC<Props> = ({
               )}
             </div>
             <div className="flex items-center gap-2 text-[10px] font-mono text-slate-400">
-              {selectedNode.duration_ms > 0 && <span>⏱ {formatMs(selectedNode.duration_ms)}</span>}
+              {selectedNode.duration_ms > 0 && (
+                <span className="inline-flex items-center gap-1">
+                  <Clock className="h-3 w-3" />
+                  <span>{formatMs(selectedNode.duration_ms)}</span>
+                </span>
+              )}
               {selectedNode.timestamp && <span>{new Date(selectedNode.timestamp).toLocaleTimeString()}</span>}
             </div>
           </div>

@@ -11,6 +11,7 @@ import {
   Search,
   Trash2,
   TrendingUp,
+  Zap,
 } from 'lucide-react';
 import { Bar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { api } from '../api';
@@ -628,8 +629,9 @@ export const StrategyView: React.FC<Props> = ({
             <div className="space-y-4">
               <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
                 <div className="rounded-2xl border border-[#C8FF00]/30 bg-[#0A0D14] p-4 space-y-2.5">
-                  <span className="text-xs font-extrabold uppercase tracking-wider text-[#C8FF00]">
-                    ⚡ Up Next ({pendingTopics.length})
+                  <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-[#C8FF00]">
+                    <Zap className="h-3.5 w-3.5" />
+                    <span>Up Next ({pendingTopics.length})</span>
                   </span>
                   {pendingTopics.map((t) => (
                     <div key={t.id} className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-[#10141F] p-3">
@@ -650,8 +652,9 @@ export const StrategyView: React.FC<Props> = ({
                 </div>
 
                 <div className="rounded-2xl border border-slate-800 bg-[#0A0D14] p-4 space-y-2.5">
-                  <span className="text-xs font-extrabold uppercase tracking-wider text-slate-400">
-                    ✓ Completed ({doneTopics.length})
+                  <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-slate-400">
+                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
+                    <span>Completed ({doneTopics.length})</span>
                   </span>
                   {doneTopics.map((t) => (
                     <div key={t.id} className="flex items-center justify-between gap-2 rounded-xl border border-slate-800/70 bg-[#10141F] p-3 opacity-85">

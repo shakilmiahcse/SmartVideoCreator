@@ -20,7 +20,6 @@ import {
   Terminal,
   Trash2,
   UploadCloud,
-  Wand2,
   Workflow,
 } from 'lucide-react';
 import { api } from '../api';
@@ -636,7 +635,7 @@ export const ReelStudioView: React.FC<Props> = ({
                   : 'text-slate-400 hover:text-white'
               }`}
             >
-              <Wand2 className="h-3.5 w-3.5" />
+              <Cpu className="h-3.5 w-3.5" />
               {langUI === 'bn' ? 'মোড ১: অটো-জেনারেট' : 'Mode 1 · Auto AI'}
             </button>
             <button
@@ -661,7 +660,7 @@ export const ReelStudioView: React.FC<Props> = ({
               <div className="flex items-center justify-between">
                 <div>
                   <h2 className="flex items-center gap-2 text-sm font-bold text-white">
-                    <Wand2 className="h-4 w-4 text-[#C8FF00]" />
+                    <Cpu className="h-4 w-4 text-[#C8FF00]" />
                     {langUI === 'bn' ? 'অটোমেটিক AI ভিডিও + অ্যাপ্রুভাল' : 'Auto-Pilot Video Creator'}
                   </h2>
                   <div className="mt-0.5 text-[10px] font-semibold text-emerald-400">

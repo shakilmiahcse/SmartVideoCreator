@@ -193,10 +193,12 @@ export const TechTourModal: React.FC<Props> = ({
             <path d="M 168 58 L 190 58" stroke={p.accent} strokeWidth="2.5" />
             <polygon points="190,53 199,58 190,63" fill={p.accent} />
             <rect x="206" y="16" width="138" height="38" rx="9" fill={p.card} stroke={p.amber} strokeWidth="1.5" />
-            <text x="218" y="33" fill={p.amber} fontSize="9" fontWeight="800">🔥 HOOK BANK</text>
+            <circle cx="221" cy="30" r="3.5" fill={p.amber} />
+            <text x="230" y="33" fill={p.amber} fontSize="9" fontWeight="800">HOOK BANK</text>
             <text x="218" y="46" fill={p.muted} fontSize="8.5">Proven viral openers</text>
             <rect x="206" y="62" width="138" height="38" rx="9" fill={p.card} stroke={p.emerald} strokeWidth="1.5" />
-            <text x="218" y="79" fill={p.emerald} fontSize="9" fontWeight="800">🗺 CONTENT MAP</text>
+            <circle cx="221" cy="76" r="3.5" fill={p.emerald} />
+            <text x="230" y="79" fill={p.emerald} fontSize="9" fontWeight="800">CONTENT MAP</text>
             <text x="218" y="92" fill={p.muted} fontSize="8.5">Untouched topics queue</text>
           </svg>
         );
@@ -273,11 +275,13 @@ export const TechTourModal: React.FC<Props> = ({
           <svg viewBox="0 0 360 116" className="w-full h-auto">
             <rect x="4" y="4" width="352" height="108" rx="12" fill={p.bg} stroke={p.border} />
             <rect x="18" y="16" width="154" height="84" rx="10" fill={p.card} stroke={p.emerald} strokeWidth="1.6" />
-            <text x="30" y="38" fill={p.emerald} fontSize="10" fontWeight="800">🔥 IF IT’S A HIT</text>
+            <circle cx="33" cy="34" r="3.5" fill={p.emerald} />
+            <text x="42" y="38" fill={p.emerald} fontSize="10" fontWeight="800">IF IT’S A HIT</text>
             <text x="30" y="58" fill={p.text} fontSize="9">Spawns 3 new A/B</text>
             <text x="30" y="73" fill={p.text} fontSize="9">hooks into Hook Bank</text>
             <rect x="188" y="16" width="154" height="84" rx="10" fill={p.card} stroke={p.rose} strokeWidth="1.6" />
-            <text x="200" y="38" fill={p.rose} fontSize="10" fontWeight="800">📝 IF IT FLOPPED</text>
+            <circle cx="203" cy="34" r="3.5" fill={p.rose} />
+            <text x="212" y="38" fill={p.rose} fontSize="10" fontWeight="800">IF IT FLOPPED</text>
             <text x="200" y="58" fill={p.text} fontSize="9">Logs 1 sharp lesson →</text>
             <text x="200" y="73" fill={p.text} fontSize="9">Tomorrow starts smarter</text>
           </svg>
@@ -353,9 +357,9 @@ export const TechTourModal: React.FC<Props> = ({
                 <svg viewBox="0 0 360 116" className="w-full h-auto">
                   <rect x="4" y="4" width="352" height="108" rx="12" fill={p.bg} stroke={p.border} />
                   {[
-                    { x: 18, t: 'Signup', s: 'LOCKED 🔒', c: p.amber },
-                    { x: 134, t: 'Admin', s: 'APPROVE ✓', c: p.accent },
-                    { x: 250, t: 'Studio', s: 'ACTIVE ⚡', c: p.emerald },
+                    { x: 18, t: 'Signup', s: 'PENDING', c: p.amber },
+                    { x: 134, t: 'Admin', s: 'APPROVED', c: p.accent },
+                    { x: 250, t: 'Studio', s: 'ACTIVE', c: p.emerald },
                   ].map((b, i) => (
                     <g key={i}>
                       <rect x={b.x} y="20" width="92" height="76" rx="10" fill={p.card} stroke={b.c} strokeWidth="1.8" />
@@ -393,10 +397,10 @@ export const TechTourModal: React.FC<Props> = ({
           <svg viewBox="0 0 360 116" className="w-full h-auto">
             <rect x="4" y="4" width="352" height="108" rx="12" fill={p.bg} stroke={p.border} />
             <rect x="20" y="22" width="148" height="72" rx="10" fill="#0B0F1A" stroke="#334155" strokeWidth="1.5" />
-            <text x="94" y="52" textAnchor="middle" fill="#C8FF00" fontSize="11" fontWeight="800">🌙 DARK MODE</text>
+            <text x="94" y="52" textAnchor="middle" fill="#C8FF00" fontSize="11" fontWeight="800">DARK MODE</text>
             <text x="94" y="72" textAnchor="middle" fill="#94A3B8" fontSize="8.5">Obsidian + Neon Lime</text>
             <rect x="192" y="22" width="148" height="72" rx="10" fill="#FFFFFF" stroke="#CBD5E1" strokeWidth="1.5" />
-            <text x="266" y="52" textAnchor="middle" fill="#4D7C0F" fontSize="11" fontWeight="800">☀️ LIGHT MODE</text>
+            <text x="266" y="52" textAnchor="middle" fill="#4D7C0F" fontSize="11" fontWeight="800">LIGHT MODE</text>
             <text x="266" y="72" textAnchor="middle" fill="#475569" fontSize="8.5">Crisp SaaS White</text>
           </svg>
         );

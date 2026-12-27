@@ -11,6 +11,7 @@ import {
   ExternalLink,
   Eye,
   Film,
+  Flame,
   Play,
   Search,
   Sliders,
@@ -206,7 +207,8 @@ export const DashboardView: React.FC<Props> = ({
           {
             label: langUI === 'bn' ? 'মোট ভিউ' : 'Total Reach',
             val: formatCompact(totalViews),
-            chip: `${hitCount} HIT 🔥`,
+            chip: `${hitCount} HIT`,
+            chipIcon: Flame,
             icon: Eye,
             color: isLight ? '#65A30D' : '#C8FF00',
             data: SPARK_VIEWS,
@@ -256,8 +258,9 @@ export const DashboardView: React.FC<Props> = ({
               <div className="mt-2 flex items-end justify-between gap-2">
                 <div>
                   <div className="text-2xl font-extrabold tracking-tight text-white">{card.val}</div>
-                  <span className="mt-1 inline-block rounded-md bg-slate-900 px-2 py-0.5 font-mono text-[10px] font-semibold text-slate-300">
-                    {card.chip}
+                  <span className="mt-1 inline-flex items-center gap-1 rounded-md bg-slate-900 px-2 py-0.5 font-mono text-[10px] font-semibold text-slate-300">
+                    {'chipIcon' in card && card.chipIcon ? <card.chipIcon className="h-3 w-3 text-amber-400" /> : null}
+                    <span>{card.chip}</span>
                   </span>
                 </div>
                 <div className="h-11 w-20 opacity-85">
@@ -407,8 +410,9 @@ export const DashboardView: React.FC<Props> = ({
                     {reel.duration_sec ? `${Math.round(reel.duration_sec)}s` : `${reel.progress}%`}
                   </span>
                   {reel.verdict === 'hit' ? (
-                    <span className="rounded-md bg-[#C8FF00] px-1.5 py-0.5 text-[10px] font-black text-slate-950">
-                      HIT 🔥
+                    <span className="inline-flex items-center gap-0.5 rounded-md bg-[#C8FF00] px-1.5 py-0.5 text-[10px] font-black text-slate-950">
+                      <Flame className="h-2.5 w-2.5" />
+                      <span>HIT</span>
                     </span>
                   ) : reel.verdict === 'flop' ? (
                     <span className="rounded-md bg-rose-500/90 px-1.5 py-0.5 text-[10px] font-bold text-white">
