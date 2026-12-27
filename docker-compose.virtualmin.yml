@@ -1,0 +1,57 @@
+# ==============================================================================
+# ReelForge Creator Studio — Virtualmin + Apache + Existing Host MariaDB/MySQL
+#
+# Use this compose file when your VPS ALREADY runs:
+#   - Apache (Virtualmin / Webmin) on ports 80 & 443 (handles SSL + Reverse Proxy)
+#   - Existing MariaDB / MySQL on host port 3306
+#
+# Launch:
+#   docker compose -f docker-compose.virtualmin.yml up -d --build
+# ==============================================================================
+
+services:
+  reelforge:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: reelforge-studio
+    restart: unless-stopped
+    # Host networking avoids Rocky Linux firewalld blocking Docker->MariaDB 3306
+    # while binding uvicorn strictly to private loopback 127.0.0.1:8120
+    network_mode: host
+    command:
+      - uvicorn
+      - app.main:app
+      - --host
+      - 127.0.0.1
+      - --port
+      - "${APP_PORT:-8120}"
+      - --workers
+      - "1"
+      - --proxy-headers
+      - --forwarded-allow-ips=*
+    environment:
+      TZ: ${TZ:-Asia/Dhaka}
+      APP_PORT: ${APP_PORT:-8120}
+      DB_ENGINE: ${DB_ENGINE:-mysql}
+      MYSQL_HOST: ${MYSQL_HOST:-127.0.0.1}
+      MYSQL_PORT: ${MYSQL_PORT:-3306}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-reelforge}
+      MYSQL_USER: ${MYSQL_USER:-reelforge}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
+      JWT_SECRET: ${JWT_SECRET:?Set a 32+ char random JWT_SECRET in .env}
+      DEFAULT_ADMIN_NAME: ${DEFAULT_ADMIN_NAME:-Super Admin}
+      DEFAULT_ADMIN_EMAIL: ${DEFAULT_ADMIN_EMAIL:-admin@reelforge.ai}
+      DEFAULT_ADMIN_PASSWORD: ${DEFAULT_ADMIN_PASSWORD:?Set DEFAULT_ADMIN_PASSWORD in .env}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:?Set ALLOWED_ORIGINS=https://your-subdomain in .env}
+      COOKIE_SECURE: ${COOKIE_SECURE:-auto}
+      SEED_DEMO_DATA: ${SEED_DEMO_DATA:-false}
+    volumes:
+      # Persists rendered MP4s, thumbnails, BGM cache, and automated backups
+      - ./backend/data:/app/backend/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:${APP_PORT:-8120}/api/livez || exit 1"]
+      interval: 30s
+      timeout: 8s
+      start_period: 25s
+      retries: 3

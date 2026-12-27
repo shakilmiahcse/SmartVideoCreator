@@ -72,3 +72,36 @@ docker compose up -d --build
 # Manual MySQL SQL dump backup
 docker exec reelforge-mysql mysqldump -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" "$MYSQL_DATABASE" > backup_$(date +%F).sql
 ```
+
+---
+
+## 6. Deploying on Existing Virtualmin + Apache + Host MariaDB (Rocky Linux / AlmaLinux / Ubuntu)
+If your VPS already runs **Virtualmin (Apache on 80/443)** and **Host MariaDB/MySQL on 3306**, use `docker-compose.virtualmin.yml` so there are zero port conflicts:
+
+1. **Create MariaDB Database & User on Host:**
+   ```sql
+   CREATE DATABASE reelforge CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+   CREATE USER 'reelforge'@'127.0.0.1' IDENTIFIED BY 'STRONG_DB_PASSWORD';
+   CREATE USER 'reelforge'@'localhost' IDENTIFIED BY 'STRONG_DB_PASSWORD';
+   GRANT ALL PRIVILEGES ON reelforge.* TO 'reelforge'@'127.0.0.1';
+   GRANT ALL PRIVILEGES ON reelforge.* TO 'reelforge'@'localhost';
+   FLUSH PRIVILEGES;
+   ```
+2. **Allow Apache Reverse Proxy in Rocky Linux SELinux:**
+   ```bash
+   sudo setsebool -P httpd_can_network_connect 1
+   ```
+3. **Configure `.env` (`MYSQL_HOST=127.0.0.1`, `APP_PORT=8120`) and launch:**
+   ```bash
+   docker compose -f docker-compose.virtualmin.yml up -d --build
+   curl -s http://127.0.0.1:8120/api/livez
+   ```
+4. **Apache VirtualHost Reverse Proxy Directives (in Virtualmin → Configure SSL Website → Edit Directives):**
+   ```apache
+   ProxyPreserveHost On
+   ProxyRequests Off
+   ProxyTimeout 600
+   RequestHeader set X-Forwarded-Proto "https"
+   ProxyPass / http://127.0.0.1:8120/
+   ProxyPassReverse / http://127.0.0.1:8120/
+   ```

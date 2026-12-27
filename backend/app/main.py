@@ -261,6 +261,9 @@ def _build_execution_nodes(reel_dict: Dict[str, Any], logs: list[Dict[str, Any]]
 
 def _serialize_reel(row: Any, include_logs: bool = False) -> Dict[str, Any]:
     d = dict(row)
+    for txt_col in ("hook_used", "caption", "error_message", "topic"):
+        if d.get(txt_col) is None:
+            d[txt_col] = ""
     for jf, target, default in [
         ("script_json", "script", {}),
         ("fact_check_json", "fact_checks", []),
@@ -285,7 +288,7 @@ def _serialize_reel(row: Any, include_logs: bool = False) -> Dict[str, Any]:
                 "id": l["id"],
                 "agent_name": l["agent_name"],
                 "status": l["status"],
-                "message": l["message"],
+                "message": l["message"] or "",
                 "meta": json.loads(l["meta_json"] or "{}"),
                 "created_at": l["created_at"],
             }
