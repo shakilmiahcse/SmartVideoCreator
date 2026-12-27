@@ -1903,29 +1903,29 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
         </div>
       </DetailModal>
 
-      {/* 1-Time Admin OAuth App Setup Modal (only appears once before first login if not configured yet) */}
+      {/* 1-Time Admin OAuth App Setup Modal (Complete Click-by-Click Visual Guide + Inputs) */}
       <DetailModal
         open={!!oauthSetupModal}
         onClose={() => setOauthSetupModal(null)}
-        maxWidthClass="max-w-lg"
+        maxWidthClass="max-w-2xl"
         badge="1-TIME APP SETUP (ADMIN)"
         title={
           oauthSetupModal?.provider === 'youtube'
             ? langUI === 'bn'
-              ? 'YouTube ১-কালীন লগইন সেটআপ'
-              : '1-Time YouTube Login Setup'
+              ? 'YouTube ১-কালীন লগইন সেটআপ গাইড'
+              : '1-Time YouTube Login Setup Guide'
             : oauthSetupModal?.provider === 'meta'
             ? langUI === 'bn'
-              ? 'Facebook ও Instagram ১-কালীন লগইন সেটআপ'
-              : '1-Time Facebook & Instagram Login Setup'
+              ? 'Facebook ও Instagram ১-কালীন লগইন সেটআপ গাইড'
+              : '1-Time Facebook & Instagram Login Setup Guide'
             : langUI === 'bn'
-            ? 'TikTok ১-কালীন লগইন সেটআপ'
-            : '1-Time TikTok Login Setup'
+            ? 'TikTok ১-কালীন লগইন সেটআপ গাইড'
+            : '1-Time TikTok Login Setup Guide'
         }
         subtitle={
           langUI === 'bn'
-            ? 'এটা শুধু একবারই সেভ করতে হবে — এরপর আপনি ও আপনার টিমের সবাই ১-ক্লিকে সরাসরি লগইন করতে পারবে!'
-            : 'Set this ONCE for your server — after that, every user connects in 1 click without ever seeing keys!'
+            ? 'নিচের ৪টি সহজ ধাপ শুধু একবারই করতে হবে — এরপর আপনি ও আপনার টিমের সবাই আজীবন ১-ক্লিকে সরাসরি লগইন করতে পারবে!'
+            : 'Follow these 4 quick steps ONCE for your server — after that, every user connects in 1 click without ever seeing keys!'
         }
         footer={
           <>
@@ -1948,83 +1948,204 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
           </>
         }
       >
-        {oauthSetupModal && (
-          <div className="space-y-4">
-            <div className="rounded-xl border border-slate-800 bg-[#0A0D14] p-3 text-xs space-y-2">
-              <div className="font-bold text-slate-300">
-                {langUI === 'bn' ? '১. আপনার অ্যাপে এই Redirect URI-টি বসান:' : '1. Add this Redirect URI in your developer app:'}
-              </div>
-              <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-[#080B12] px-3 py-2">
-                <span className="truncate font-mono text-[11px] text-[#C8FF00]">{oauthSetupModal.redirectUri}</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    navigator.clipboard?.writeText(oauthSetupModal.redirectUri);
-                    swal.toast('Copied ✓', 'success');
-                  }}
-                  className="shrink-0 rounded bg-slate-800 px-2.5 py-1 text-[10px] font-bold text-white cursor-pointer"
-                >
-                  Copy
-                </button>
-              </div>
-              <a
-                href={
-                  oauthSetupModal.provider === 'youtube'
-                    ? 'https://console.cloud.google.com/apis/credentials'
-                    : oauthSetupModal.provider === 'meta'
-                    ? 'https://developers.facebook.com/apps/'
-                    : 'https://developers.tiktok.com/apps/'
-                }
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-block text-[11px] font-bold text-sky-400 hover:underline"
-              >
-                {oauthSetupModal.provider === 'youtube'
-                  ? 'Open Google Cloud Credentials ↗'
-                  : oauthSetupModal.provider === 'meta'
-                  ? 'Open Meta Developer Apps ↗'
-                  : 'Open TikTok Developer Apps ↗'}
-              </a>
-            </div>
+        {oauthSetupModal && (() => {
+          const prov = oauthSetupModal.provider;
+          const rUri = oauthSetupModal.redirectUri;
+          const steps: Array<{
+            bn: string;
+            en: string;
+            path: string;
+            linkUrl?: string;
+            linkLabelBn?: string;
+            linkLabelEn?: string;
+            copyText?: string;
+          }> =
+            prov === 'meta'
+              ? [
+                  {
+                    bn: 'Meta for Developers-এ লগইন করে "Create App" ক্লিক করুন → Use case: "Other" → App Type: "Business" সিলেক্ট করে যেকোনো নাম (যেমন: ReelForge) দিয়ে অ্যাপ তৈরি করুন।',
+                    en: 'Open Meta for Developers → click "Create App" → choose "Other" → "Business" → give it any name (e.g. ReelForge) and create.',
+                    path: 'Meta Developers → My Apps → Create App → Other → Business',
+                    linkUrl: 'https://developers.facebook.com/apps/create/',
+                    linkLabelBn: 'Meta অ্যাপ তৈরি করুন ↗',
+                    linkLabelEn: 'Create Meta App ↗',
+                  },
+                  {
+                    bn: 'অ্যাপের ভেতর "Facebook Login for Business"-এর পাশে Set up ক্লিক করুন → বাম মেনুতে Settings-এ গিয়ে "Valid OAuth Redirect URIs" ঘরে নিচের লিংকটি হুবহু পেস্ট করে Save Changes দিন:',
+                    en: 'Add "Facebook Login for Business" → go to its Settings → paste this exact URL into "Valid OAuth Redirect URIs" and click Save Changes:',
+                    path: 'App Dashboard → Facebook Login for Business → Settings → Valid OAuth Redirect URIs',
+                    copyText: rUri,
+                  },
+                  {
+                    bn: 'বাম মেনু থেকে App Settings → Basic-এ যান। উপরে থাকা App ID এবং App Secret (Show ক্লিক করলে দেখাবে) কপি করুন।',
+                    en: 'Go to App Settings → Basic in the left sidebar. Copy the App ID and App Secret (click Show).',
+                    path: 'Left Menu → App Settings → Basic → App ID & App Secret',
+                    linkUrl: 'https://developers.facebook.com/apps/',
+                    linkLabelBn: 'My Apps খুলুন ↗',
+                    linkLabelEn: 'Open My Apps ↗',
+                  },
+                  {
+                    bn: 'নিচের দুটি ঘরে App ID ও App Secret বসিয়ে "সেভ করে লগইনে যান →" ক্লিক করুন। Facebook লগইন করে পারমিশন দিলেই আপনার সব পেজ ও লিংক করা Instagram চলে আসবে!',
+                    en: 'Paste App ID & App Secret below and click "Save & Continue to Login →". Approve permissions and pick your Facebook Page (+ linked Instagram)!',
+                    path: 'ReelForge → Save & Login → Pick Your Page ✓',
+                  },
+                ]
+              : prov === 'youtube'
+              ? [
+                  {
+                    bn: 'Google Cloud Console-এ একটি ফ্রি প্রজেক্ট সিলেক্ট করে "YouTube Data API v3"-এর নীল "Enable" বাটনে ক্লিক করুন।',
+                    en: 'Select (or create) a free project in Google Cloud Console and click the blue "Enable" button on YouTube Data API v3.',
+                    path: 'APIs & Services → Library → YouTube Data API v3 → Enable',
+                    linkUrl: 'https://console.cloud.google.com/apis/library/youtube.googleapis.com',
+                    linkLabelBn: 'YouTube API চালু করুন ↗',
+                    linkLabelEn: 'Enable YouTube API ↗',
+                  },
+                  {
+                    bn: 'OAuth Consent Screen → Audience পেজে গিয়ে External সিলেক্ট করুন এবং "Test users"-এর নিচে "+ Add Users" চেপে আপনার নিজের YouTube চ্যানেলের Gmail অ্যাড্রেস যোগ করে Save করুন।',
+                    en: 'Open OAuth Consent Screen → Audience → choose External → under "Test users" click "+ Add Users" and add your YouTube channel Gmail.',
+                    path: 'APIs & Services → OAuth consent screen → Audience → Test users',
+                    linkUrl: 'https://console.cloud.google.com/apis/credentials/consent',
+                    linkLabelBn: 'OAuth স্ক্রিন খুলুন ↗',
+                    linkLabelEn: 'Open OAuth Screen ↗',
+                  },
+                  {
+                    bn: 'Credentials পেজে "+ Create Credentials" → "OAuth client ID" → Application type: "Web application" বেছে নিন → "Authorized redirect URIs"-এ নিচের লিংকটি বসিয়ে Create দিন:',
+                    en: 'Go to Credentials → "+ Create Credentials" → "OAuth client ID" → "Web application" → add this exact URL under "Authorized redirect URIs" and click Create:',
+                    path: 'Credentials → Create OAuth Client ID (Web) → Authorized redirect URIs',
+                    linkUrl: 'https://console.cloud.google.com/apis/credentials',
+                    linkLabelBn: 'OAuth Client বানান ↗',
+                    linkLabelEn: 'Create OAuth Client ↗',
+                    copyText: rUri,
+                  },
+                  {
+                    bn: 'তৈরি হওয়া Client ID ও Client Secret নিচের দুটি ঘরে বসিয়ে "সেভ করে লগইনে যান →" ক্লিক করে Google অনুমতি (Allow) দিন — ব্যস, চ্যানেল কানেক্ট!',
+                    en: 'Copy the Client ID & Client Secret into the 2 boxes below and click "Save & Continue to Login →" to authorize your YouTube channel!',
+                    path: 'ReelForge → Save & Login → Allow Google ✓',
+                  },
+                ]
+              : [
+                  {
+                    bn: 'TikTok for Developers-এ লগইন করে "Manage Apps" → "Connect an app" ক্লিক করে একটি নতুন অ্যাপ তৈরি করুন।',
+                    en: 'Sign in to TikTok for Developers → click "Manage Apps" → "Connect an app" to create your app.',
+                    path: 'TikTok Developers → Manage Apps → Connect an app',
+                    linkUrl: 'https://developers.tiktok.com/apps/',
+                    linkLabelBn: 'TikTok Apps খুলুন ↗',
+                    linkLabelEn: 'Open TikTok Apps ↗',
+                  },
+                  {
+                    bn: 'অ্যাপের Products সেকশনে "Login Kit" এবং "Content Posting API" অ্যাড করুন এবং স্কোপ হিসেবে user.info.basic, video.upload, video.publish চালু রাখুন।',
+                    en: 'Under Products, add "Login Kit" and "Content Posting API", and enable scopes: user.info.basic, video.upload, video.publish.',
+                    path: 'App Settings → Products → Login Kit + Content Posting API',
+                    copyText: 'user.info.basic, video.upload, video.publish',
+                  },
+                  {
+                    bn: 'Login Kit → Web → Redirect URI বক্সে নিচের লিংকটি হুবহু পেস্ট করে Save করুন:',
+                    en: 'Under Login Kit → Web → Redirect URI, paste this exact URL and Save:',
+                    path: 'Login Kit → Web → Redirect URI',
+                    copyText: rUri,
+                  },
+                  {
+                    bn: 'অ্যাপ পেজের উপরে থাকা Client Key ও Client Secret নিচের দুটি ঘরে বসিয়ে "সেভ করে লগইনে যান →" ক্লিক করুন!',
+                    en: 'Copy Client Key & Client Secret from the top of your TikTok app page, paste below, and click "Save & Continue to Login →"!',
+                    path: 'ReelForge → Save & Login → Allow TikTok ✓',
+                  },
+                ];
 
-            <div className="space-y-3">
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-300">
-                  {oauthSetupModal.provider === 'youtube'
-                    ? 'Google OAuth Client ID'
-                    : oauthSetupModal.provider === 'meta'
-                    ? 'Meta App ID'
-                    : 'TikTok Client Key'}
-                </label>
-                <input
-                  type="text"
-                  autoComplete="off"
-                  spellCheck={false}
-                  value={oauthAppIdInput}
-                  onChange={(e) => setOauthAppIdInput(e.target.value)}
-                  className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3.5 py-2.5 font-mono text-xs text-white focus:border-[#C8FF00] focus:outline-none"
-                />
+          return (
+            <div className="space-y-4">
+              {/* 3-Step Visual Journey Bar */}
+              <div className="grid grid-cols-3 gap-2 rounded-2xl border border-slate-800 bg-[#0A0D14] p-3 text-center text-[11px]">
+                <div className="rounded-xl border border-slate-800 bg-[#10141F] px-2 py-2 font-bold text-slate-300">
+                  {langUI === 'bn' ? '১. ফ্রি অ্যাপ তৈরি' : '1. Create Free App'}
+                </div>
+                <div className="rounded-xl border border-[#C8FF00]/40 bg-[#C8FF00]/10 px-2 py-2 font-extrabold text-[#C8FF00]">
+                  {langUI === 'bn' ? '২. ID ও Secret সেভ' : '2. Save ID & Secret'}
+                </div>
+                <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-2 py-2 font-extrabold text-emerald-400">
+                  {langUI === 'bn' ? '৩. আজীবন ১-ক্লিক লগইন' : '3. 1-Click Login Forever'}
+                </div>
               </div>
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-300">
-                  {oauthSetupModal.provider === 'youtube'
-                    ? 'Google OAuth Client Secret'
-                    : oauthSetupModal.provider === 'meta'
-                    ? 'Meta App Secret'
-                    : 'TikTok Client Secret'}
-                </label>
-                <input
-                  type="text"
-                  autoComplete="off"
-                  spellCheck={false}
-                  value={oauthAppSecInput}
-                  onChange={(e) => setOauthAppSecInput(e.target.value)}
-                  className="secret-mask-input w-full rounded-xl border border-slate-800 bg-[#080B12] px-3.5 py-2.5 font-mono text-xs text-white focus:border-[#C8FF00] focus:outline-none"
-                />
+
+              {/* Numbered Click-by-Click Walkthrough */}
+              <div className="space-y-2.5">
+                {steps.map((st, idx) => (
+                  <div key={idx} className="flex gap-3 rounded-2xl border border-slate-800 bg-[#0A0D14] p-3.5">
+                    <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#C8FF00] font-mono text-xs font-extrabold text-slate-950">
+                      {idx + 1}
+                    </div>
+                    <div className="min-w-0 flex-1 space-y-2">
+                      <p className="text-xs leading-relaxed text-slate-200">{langUI === 'bn' ? st.bn : st.en}</p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="rounded-md border border-slate-800 bg-[#10141F] px-2 py-0.5 font-mono text-[10px] text-slate-400">
+                          {st.path}
+                        </span>
+                        {st.linkUrl && (
+                          <a
+                            href={st.linkUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/10 px-2.5 py-0.5 text-[11px] font-bold text-sky-400 hover:bg-sky-500/20"
+                          >
+                            {langUI === 'bn' ? st.linkLabelBn : st.linkLabelEn}
+                          </a>
+                        )}
+                      </div>
+                      {st.copyText && (
+                        <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-[#080B12] px-3 py-2">
+                          <span className="truncate font-mono text-[11px] text-[#C8FF00]">{st.copyText}</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard?.writeText(st.copyText!);
+                              swal.toast(langUI === 'bn' ? 'কপি হয়েছে ✓' : 'Copied ✓', 'success');
+                            }}
+                            className="shrink-0 rounded-lg bg-slate-800 px-2.5 py-1 text-[10px] font-bold text-white hover:text-[#C8FF00] cursor-pointer"
+                          >
+                            Copy
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Clean 2-Field Input Box */}
+              <div className="grid grid-cols-1 gap-3 rounded-2xl border border-[#C8FF00]/30 bg-[#0A0D14] p-4 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1.5 block text-xs font-bold text-white">
+                    {prov === 'youtube' ? 'Google OAuth Client ID' : prov === 'meta' ? 'Meta App ID' : 'TikTok Client Key'}
+                  </label>
+                  <input
+                    type="text"
+                    autoComplete="off"
+                    spellCheck={false}
+                    data-lpignore="true"
+                    value={oauthAppIdInput}
+                    onChange={(e) => setOauthAppIdInput(e.target.value)}
+                    placeholder={prov === 'youtube' ? 'xxxx.apps.googleusercontent.com' : prov === 'meta' ? 'e.g. 9284719204...' : 'aw...'}
+                    className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3.5 py-2.5 font-mono text-xs text-white focus:border-[#C8FF00] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1.5 block text-xs font-bold text-white">
+                    {prov === 'youtube' ? 'Google OAuth Client Secret' : prov === 'meta' ? 'Meta App Secret' : 'TikTok Client Secret'}
+                  </label>
+                  <input
+                    type="text"
+                    autoComplete="off"
+                    spellCheck={false}
+                    data-lpignore="true"
+                    value={oauthAppSecInput}
+                    onChange={(e) => setOauthAppSecInput(e.target.value)}
+                    placeholder={prov === 'youtube' ? 'GOCSPX-...' : 'Paste App Secret...'}
+                    className="secret-mask-input w-full rounded-xl border border-slate-800 bg-[#080B12] px-3.5 py-2.5 font-mono text-xs text-white focus:border-[#C8FF00] focus:outline-none"
+                  />
+                </div>
               </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
       </DetailModal>
 
       {/* Step-by-step Setup Guide Modal for Every Platform & AI App */}

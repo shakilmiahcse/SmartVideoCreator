@@ -64,8 +64,8 @@ export const DetailModal: React.FC<Props> = ({
                 {badge}
               </span>
             )}
-            <h3 className="truncate text-lg font-extrabold text-white">{title}</h3>
-            {subtitle && <p className="mt-0.5 truncate text-xs text-slate-400">{subtitle}</p>}
+            <h3 className="text-lg font-extrabold text-white">{title}</h3>
+            {subtitle && <p className="mt-0.5 text-xs leading-relaxed text-slate-400">{subtitle}</p>}
           </div>
           <button
             onClick={onClose}
