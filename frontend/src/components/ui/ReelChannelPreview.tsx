@@ -46,6 +46,7 @@ export const ReelChannelPreview: React.FC<Props> = ({ reel, langUI, onUpdated, c
   const [uploadingCover, setUploadingCover] = useState(false);
   const [publishingNow, setPublishingNow] = useState(false);
   const [retryingChannel, setRetryingChannel] = useState<string | null>(null);
+  const [inspectEngine, setInspectEngine] = useState<{ prefix: string; raw: string } | null>(null);
 
   const pub = (reel.publish_result || {}) as Record<string, any>;
   const liveUrls = (pub.live_urls || {}) as Record<string, string>;
@@ -377,24 +378,45 @@ export const ReelChannelPreview: React.FC<Props> = ({ reel, langUI, onUpdated, c
             </div>
           </div>
 
-          {/* Real Executed AI Engines Strip (Instant Proof of Gemini / ElevenLabs / Fallback!) */}
+          {/* Real Executed AI Engines Strip (Click any badge to inspect exact model or fallback reason!) */}
           {executedEngines.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              {executedEngines.map((eng) => (
-                <span
-                  key={eng.prefix}
-                  title={eng.raw}
-                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${
-                    eng.isCloud
-                      ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-400'
-                      : 'border-amber-500/35 bg-amber-500/10 text-amber-300'
-                  }`}
-                >
-                  <span className="opacity-75">{eng.prefix}:</span>
-                  <span>{eng.label}</span>
-                  <span>{eng.isCloud ? '✓' : '·'}</span>
-                </span>
-              ))}
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {executedEngines.map((eng) => (
+                  <button
+                    key={eng.prefix}
+                    type="button"
+                    onClick={() =>
+                      setInspectEngine((cur) => (cur?.prefix === eng.prefix ? null : { prefix: eng.prefix, raw: eng.raw }))
+                    }
+                    title={eng.raw}
+                    className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-bold transition cursor-pointer ${
+                      eng.isCloud
+                        ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20'
+                        : 'border-amber-500/40 bg-amber-500/12 text-amber-300 hover:bg-amber-500/20'
+                    }`}
+                  >
+                    <span className="opacity-75">{eng.prefix}:</span>
+                    <span>{eng.label}</span>
+                    <span>{eng.isCloud ? '✓' : 'ⓘ'}</span>
+                  </button>
+                ))}
+              </div>
+              {inspectEngine && (
+                <div className="flex items-start justify-between gap-2 rounded-xl border border-slate-700 bg-[#0A0D14] px-3 py-2 text-[11px] text-slate-300">
+                  <div className="min-w-0 break-words">
+                    <strong className="text-white">{inspectEngine.prefix} Engine Detail:</strong>{' '}
+                    <span className="font-mono text-[10.5px] text-amber-300">{inspectEngine.raw}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setInspectEngine(null)}
+                    className="shrink-0 text-[10px] font-bold text-slate-400 hover:text-white cursor-pointer"
+                  >
+                    ✕
+                  </button>
+                </div>
+              )}
             </div>
           )}
 

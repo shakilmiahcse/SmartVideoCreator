@@ -394,18 +394,16 @@ def resolve_capability_chain(
                 chain.append({"kind": "local", "tier": "auto"})
                 return chain
         elif capability == "voice":
-            tts_pref = (settings.get("tts_provider") or "edge_tts").strip().lower()
-            if tts_pref == "edge_tts" and not creds:
+            tts_pref = (settings.get("tts_provider") or "auto").strip().lower()
+            # In Auto mode, honor connected Studio Voice credentials (ElevenLabs / OpenAI) with Free Edge-TTS safety net!
+            pref_order = ["openai", "elevenlabs"] if tts_pref == "openai_tts" else ["elevenlabs", "openai"]
+            for pt in pref_order:
+                for c in creds:
+                    if c["provider_type"] == pt:
+                        push_cred(c, "", "auto")
+            if not chain:
                 chain.append({"kind": "local", "tier": "auto"})
                 return chain
-            if tts_pref == "edge_tts":
-                # Respect explicit Free Voice choice unless an explicit ElevenLabs/OpenAI credential was promoted
-                chain.append({"kind": "local", "tier": "auto"})
-                return chain
-            target_pt = "elevenlabs" if tts_pref == "elevenlabs" else "openai" if tts_pref == "openai_tts" else ""
-            for c in creds:
-                if c["provider_type"] == target_pt:
-                    push_cred(c, "", "auto")
 
     # 2. Explicit Configured Fallback #1
     fb_id = routing.get("fallback_cred", "local") or "local"
