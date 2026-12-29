@@ -3,6 +3,30 @@ from __future__ import annotations
 import json
 import re
 from typing import Any, Dict, List, Optional, Tuple
+from pydantic import BaseModel, Field
+
+
+class _ScriptClaimSchema(BaseModel):
+    claim: str
+    needs_verification: bool = True
+
+
+class _ScriptSceneSchema(BaseModel):
+    step_label: str
+    headline: str
+    bullet_points: List[str] = Field(default_factory=list)
+    narration: str
+    visual_prompt: str
+    metric_badge: str = "KEY"
+
+
+class _ReelScriptSchema(BaseModel):
+    title: str
+    cover_headline: str
+    hook: str
+    caption: str
+    claims: List[_ScriptClaimSchema] = Field(default_factory=list)
+    scenes: List[_ScriptSceneSchema] = Field(default_factory=list)
 
 
 def _extract_json(text: str) -> Any:
@@ -122,6 +146,7 @@ async def _call_single_text_credential(
     system_prompt: str,
     user_prompt: str,
     max_tokens: int,
+    response_schema: Any = None,
 ) -> Tuple[Any, str]:
     ptype = cred["provider_type"]
     api_key = cred["api_key"]
@@ -150,14 +175,18 @@ async def _call_single_text_credential(
         for cand_model in _gemini_candidate_models(model):
             for attempt in range(2):
                 try:
+                    cfg_kwargs: Dict[str, Any] = {
+                        "system_instruction": system_prompt,
+                        "response_mime_type": "application/json",
+                        "max_output_tokens": out_toks,
+                        "temperature": 0.72,
+                    }
+                    if response_schema is not None and attempt == 0:
+                        cfg_kwargs["response_schema"] = response_schema
                     resp = client.models.generate_content(
                         model=cand_model,
                         contents=user_prompt,
-                        config=types.GenerateContentConfig(
-                            system_instruction=system_prompt,
-                            response_mime_type="application/json",
-                            max_output_tokens=out_toks,
-                        ),
+                        config=types.GenerateContentConfig(**cfg_kwargs),
                     )
                     return _extract_json(resp.text or "{}"), f"gemini:{cand_model}"
                 except json.JSONDecodeError as j_exc:
@@ -168,6 +197,9 @@ async def _call_single_text_credential(
                 except Exception as exc:
                     last_exc = exc
                     err_s = str(exc)
+                    # If response_schema caused a 400 on an older model, retry once without schema
+                    if response_schema is not None and attempt == 0 and ("schema" in err_s.lower() or "400" in err_s):
+                        continue
                     if "404" in err_s or "NOT_FOUND" in err_s or "no longer available" in err_s.lower():
                         break
                     raise
@@ -211,6 +243,7 @@ async def call_llm_json(
     user_prompt: str,
     max_tokens: int = 2000,
     agent_role: Optional[str] = None,
+    response_schema: Any = None,
 ) -> Tuple[Optional[Any], str]:
     """Calls active LLM chain with automatic failover (Primary -> Configured Fallback -> Local Tool)."""
     from app.services.ai_vault_service import resolve_capability_chain
@@ -226,7 +259,9 @@ async def call_llm_json(
         cred = step["credential"]
         model = step["model"]
         try:
-            parsed, engine_tag = await _call_single_text_credential(cred, model, system_prompt, user_prompt, max_tokens)
+            parsed, engine_tag = await _call_single_text_credential(
+                cred, model, system_prompt, user_prompt, max_tokens, response_schema=response_schema
+            )
             if idx > 0 and errors:
                 return parsed, f"{engine_tag} [fallback after {errors[0]}]"
             return parsed, engine_tag
@@ -373,7 +408,11 @@ async def generate_reel_script(
     lessons: List[str],
     cta_keyword: str,
 ) -> Tuple[Dict[str, Any], str]:
-    lang_label = "Bengali (natural conversational Bangla)" if language == "bn" else "English (punchy short-form creator tone)"
+    lang_label = (
+        "Natural Spoken Bengali (Dhaka/Bangladesh conversational creator Bangla — crisp, energetic, human, NEVER robotic or stiff textbook translation; keep natural business terms like Dashboard/Billing/Report where real speakers use them)"
+        if language == "bn"
+        else "Punchy Conversational English (top short-form creator storytelling rhythm — crisp, specific, zero corporate fluff)"
+    )
     lessons_block = "\n".join(f"- {l}" for l in lessons[:12]) or "- Keep pacing fast and clear."
     scene_count = max(3, min(8, int(settings.get("scene_count") or 5)))
     brand_tone = settings.get("brand_tone") or "Punchy, high-retention creator educator"
@@ -403,7 +442,7 @@ async def generate_reel_script(
         else f"Opening Hook to use (keep cohesive with Topic & Caption): {hook}"
     )
 
-    user_prompt = f"""Create a high-retention vertical reel script ({scene_count} scenes).
+    user_prompt = f"""Create an extraordinary, high-retention vertical short video script ({scene_count} scenes, ~30–40 seconds total).
 Topic: {topic}
 Niche: {niche}
 {hook_directive}
@@ -412,6 +451,18 @@ Visual Style: {style}
 CTA Keyword: {cta_keyword}
 Brand Tone: {brand_tone}
 Target Audience: {target_audience}
+
+CRITICAL SCRIPTWRITING QUALITY RULES (MUST OBEY):
+1. ZERO GENERIC FLUFF: Never write vague lines like "save time and grow your business" or "follow the right steps". Every scene must name a SPECIFIC daily mistake, concrete number, real-world scenario, or actionable micro-step.
+2. HUMAN SPOKEN RHYTHM: Write lines people actually say out loud on camera — short punchy sentences (10–20 words per scene narration), natural curiosity bridges between scenes, zero robotic corporate buzzwords.
+3. COHESIVE STORY ARC across the {scene_count} scenes:
+   - Scene 1 (0–3s HOOK): Hit one painfully relatable real-world problem or bold curiosity gap immediately.
+   - Scene 2 (THE HIDDEN CAUSE): Expose the surprising real bottleneck most people miss.
+   - Scene 3 (THE PRACTICAL FIX): Give 2 concrete, immediately actionable rules/steps viewers can use today.
+   - Scene 4 (VIVID BEFORE → AFTER PROOF): Contrast the old slow/broken way vs the smart outcome with a realistic measurable result.
+   - Scene 5 (ORGANIC VALUE CTA): Zero pushy sales pitch — invite viewers to save the video or comment '{cta_keyword}' for the free breakdown/checklist.
+4. VISUAL PROMPTS IN ENGLISH: Write every `visual_prompt` in vivid cinematic English describing a concrete visual scene (no text inside the generated artwork) tailored to '{style}'.
+5. STRICT JSON SAFETY: Use single quotes inside string text if quoting a word (never unescaped double quotes).
 
 Dynamic Content Strategy & Brand Identity (MUST follow):
 {brand_strategy_block}
@@ -429,25 +480,32 @@ Return strictly this JSON structure:
 {{
   "title": "Short punchy title (max 55 chars)",
   "cover_headline": "3-5 WORD BOLD COVER TEXT",
-  "hook": "Exact opening spoken hook",
-  "caption": "Engaging social media caption with 4 relevant hashtags and CTA to comment {cta_keyword}",
+  "hook": "Exact opening spoken hook (matches Scene 1 narration)",
+  "caption": "Engaging, value-first social media caption with 4 relevant hashtags and natural CTA to comment '{cta_keyword}'",
   "claims": [
-    {{"claim": "A factual statement from the script", "needs_verification": true}}
+    {{"claim": "A concrete factual statement from the script", "needs_verification": true}}
   ],
   "scenes": [
     {{
       "step_label": "01 · HOOK",
-      "headline": "Short card title (max 6 words)",
-      "bullet_points": ["Point 1", "Point 2"],
-      "narration": "Exact spoken voiceover lines for this scene (12-22 words)",
-      "visual_prompt": "Detailed visual description for AI image or motion graphic card",
-      "metric_badge": "10x"
+      "headline": "Short bold card title (max 6 words)",
+      "bullet_points": ["Specific concrete point 1 (max 5 words)", "Specific concrete point 2 (max 5 words)"],
+      "narration": "Exact spoken voiceover lines for this scene (14-24 words, natural human speech)",
+      "visual_prompt": "Vivid cinematic English visual description for 9:16 AI artwork (no text in image)",
+      "metric_badge": "3x FASTER"
     }}
   ]
 }}
-Generate exactly {scene_count} scenes flowing from Hook -> Problem/Discovery -> Core System -> Proof -> CTA."""
+Generate exactly {scene_count} scenes."""
 
-    parsed, provider_used = await call_llm_json(settings, system_prompt, user_prompt, agent_role="script")
+    parsed, provider_used = await call_llm_json(
+        settings,
+        system_prompt,
+        user_prompt,
+        max_tokens=4096,
+        agent_role="script",
+        response_schema=_ReelScriptSchema,
+    )
     if isinstance(parsed, dict) and parsed.get("scenes"):
         parsed["caption"] = _enrich_caption_with_brand_kit(parsed.get("caption", ""), settings)
         return parsed, provider_used
