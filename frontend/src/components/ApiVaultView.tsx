@@ -15,6 +15,7 @@ import {
   Loader2,
   Mic,
   Palette,
+  Plus,
   RotateCcw,
   Save,
   Send,
@@ -22,6 +23,8 @@ import {
   ShieldCheck,
   Sliders,
   Smartphone,
+  Trash2,
+  TrendingUp,
   UploadCloud,
   XCircle,
   Zap,
@@ -1721,53 +1724,122 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
       )}
 
       {/* ================= TAB 6: SCHEDULE & AUTO-GROWTH ================= */}
-      {subTab === 'automation' && (
+      {subTab === 'automation' && (() => {
+        interface AutoSlot {
+          id: string;
+          label: string;
+          enabled: boolean;
+          generate_time: string;
+          publish_time: string;
+          platforms: string[];
+          language: string;
+          style: string;
+        }
+        let parsedSlots: AutoSlot[] = [];
+        try {
+          const raw = JSON.parse(form.autopilot_slots_json || '[]');
+          if (Array.isArray(raw)) parsedSlots = raw;
+        } catch {
+          parsedSlots = [];
+        }
+        const saveSlots = (next: AutoSlot[]) => setVal('autopilot_slots_json', JSON.stringify(next));
+        const addSlot = () => {
+          const idx = parsedSlots.length + 1;
+          const defaultGen = idx === 1 ? '09:00' : idx === 2 ? '16:00' : '20:00';
+          const defaultPub = idx === 1 ? '11:00' : idx === 2 ? '19:00' : '21:30';
+          const defaultPlats =
+            idx === 1
+              ? ['facebook_reels', 'instagram']
+              : idx === 2
+              ? ['youtube_shorts', 'tiktok']
+              : ['instagram', 'facebook_reels', 'tiktok', 'youtube_shorts'];
+          saveSlots([
+            ...parsedSlots,
+            {
+              id: `slot_${Date.now().toString(36)}`,
+              label: langUI === 'bn' ? `স্লট ${idx}` : `Daily Slot ${idx}`,
+              enabled: true,
+              generate_time: defaultGen,
+              publish_time: defaultPub,
+              platforms: defaultPlats,
+              language: form.default_language || 'bn',
+              style: form.default_visual_style || 'motion_cards',
+            },
+          ]);
+        };
+        const applyTwoSlotSplit = () => {
+          saveSlots([
+            {
+              id: 'slot_morning',
+              label: langUI === 'bn' ? 'সকাল · FB ও Instagram' : 'Morning · FB + IG',
+              enabled: true,
+              generate_time: '09:00',
+              publish_time: '11:00',
+              platforms: ['facebook_reels', 'instagram'],
+              language: form.default_language || 'bn',
+              style: form.default_visual_style || 'motion_cards',
+            },
+            {
+              id: 'slot_evening',
+              label: langUI === 'bn' ? 'সন্ধ্যা · YouTube ও TikTok' : 'Evening · YT + TikTok',
+              enabled: true,
+              generate_time: '16:30',
+              publish_time: '19:00',
+              platforms: ['youtube_shorts', 'tiktok'],
+              language: form.default_language || 'bn',
+              style: form.default_visual_style || 'blocky_3d',
+            },
+          ]);
+        };
+        const updateSlot = (id: string, patch: Partial<AutoSlot>) =>
+          saveSlots(parsedSlots.map((s) => (s.id === id ? { ...s, ...patch } : s)));
+        const toggleSlotPlatform = (slot: AutoSlot, pid: string) => {
+          const exists = slot.platforms.includes(pid);
+          const nextP = exists ? slot.platforms.filter((x) => x !== pid) : [...slot.platforms, pid];
+          updateSlot(slot.id, { platforms: nextP.length ? nextP : [pid] });
+        };
+        const removeSlot = (id: string) => saveSlots(parsedSlots.filter((s) => s.id !== id));
+        const growthInterval = form.growth_analysis_interval_days ?? '3';
+
+        return (
         <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
+          {/* LEFT: Multi-Slot Daily Auto-Pilot Scheduler */}
           <div className="rounded-2xl border border-slate-800 bg-[#10141F] p-5 space-y-4">
-            <h2 className="text-sm font-bold text-white">Default Posting Channels & Time</h2>
-            <div className="grid grid-cols-2 gap-2.5">
-              {PLATFORM_META.map((ch) => {
-                const on = activeDefaultPlatforms.includes(ch.id);
-                return (
-                  <button
-                    key={ch.id}
-                    type="button"
-                    onClick={() => toggleDefaultPlatform(ch.id)}
-                    className={`flex items-center gap-2.5 rounded-xl border px-3 py-2.5 text-xs font-bold transition cursor-pointer ${
-                      on
-                        ? 'border-[#C8FF00]/60 bg-[#C8FF00]/12 text-white'
-                        : 'border-slate-800 bg-[#0A0D14] text-slate-400'
-                    }`}
-                  >
-                    <SocialBadgeIcon platform={ch.id} size="sm" />
-                    <span className="truncate">{ch.name}</span>
-                  </button>
-                );
-              })}
-            </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-300">Daily Idea Scan Time</label>
-                <input
-                  type="time"
-                  value={form.daily_research_time || '06:00'}
-                  onChange={(e) => setVal('daily_research_time', e.target.value)}
-                  className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3 py-2 text-xs text-white"
-                />
+                <h2 className="text-sm font-bold text-white">
+                  {langUI === 'bn' ? 'মাল্টি-স্লট ডেইলি অটো-পাইলট শিডিউল' : 'Multi-Slot Daily Auto-Pilot Schedule'}
+                </h2>
+                <p className="text-[11px] text-slate-400">
+                  {langUI === 'bn'
+                    ? 'একদিনে একাধিক সময়ে ভিন্ন ভিন্ন চ্যানেল, ভাষা ও স্টাইলে অটো ভিডিও তৈরি ও পাবলিশ কনফিগার করুন।'
+                    : 'Run multiple videos per day at different times to different channels, languages & visual styles.'}
+                </p>
               </div>
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-300">Best Posting Time</label>
-                <input
-                  type="time"
-                  value={form.daily_publish_time || '19:00'}
-                  onChange={(e) => setVal('daily_publish_time', e.target.value)}
-                  className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3 py-2 text-xs text-white"
-                />
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={applyTwoSlotSplit}
+                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/12 px-2.5 text-[11px] font-bold text-sky-300 hover:bg-sky-500/20 cursor-pointer"
+                >
+                  <Zap className="h-3 w-3" />
+                  {langUI === 'bn' ? '২× স্প্লিট প্রিসেট' : '2× Split Preset'}
+                </button>
+                <button
+                  type="button"
+                  onClick={addSlot}
+                  className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#C8FF00] px-2.5 text-[11px] font-extrabold text-slate-950 hover:bg-[#d8ff40] cursor-pointer"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  {langUI === 'bn' ? 'নতুন স্লট' : 'Add Slot'}
+                </button>
               </div>
             </div>
+
+            {/* Global Auto-Pilot Enable + Frequency + Approval */}
             <div className="grid grid-cols-2 gap-3">
               <label className="flex items-center justify-between rounded-xl border border-slate-800 bg-[#0A0D14] px-3.5 py-2.5 text-xs font-semibold text-slate-200 cursor-pointer">
-                <span>Auto-Pilot Daily Generation</span>
+                <span>{langUI === 'bn' ? 'অটো-পাইলট চালু' : 'Auto-Pilot Active'}</span>
                 <input
                   type="checkbox"
                   checked={(form.autopilot_enabled || 'true') === 'true'}
@@ -1781,18 +1853,174 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
                   onChange={(e) => setVal('autopilot_frequency', e.target.value)}
                   className="rounded-xl border border-slate-800 bg-[#080B12] px-3 py-2.5 text-xs text-white"
                 >
-                  <option value="daily">Every Day (Rec)</option>
-                  <option value="every_2_days">Every 2 Days</option>
-                  <option value="weekdays">Weekdays Only</option>
+                  <option value="daily">{langUI === 'bn' ? 'প্রতিদিন (রেকমেন্ডেড)' : 'Every Day (Rec)'}</option>
+                  <option value="every_2_days">{langUI === 'bn' ? '২ দিন পরপর' : 'Every 2 Days'}</option>
+                  <option value="weekdays">{langUI === 'bn' ? 'শুধু কর্মদিবস' : 'Weekdays Only'}</option>
                 </select>
               ) : (
-                <div className="flex items-center rounded-xl border border-slate-800/70 bg-[#0A0D14]/60 px-3 text-[11px] text-slate-500">
+                <div className="flex items-center rounded-xl border border-slate-800/70 bg-[#0A0D14] px-3 text-[11px] text-slate-400">
                   {langUI === 'bn' ? 'ম্যানুয়াল মোড চালু' : 'Manual on-demand mode'}
                 </div>
               )}
             </div>
+
+            {/* Configured Multi-Slots List OR Default Single Slot */}
+            {parsedSlots.length > 0 ? (
+              <div className="space-y-2.5">
+                {parsedSlots.map((slot) => (
+                  <div
+                    key={slot.id}
+                    className={`rounded-xl border p-3 space-y-2.5 transition ${
+                      slot.enabled ? 'border-slate-700 bg-[#0A0D14]' : 'border-slate-800/70 bg-[#0A0D14]/60 opacity-65'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0 flex-1">
+                        <input
+                          type="checkbox"
+                          checked={slot.enabled}
+                          onChange={(e) => updateSlot(slot.id, { enabled: e.target.checked })}
+                          className="accent-[#C8FF00]"
+                        />
+                        <input
+                          value={slot.label}
+                          onChange={(e) => updateSlot(slot.id, { label: e.target.value })}
+                          className="w-full max-w-[200px] rounded-lg border border-slate-800 bg-[#080B12] px-2.5 py-1 text-xs font-bold text-white"
+                        />
+                      </div>
+                      <div className="flex items-center gap-1">
+                        {PLATFORM_META.map((ch) => {
+                          const on = slot.platforms.includes(ch.id);
+                          return (
+                            <button
+                              key={ch.id}
+                              type="button"
+                              onClick={() => toggleSlotPlatform(slot, ch.id)}
+                              title={ch.name}
+                              className={`inline-flex h-7 w-7 items-center justify-center rounded-lg border transition cursor-pointer ${
+                                on
+                                  ? 'border-[#C8FF00] bg-[#C8FF00]/18'
+                                  : 'border-slate-800 bg-[#10141F] opacity-40 hover:opacity-80'
+                              }`}
+                            >
+                              <SocialBadgeIcon platform={ch.id} size="sm" />
+                            </button>
+                          );
+                        })}
+                        <button
+                          type="button"
+                          onClick={() => removeSlot(slot.id)}
+                          title="Delete slot"
+                          className="ml-1 rounded-lg p-1 text-slate-400 hover:text-rose-400 cursor-pointer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                      <div>
+                        <label className="mb-0.5 block text-[10px] font-bold text-slate-400">
+                          {langUI === 'bn' ? 'জেনারেট টাইম' : 'Generate'}
+                        </label>
+                        <input
+                          type="time"
+                          value={slot.generate_time}
+                          onChange={(e) => updateSlot(slot.id, { generate_time: e.target.value })}
+                          className="w-full rounded-lg border border-slate-800 bg-[#080B12] px-2 py-1.5 text-[11px] text-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-0.5 block text-[10px] font-bold text-slate-400">
+                          {langUI === 'bn' ? 'পাবলিশ টাইম' : 'Publish'}
+                        </label>
+                        <input
+                          type="time"
+                          value={slot.publish_time}
+                          onChange={(e) => updateSlot(slot.id, { publish_time: e.target.value })}
+                          className="w-full rounded-lg border border-slate-800 bg-[#080B12] px-2 py-1.5 text-[11px] text-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-0.5 block text-[10px] font-bold text-slate-400">
+                          {langUI === 'bn' ? 'ভাষা' : 'Language'}
+                        </label>
+                        <select
+                          value={slot.language}
+                          onChange={(e) => updateSlot(slot.id, { language: e.target.value })}
+                          className="w-full rounded-lg border border-slate-800 bg-[#080B12] px-2 py-1.5 text-[11px] text-white"
+                        >
+                          <option value="bn">বাংলা</option>
+                          <option value="en">EN</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="mb-0.5 block text-[10px] font-bold text-slate-400">
+                          {langUI === 'bn' ? 'স্টাইল' : 'Style'}
+                        </label>
+                        <select
+                          value={slot.style}
+                          onChange={(e) => updateSlot(slot.id, { style: e.target.value })}
+                          className="w-full rounded-lg border border-slate-800 bg-[#080B12] px-2 py-1.5 text-[11px] text-white"
+                        >
+                          <option value="motion_cards">Motion Cards</option>
+                          <option value="blocky_3d">Blocky 3D</option>
+                          <option value="stick_figures">Stick Figures</option>
+                          <option value="linocut">Linocut</option>
+                          <option value="cats">Mascot Cats</option>
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <>
+                <div className="grid grid-cols-2 gap-2.5">
+                  {PLATFORM_META.map((ch) => {
+                    const on = activeDefaultPlatforms.includes(ch.id);
+                    return (
+                      <button
+                        key={ch.id}
+                        type="button"
+                        onClick={() => toggleDefaultPlatform(ch.id)}
+                        className={`flex items-center gap-2.5 rounded-xl border px-3 py-2.5 text-xs font-bold transition cursor-pointer ${
+                          on
+                            ? 'border-[#C8FF00]/60 bg-[#C8FF00]/12 text-white'
+                            : 'border-slate-800 bg-[#0A0D14] text-slate-400'
+                        }`}
+                      >
+                        <SocialBadgeIcon platform={ch.id} size="sm" />
+                        <span className="truncate">{ch.name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-300">Daily Generate Time</label>
+                    <input
+                      type="time"
+                      value={form.daily_research_time || '06:00'}
+                      onChange={(e) => setVal('daily_research_time', e.target.value)}
+                      className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3 py-2 text-xs text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-300">Best Posting Time</label>
+                    <input
+                      type="time"
+                      value={form.daily_publish_time || '19:00'}
+                      onChange={(e) => setVal('daily_publish_time', e.target.value)}
+                      className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3 py-2 text-xs text-white"
+                    />
+                  </div>
+                </div>
+              </>
+            )}
+
             <label className="flex items-center justify-between rounded-xl border border-slate-800 bg-[#0A0D14] px-3.5 py-3 text-xs text-slate-200 cursor-pointer">
-              <span>Ask My Approval Before Posting (Recommended)</span>
+              <span>{langUI === 'bn' ? 'পোস্ট করার আগে আমার অ্যাপ্রুভাল নিন (রেকমেন্ডেড)' : 'Ask My Approval Before Posting (Recommended)'}</span>
               <input
                 type="checkbox"
                 checked={(form.require_human_approval || 'true') === 'true'}
@@ -1802,8 +2030,60 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
             </label>
           </div>
 
+          {/* RIGHT: Configurable Smart Growth Analysis Schedule + Thresholds */}
           <div className="rounded-2xl border border-slate-800 bg-[#10141F] p-5 space-y-4">
-            <h2 className="text-sm font-bold text-white">Viral & Growth Thresholds</h2>
+            <div className="flex items-center gap-2">
+              <TrendingUp className="h-4 w-4 text-[#C8FF00]" />
+              <h2 className="text-sm font-bold text-white">
+                {langUI === 'bn' ? 'স্মার্ট গ্রোথ অ্যানালাইসিস ও থ্রেশহোল্ড' : 'Smart Growth Analysis Schedule & Thresholds'}
+              </h2>
+            </div>
+
+            {/* Configurable Growth Analysis Interval & Time */}
+            <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/8 p-3.5 space-y-3">
+              <div className="text-xs font-extrabold text-white">
+                {langUI === 'bn' ? 'অটো গ্রোথ অ্যানালাইসিস কত দিন পরপর চলবে?' : 'Auto Growth Analysis Frequency'}
+              </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-[11px] font-bold text-slate-300">
+                    {langUI === 'bn' ? 'অ্যানালাইসিস ইন্টারভাল' : 'Run Interval'}
+                  </label>
+                  <select
+                    value={growthInterval}
+                    onChange={(e) => setVal('growth_analysis_interval_days', e.target.value)}
+                    className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3 py-2 text-xs font-semibold text-white"
+                  >
+                    <option value="1">{langUI === 'bn' ? 'প্রতিদিন (১ দিন পরপর)' : 'Every Day (1 day)'}</option>
+                    <option value="2">{langUI === 'bn' ? 'প্রতি ২ দিন পরপর' : 'Every 2 Days'}</option>
+                    <option value="3">{langUI === 'bn' ? 'প্রতি ৩ দিন পরপর (রেকমেন্ডেড)' : 'Every 3 Days (Recommended)'}</option>
+                    <option value="5">{langUI === 'bn' ? 'প্রতি ৫ দিন পরপর' : 'Every 5 Days'}</option>
+                    <option value="7">{langUI === 'bn' ? 'সপ্তাহে ১ বার (৭ দিন)' : 'Weekly (Every 7 Days)'}</option>
+                    <option value="0">{langUI === 'bn' ? 'শুধু ম্যানুয়াল (অটো বন্ধ)' : 'Manual Only (Auto Off)'}</option>
+                  </select>
+                </div>
+                {growthInterval !== '0' ? (
+                  <div>
+                    <label className="mb-1 block text-[11px] font-bold text-slate-300">
+                      {langUI === 'bn' ? 'অ্যানালাইসিস রান টাইম' : 'Auto-Run Time'}
+                    </label>
+                    <input
+                      type="time"
+                      value={form.growth_analysis_time || '21:00'}
+                      onChange={(e) => setVal('growth_analysis_time', e.target.value)}
+                      className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3 py-2 text-xs text-white"
+                    />
+                  </div>
+                ) : (
+                  <div className="flex items-end pb-1.5 text-[11px] text-slate-400">
+                    {langUI === 'bn'
+                      ? 'Growth & Insights থেকে যখন খুশি Run বাটনে চাপতে পারবেন।'
+                      : 'Trigger anytime manually from Growth & Insights.'}
+                  </div>
+                )}
+              </div>
+            </div>
+
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-300">Viral Multiplier (×)</label>
@@ -1852,7 +2132,8 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* Facebook Page & Instagram Picker Modal (opens right after Continue with Facebook / Instagram!) */}
       <DetailModal

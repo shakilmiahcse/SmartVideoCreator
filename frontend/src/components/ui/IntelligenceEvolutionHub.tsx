@@ -261,7 +261,7 @@ export const IntelligenceEvolutionHub: React.FC<Props> = ({ theme, langUI, onCom
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-sm font-extrabold text-white">
-                  {langUI === 'bn' ? 'স্মার্ট ৩-দিন গ্রোথ ও অটো-লার্নিং ইঞ্জিন' : 'Smart 3-Day Growth & Self-Learning Engine'}
+                  {langUI === 'bn' ? 'স্মার্ট গ্রোথ ও অটো-লার্নিং ইঞ্জিন' : 'Smart Growth & Self-Learning Engine'}
                 </h2>
                 <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/35 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-extrabold text-emerald-400">
                   <Zap className="h-2.5 w-2.5" />
@@ -270,8 +270,8 @@ export const IntelligenceEvolutionHub: React.FC<Props> = ({ theme, langUI, onCom
               </div>
               <div className="text-[11px] text-slate-400">
                 {langUI === 'bn'
-                  ? 'প্রতি ৩ দিন পরপর নিজের ও গ্রোয়িং ব্র্যান্ডের ভিডিও বিশ্লেষণ করে নিজেই আরও স্মার্ট হয়'
-                  : 'Compares your videos against growing brands every 3 days and auto-improves skills'}
+                  ? 'আপনার সেট করা শিডিউল অনুযায়ী নিজের ও গ্রোয়িং ব্র্যান্ডের ভিডিও বিশ্লেষণ করে নিজেই আরও স্মার্ট হয়'
+                  : 'Compares your videos against growing brands on your configured schedule and auto-improves skills'}
               </div>
             </div>
           </div>

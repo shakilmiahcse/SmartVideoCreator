@@ -38,6 +38,65 @@ _scheduler_task: Optional[asyncio.Task] = None
 _telegram_poll_task: Optional[asyncio.Task] = None
 
 
+def _get_autopilot_slots(settings: Dict[str, str]) -> List[Dict[str, Any]]:
+    """
+    Parses user-configured multi-slot daily Auto-Pilot schedules (`autopilot_slots_json`).
+    When empty, falls back seamlessly to a single default slot built from `daily_research_time`,
+    `daily_publish_time`, and `default_platforms` so zero existing setups break.
+    """
+    raw = (settings.get("autopilot_slots_json") or "").strip()
+    if raw:
+        try:
+            parsed = json.loads(raw)
+            if isinstance(parsed, list) and parsed:
+                cleaned: List[Dict[str, Any]] = []
+                for idx, item in enumerate(parsed[:8]):
+                    if not isinstance(item, dict):
+                        continue
+                    plats = item.get("platforms")
+                    if isinstance(plats, str):
+                        plats = [p.strip() for p in plats.split(",") if p.strip()]
+                    if not isinstance(plats, list) or not plats:
+                        plats = [
+                            p.strip()
+                            for p in (settings.get("default_platforms") or "instagram,facebook_reels").split(",")
+                            if p.strip()
+                        ]
+                    cleaned.append(
+                        {
+                            "id": str(item.get("id") or f"slot_{idx + 1}"),
+                            "label": str(item.get("label") or f"Slot {idx + 1}"),
+                            "enabled": bool(item.get("enabled", True)),
+                            "generate_time": str(item.get("generate_time") or settings.get("daily_research_time", "06:00")).strip(),
+                            "publish_time": str(item.get("publish_time") or settings.get("daily_publish_time", "19:00")).strip(),
+                            "platforms": plats,
+                            "language": str(item.get("language") or settings.get("default_language", "en")).strip(),
+                            "style": str(item.get("style") or settings.get("default_visual_style", "motion_cards")).strip(),
+                        }
+                    )
+                if cleaned:
+                    return cleaned
+        except Exception:
+            pass
+
+    return [
+        {
+            "id": "default_slot",
+            "label": "Daily Slot 1",
+            "enabled": True,
+            "generate_time": settings.get("daily_research_time", "06:00"),
+            "publish_time": settings.get("daily_publish_time", "19:00"),
+            "platforms": [
+                p.strip()
+                for p in (settings.get("default_platforms") or "instagram,facebook_reels,tiktok,youtube_shorts").split(",")
+                if p.strip()
+            ],
+            "language": settings.get("default_language", "en"),
+            "style": settings.get("default_visual_style", "motion_cards"),
+        }
+    ]
+
+
 def _has_run_today(user_id: int, job_name: str, date_str: str) -> bool:
     conn = get_connection()
     row = conn.execute(
@@ -329,7 +388,7 @@ async def _run_scheduler_tick(tick_count: int) -> None:
                 log_pipeline(rdict["id"], "24/7 Auto-Publisher", "failed", str(exc)[:220])
                 _record_run(uid, "auto_publisher", today_str, "failed", f"Reel #{rdict['id']}: {str(exc)[:200]}")
 
-        # 4. Daily Auto-Pilot Generation (honors autopilot_enabled, frequency, daily_research_time)
+        # 4. Daily Auto-Pilot Generation — supports MULTIPLE daily slots with per-slot times, channels, language & style!
         if settings.get("autopilot_enabled", "true").lower() == "true":
             freq = settings.get("autopilot_frequency", "daily")
             should_run_day = (
@@ -337,80 +396,104 @@ async def _run_scheduler_tick(tick_count: int) -> None:
                 or (freq == "weekdays" and weekday < 5)
                 or (freq == "every_2_days" and now_dt.day % 2 == 0)
             )
-            trigger_time = settings.get("daily_research_time", "06:00")
-            if should_run_day and hhmm == trigger_time and not _has_run_today(uid, "daily_autopilot", today_str):
-                try:
-                    from app.services.content_selector_service import smart_select_hook, smart_select_topic
+            slots = _get_autopilot_slots(settings)
+            for s_idx, slot in enumerate(slots):
+                if not slot.get("enabled", True):
+                    continue
+                slot_id = str(slot.get("id") or f"slot_{s_idx + 1}")
+                job_key = "daily_autopilot" if (len(slots) == 1 and slot_id == "default_slot") else f"daily_autopilot_{slot_id}"
+                trigger_time = str(slot.get("generate_time") or settings.get("daily_research_time", "06:00")).strip()
+                publish_time = str(slot.get("publish_time") or settings.get("daily_publish_time", "19:00")).strip()
+                slot_platforms = slot.get("platforms") or [
+                    p.strip() for p in (settings.get("default_platforms") or "instagram,facebook_reels").split(",") if p.strip()
+                ]
+                slot_lang = str(slot.get("language") or settings.get("default_language", "en")).strip()
+                slot_style = str(slot.get("style") or settings.get("default_visual_style", "motion_cards")).strip()
+                slot_label = str(slot.get("label") or f"Slot {s_idx + 1}").strip()
 
-                    ws = ensure_user_default_workspace(uid)
-                    lang_pref = settings.get("default_language", "en")
-                    niche_pref = settings.get("default_niche", "Business & Growth")
-                    # Optional YouTube live trend scan if connected
-                    if settings.get("youtube_api_key", "").strip():
-                        await fetch_youtube_outliers(niche_pref, 5, settings)
-                    picked_topic, picked_niche, used_tid, _ = smart_select_topic(
-                        uid, ws["id"], lang_pref, settings, req_niche=niche_pref
-                    )
-                    picked_hook, used_hid, _ = smart_select_hook(
-                        uid, ws["id"], picked_topic, lang_pref, settings
-                    )
-                    # Queue an auto-pilot reel with brand-matched topic & topic-relevant hook
-                    now = utc_now()
-                    conn3 = get_connection()
-                    if used_tid:
-                        conn3.execute("UPDATE content_map SET status = 'made' WHERE id = ?", (used_tid,))
-                    if used_hid:
-                        conn3.execute("UPDATE hook_bank SET times_used = times_used + 1 WHERE id = ?", (used_hid,))
-                    cur = conn3.execute(
-                        """
-                        INSERT INTO reels (
-                            user_id, workspace_id, title, topic, niche, language, style, hook_used,
-                            cta_keyword, status, current_step, progress, platforms_json,
-                            scheduled_date, scheduled_time, bgm_mood, bgm_volume, created_at, updated_at
+                if should_run_day and hhmm == trigger_time and not _has_run_today(uid, job_key, today_str):
+                    try:
+                        from app.services.content_selector_service import smart_select_hook, smart_select_topic
+
+                        ws = ensure_user_default_workspace(uid)
+                        niche_pref = settings.get("default_niche", "Business & Growth")
+                        if s_idx == 0 and settings.get("youtube_api_key", "").strip():
+                            await fetch_youtube_outliers(niche_pref, 5, settings)
+                        picked_topic, picked_niche, used_tid, _ = smart_select_topic(
+                            uid, ws["id"], slot_lang, settings, req_niche=niche_pref
                         )
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', 'queued', 2, ?, ?, ?, ?, ?, ?, ?)
-                        """,
-                        (
+                        picked_hook, used_hid, _ = smart_select_hook(
+                            uid, ws["id"], picked_topic, slot_lang, settings
+                        )
+                        now = utc_now()
+                        conn3 = get_connection()
+                        if used_tid:
+                            conn3.execute("UPDATE content_map SET status = 'made' WHERE id = ?", (used_tid,))
+                        if used_hid:
+                            conn3.execute("UPDATE hook_bank SET times_used = times_used + 1 WHERE id = ?", (used_hid,))
+                        cur = conn3.execute(
+                            """
+                            INSERT INTO reels (
+                                user_id, workspace_id, title, topic, niche, language, style, hook_used,
+                                cta_keyword, status, current_step, progress, platforms_json,
+                                scheduled_date, scheduled_time, bgm_mood, bgm_volume, created_at, updated_at
+                            )
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', 'queued', 2, ?, ?, ?, ?, ?, ?, ?)
+                            """,
+                            (
+                                uid,
+                                ws["id"],
+                                picked_topic[:55],
+                                picked_topic,
+                                picked_niche,
+                                slot_lang,
+                                slot_style,
+                                picked_hook,
+                                settings.get("default_cta_keyword", "GUIDE"),
+                                json.dumps(slot_platforms),
+                                today_str,
+                                publish_time,
+                                settings.get("bgm_default_mood", "tech_pulse"),
+                                float(settings.get("bgm_volume") or 0.14),
+                                now,
+                                now,
+                            ),
+                        )
+                        new_rid = cur.lastrowid
+                        conn3.commit()
+                        conn3.close()
+                        asyncio.create_task(execute_reel_pipeline(new_rid, True, uid))
+                        ch_str = ", ".join(slot_platforms)
+                        _record_run(
                             uid,
-                            ws["id"],
-                            picked_topic[:55],
-                            picked_topic,
-                            picked_niche,
-                            lang_pref,
-                            settings.get("default_visual_style", "motion_cards"),
-                            picked_hook,
-                            settings.get("default_cta_keyword", "GUIDE"),
-                            json.dumps([p.strip() for p in (settings.get("default_platforms") or "instagram,facebook_reels").split(",") if p.strip()]),
+                            job_key,
                             today_str,
-                            settings.get("daily_publish_time", "19:00"),
-                            settings.get("bgm_default_mood", "tech_pulse"),
-                            float(settings.get("bgm_volume") or 0.14),
-                            now,
-                            now,
-                        ),
-                    )
-                    new_rid = cur.lastrowid
-                    conn3.commit()
-                    conn3.close()
-                    asyncio.create_task(execute_reel_pipeline(new_rid, True, uid))
-                    _record_run(uid, "daily_autopilot", today_str, "completed", f"Auto-Pilot generated Reel #{new_rid}")
-                    SCHEDULER_STATE["autopilot_runs"] += 1
-                    SCHEDULER_STATE["last_event"] = f"Auto-Pilot started Reel #{new_rid}"
-                except Exception as exc:
-                    _record_run(uid, "daily_autopilot", today_str, "failed", str(exc)[:200])
+                            "completed",
+                            f"{slot_label}: Generated Reel #{new_rid} for {publish_time} ({ch_str})",
+                        )
+                        SCHEDULER_STATE["autopilot_runs"] += 1
+                        SCHEDULER_STATE["last_event"] = f"Auto-Pilot ({slot_label}) started Reel #{new_rid}"
+                    except Exception as exc:
+                        _record_run(uid, job_key, today_str, "failed", f"{slot_label}: {str(exc)[:180]}")
 
-        # 5. Daily Live Metrics Sync + 3-Day Dual-Analytics & Hermes Auto-Skill Evolution (runs at 21:00)
+        # 5. Configurable Smart Growth Analysis & Live Metrics Sync (1d/2d/3d/5d/7d or Manual Only!)
+        try:
+            growth_interval = max(0, min(30, int(settings.get("growth_analysis_interval_days") or 3)))
+        except Exception:
+            growth_interval = 3
+        growth_time = (settings.get("growth_analysis_time") or "21:00").strip() or "21:00"
+
         if (
             settings.get("live_metrics_auto_sync", "true").lower() == "true"
-            and hhmm == "21:00"
+            and hhmm == growth_time
             and not _has_run_today(uid, "daily_metrics_sync", today_str)
         ):
             try:
                 ws = ensure_user_default_workspace(uid)
                 from app.services.intelligence_service import create_intelligence_run, execute_three_day_intelligence
 
-                # Every 3rd day run full Dual-Analytics (Own + Growing Brands) + Hermes Auto-Skill Evolution in 1 batch call!
-                if now_dt.day % 3 == 0:
+                day_of_year = now_dt.timetuple().tm_yday
+                if growth_interval > 0 and (day_of_year % growth_interval == 0):
                     irid = create_intelligence_run(uid, ws["id"])
                     ires = await execute_three_day_intelligence(irid, uid, ws["id"], force=False)
                     sum_d = ires.get("summary") or {}
@@ -419,7 +502,7 @@ async def _run_scheduler_tick(tick_count: int) -> None:
                         "daily_metrics_sync",
                         today_str,
                         "completed" if ires.get("status") == "completed" else "failed",
-                        f"3-Day Growth Loop + Auto-Skill Update: +{sum_d.get('added_hooks', 0)} hooks, +{sum_d.get('added_topics', 0)} topics",
+                        f"Smart Growth Loop (every {growth_interval}d) + Auto-Skill: +{sum_d.get('added_hooks', 0)} hooks, +{sum_d.get('added_topics', 0)} topics",
                     )
                 else:
                     res = await sync_live_metrics_for_user(uid, ws["id"])
@@ -593,6 +676,14 @@ def get_system_workflow_status(user_id: int, workspace_id: int) -> Dict[str, Any
     autopilot_on = settings.get("autopilot_enabled", "true").lower() == "true"
     res_time = settings.get("daily_research_time", "06:00")
     pub_time = settings.get("daily_publish_time", "19:00")
+    active_slots = [s for s in _get_autopilot_slots(settings) if s.get("enabled", True)]
+    slot_times_label = ", ".join(s.get("generate_time", res_time) for s in active_slots[:3]) or res_time
+    try:
+        g_int = max(0, min(30, int(settings.get("growth_analysis_interval_days") or 3)))
+    except Exception:
+        g_int = 3
+    g_time = (settings.get("growth_analysis_time") or "21:00").strip() or "21:00"
+    g_sched_label = "Manual Only" if g_int == 0 else (f"Daily · {g_time}" if g_int == 1 else f"Every {g_int}d · {g_time}")
 
     defs = [
         {
@@ -615,15 +706,15 @@ def get_system_workflow_status(user_id: int, workspace_id: int) -> Dict[str, Any
             "num": "02",
             "label": "Auto-Pilot Reels",
             "bn": "অটো-পাইলট রিলস",
-            "schedule": f"{settings.get('autopilot_frequency', 'daily').title()} · {res_time}",
-            "jobs": ["daily_autopilot"],
+            "schedule": f"{len(active_slots)} Slot(s) · {slot_times_label}",
+            "jobs": ["daily_autopilot"] + [f"daily_autopilot_{s.get('id', '')}" for s in active_slots],
             "enabled": autopilot_on,
             "idle_msg": (
-                f"Active ({settings.get('autopilot_frequency', 'daily')}) — {running_reels} video(s) currently generating."
+                f"Active ({len(active_slots)} slot(s)/day: {slot_times_label}) — {running_reels} video(s) currently generating."
                 if autopilot_on
                 else "Paused in Settings → Schedule & Growth."
             ),
-            "metric": f"{running_reels} Running" if running_reels > 0 else settings.get("autopilot_frequency", "daily"),
+            "metric": f"{running_reels} Running" if running_reels > 0 else f"{len(active_slots)} Slot(s)/Day",
             "force_running": running_reels > 0,
         },
         {
@@ -655,12 +746,12 @@ def get_system_workflow_status(user_id: int, workspace_id: int) -> Dict[str, Any
         {
             "key": "daily_metrics_sync",
             "num": "05",
-            "label": "+3d Growth Loop",
-            "bn": "+৩ দিন অ্যানালাইসিস",
-            "schedule": "Daily · 21:00",
+            "label": "Smart Growth Loop",
+            "bn": "স্মার্ট গ্রোথ লুপ",
+            "schedule": g_sched_label,
             "jobs": ["daily_metrics_sync"],
-            "enabled": settings.get("live_metrics_auto_sync", "true").lower() == "true",
-            "idle_msg": f"Evaluates HIT/LOW reach & feeds {lessons_cnt} learned rules back into upcoming scripts.",
+            "enabled": settings.get("live_metrics_auto_sync", "true").lower() == "true" and g_int > 0,
+            "idle_msg": f"Evaluates reach & evolves skills ({g_sched_label}) — {lessons_cnt} learned rules active.",
             "metric": f"{lessons_cnt} Lessons",
         },
         {
