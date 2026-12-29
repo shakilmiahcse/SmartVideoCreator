@@ -260,11 +260,26 @@ export const api = {
     return (await res.json()) as { ok: boolean; brand_logo_path: string };
   },
   deleteBrandLogo: () => request<{ ok: boolean; brand_logo_path: string }>('/api/brand/logo', { method: 'DELETE' }),
-  applyBrandPreset: (preset_id: string, seed_topics = true) =>
-    request<{ ok: boolean; preset_id: string; added_topics: number; added_hooks: number; message: string }>(
-      '/api/brand/apply-preset',
-      { method: 'POST', body: JSON.stringify({ preset_id, seed_topics }) }
-    ),
+  autoScanBrand: (data: {
+    source_type: 'website' | 'facebook_page';
+    source_url?: string;
+    language: 'en' | 'bn';
+    seed_topics?: boolean;
+  }) =>
+    request<{
+      ok: boolean;
+      brand_name: string;
+      logo_imported: boolean;
+      added_topics: number;
+      added_hooks: number;
+      sources_count: number;
+      engine_used: string;
+      updates: Record<string, string>;
+    }>('/api/brand/auto-scan', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  resetBrandBlank: () => request<{ ok: boolean }>('/api/brand/reset-blank', { method: 'POST' }),
 
   // Health
   getHealth: () => request<HealthData>('/api/health'),

@@ -13,6 +13,9 @@ import {
   MapPin,
   Megaphone,
   Phone,
+  RotateCcw,
+  Search,
+  Share2,
   Sliders,
   Trash2,
   UploadCloud,
@@ -89,33 +92,82 @@ export const BrandKitStudio: React.FC<Props> = ({ form, langUI, onChange, onLogo
   const swal = useSwal();
   const fileRef = useRef<HTMLInputElement | null>(null);
   const [uploading, setUploading] = useState(false);
-  const [applyingPreset, setApplyingPreset] = useState<string | null>(null);
+  const [scanUrl, setScanUrl] = useState<string>(form.brand_website || '');
+  const [scanLang, setScanLang] = useState<'bn' | 'en'>(form.default_language === 'en' ? 'en' : 'bn');
+  const [scanningMode, setScanningMode] = useState<'website' | 'facebook_page' | 'reset' | null>(null);
 
-  const handleApplyPreset = async (presetId: string, label: string) => {
-    const ok = await swal.confirm({
-      title: langUI === 'bn' ? `"${label}" ব্র্যান্ড প্রোফাইল লোড করবেন?` : `Apply "${label}" Brand Profile?`,
-      text:
-        langUI === 'bn'
-          ? 'এতে ব্র্যান্ডের নাম, স্লোগান, কন্টাক্ট, ঠিকানা, নলেজ সোর্স ও কাস্টমার-ফার্স্ট স্ট্র্যাটেজি অটো-ফিল হবে (আপনি পরে যেকোনো কিছু বদলাতে পারবেন)।'
-          : 'Auto-fills brand name, slogan, contact info, address, knowledge sources & Customer-First strategy (100% editable anytime).',
-      variant: 'question',
-      confirmText: langUI === 'bn' ? 'হ্যাঁ, লোড করুন' : 'Apply Profile',
-    });
-    if (!ok) return;
-    setApplyingPreset(presetId);
-    try {
-      const res = await api.applyBrandPreset(presetId, true);
+  const handleAutoScan = async (sourceType: 'website' | 'facebook_page') => {
+    const targetUrl = (scanUrl || form.brand_website || '').trim();
+    if (sourceType === 'website' && !targetUrl) {
       swal.toast(
         langUI === 'bn'
-          ? `${label} প্রোফাইল সেট হয়েছে (+${res.added_topics} টপিক, +${res.added_hooks} হুক)`
-          : `${label} profile applied (+${res.added_topics} topics, +${res.added_hooks} hooks)`,
+          ? 'আগে আপনার ওয়েবসাইটের লিংক দিন (যেমন: https://yourwebsite.com)'
+          : 'Please enter a website URL first (e.g. https://yourwebsite.com)',
+        'warning'
+      );
+      return;
+    }
+
+    setScanningMode(sourceType);
+    try {
+      const res = await api.autoScanBrand({
+        source_type: sourceType,
+        source_url: sourceType === 'website' ? targetUrl : '',
+        language: scanLang,
+        seed_topics: true,
+      });
+      if (res.updates) {
+        Object.entries(res.updates).forEach(([k, v]) => onChange(k, v));
+        if (res.updates.brand_website) setScanUrl(res.updates.brand_website);
+      }
+      swal.toast(
+        langUI === 'bn'
+          ? `${res.brand_name || 'ব্র্যান্ড'} প্রোফাইল তৈরি হয়েছে${res.logo_imported ? ' + লোগো ইম্পোর্ট' : ''} (+${res.added_topics} টপিক, +${res.added_hooks} হুক)`
+          : `${res.brand_name || 'Brand'} profile built${res.logo_imported ? ' + logo imported' : ''} (+${res.added_topics} topics, +${res.added_hooks} hooks)`,
         'success'
       );
       onLogoSaved?.();
     } catch (err) {
-      swal.toast(err instanceof Error ? err.message : 'Failed to apply preset', 'danger');
+      swal.toast(err instanceof Error ? err.message : 'Auto-scan failed', 'danger');
     } finally {
-      setApplyingPreset(null);
+      setScanningMode(null);
+    }
+  };
+
+  const handleResetBlank = async () => {
+    const ok = await swal.confirm({
+      title: langUI === 'bn' ? 'ব্র্যান্ড প্রোফাইল ক্লিয়ার করবেন?' : 'Clear Brand Profile?',
+      text:
+        langUI === 'bn'
+          ? 'এতে ব্র্যান্ডের নাম, স্লোগান, লোগো, কন্টাক্ট ও ঠিকানা খালি হয়ে যাবে যাতে আপনি নতুন ব্র্যান্ড সেট করতে পারেন।'
+          : 'This clears brand name, slogan, logo, contact info, and address so you can start fresh.',
+      variant: 'warning',
+      confirmText: langUI === 'bn' ? 'হ্যাঁ, ক্লিয়ার করুন' : 'Clear Profile',
+    });
+    if (!ok) return;
+    setScanningMode('reset');
+    try {
+      await api.resetBrandBlank();
+      [
+        'brand_name',
+        'brand_handle',
+        'brand_slogan',
+        'brand_logo_path',
+        'brand_website',
+        'brand_phone',
+        'brand_email',
+        'brand_address',
+        'brand_hashtags',
+        'customer_pain_points',
+        'brand_value_promise',
+      ].forEach((k) => onChange(k, ''));
+      setScanUrl('');
+      swal.toast(langUI === 'bn' ? 'ব্র্যান্ড প্রোফাইল ক্লিয়ার করা হয়েছে' : 'Brand profile cleared', 'info');
+      onLogoSaved?.();
+    } catch (err) {
+      swal.toast(err instanceof Error ? err.message : 'Reset failed', 'danger');
+    } finally {
+      setScanningMode(null);
     }
   };
 
@@ -184,47 +236,115 @@ export const BrandKitStudio: React.FC<Props> = ({ form, langUI, onChange, onLogo
       </div>
 
       <div className="grid grid-cols-1 gap-6 p-5 xl:grid-cols-12">
-        {/* 1-Click Dynamic Brand Profile Loader (Editable & Switchable Anytime!) */}
-        <div className="xl:col-span-12 flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-sky-500/30 bg-sky-500/10 px-4 py-3">
-          <div className="min-w-0">
-            <div className="text-xs font-extrabold text-white">
-              {langUI === 'bn'
-                ? '১-ক্লিক ডায়নামিক ব্র্যান্ড প্রিসেট (যেকোনো সময় পরিবর্তনযোগ্য)'
-                : '1-Click Dynamic Brand Profiles (Fully Editable Anytime)'}
+        {/* Dynamic Auto-Brand Builder from ANY Website URL or Connected Facebook Page */}
+        <div className="xl:col-span-12 rounded-2xl border border-sky-500/30 bg-sky-500/10 p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="text-xs font-extrabold text-white">
+                {langUI === 'bn'
+                  ? 'অটো-ব্র্যান্ড প্রোফাইল বিল্ডার (যেকোনো ওয়েবসাইট বা ফেসবুক পেজ)'
+                  : 'Dynamic Auto-Brand Builder (Any Website URL or Facebook Page)'}
+              </div>
+              <div className="text-[11px] text-slate-300">
+                {langUI === 'bn'
+                  ? 'যেকোনো ওয়েবসাইট লিংক দিন বা কানেক্টেড ফেসবুক পেজ ইম্পোর্ট করুন — লোগো, কন্টাক্ট, ঠিকানা, সার্ভিস ও কাস্টমার-ফার্স্ট টপিক অটো তৈরি হবে।'
+                  : 'Paste any website link or import from your connected Facebook Page — logo, contact, services & Customer-First topics build automatically.'}
+              </div>
             </div>
-            <div className="text-[11px] text-slate-300">
-              {langUI === 'bn'
-                ? 'Mavic IT-এর সম্পূর্ণ তথ্য, ৬টি সফটওয়্যার স্যুইট, ঠিকানা ও কাস্টমার-ফার্স্ট টপিক ১ ক্লিকে লোড করুন — অথবা যেকোনো অন্য ব্র্যান্ডে বদলান।'
-                : 'Load Mavic IT verified details, software suites, Dhaka address & Customer-First topics in 1 click — or switch to any other brand.'}
+            <div className="flex items-center gap-1 rounded-lg border border-slate-700 bg-[#0A0D14] p-0.5">
+              <button
+                type="button"
+                onClick={() => setScanLang('bn')}
+                className={`rounded-md px-2.5 py-1 text-[10.5px] font-extrabold cursor-pointer transition ${
+                  scanLang === 'bn' ? 'bg-[#C8FF00] text-slate-950' : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                বাংলা
+              </button>
+              <button
+                type="button"
+                onClick={() => setScanLang('en')}
+                className={`rounded-md px-2.5 py-1 text-[10.5px] font-extrabold cursor-pointer transition ${
+                  scanLang === 'en' ? 'bg-[#C8FF00] text-slate-950' : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                EN
+              </button>
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              disabled={!!applyingPreset}
-              onClick={() => handleApplyPreset('mavic_it', 'Mavic IT (mavicit.com)')}
-              className="glow-lime inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#C8FF00] px-3 text-[11px] font-extrabold text-slate-950 hover:bg-[#d8ff40] cursor-pointer"
-            >
-              {applyingPreset === 'mavic_it' ? <Loader2 className="h-3 w-3 animate-spin" /> : <Building2 className="h-3.5 w-3.5" />}
-              Mavic IT (mavicit.com)
-            </button>
-            <button
-              type="button"
-              disabled={!!applyingPreset}
-              onClick={() => handleApplyPreset('creator_edu', 'Creator / Education')}
-              className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-700 bg-[#0A0D14] px-3 text-[11px] font-bold text-slate-200 hover:border-[#C8FF00]/60 cursor-pointer"
-            >
-              {applyingPreset === 'creator_edu' ? <Loader2 className="h-3 w-3 animate-spin" /> : <BookOpen className="h-3 w-3" />}
-              Creator / Edu
-            </button>
-            <button
-              type="button"
-              disabled={!!applyingPreset}
-              onClick={() => handleApplyPreset('blank_custom', 'Blank / Custom')}
-              className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-700 bg-[#0A0D14] px-2.5 text-[11px] font-bold text-slate-400 hover:text-white cursor-pointer"
-            >
-              Custom Blank
-            </button>
+
+          <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
+            <div className="relative flex-1">
+              <Globe className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-sky-400" />
+              <input
+                type="url"
+                value={scanUrl}
+                onChange={(e) => setScanUrl(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleAutoScan('website');
+                  }
+                }}
+                placeholder={
+                  langUI === 'bn'
+                    ? 'ওয়েবসাইট লিংক দিন (যেমন: https://yourcompany.com)'
+                    : 'Paste website URL (e.g. https://yourcompany.com)'
+                }
+                className="h-9 w-full rounded-xl border border-slate-700 bg-[#080B12] pl-9 pr-3 text-xs text-white placeholder:text-slate-500 focus:border-[#C8FF00] focus:outline-none"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                disabled={!!scanningMode}
+                onClick={() => handleAutoScan('website')}
+                className="glow-lime inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#C8FF00] px-3.5 text-[11px] font-extrabold text-slate-950 hover:bg-[#d8ff40] disabled:opacity-60 cursor-pointer"
+              >
+                {scanningMode === 'website' ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Search className="h-3.5 w-3.5" />
+                )}
+                {scanningMode === 'website'
+                  ? langUI === 'bn'
+                    ? 'স্ক্যান হচ্ছে...'
+                    : 'Scanning...'
+                  : langUI === 'bn'
+                  ? 'ওয়েবসাইট থেকে বিল্ড করুন'
+                  : 'Scan Website & Build'}
+              </button>
+
+              <button
+                type="button"
+                disabled={!!scanningMode}
+                onClick={() => handleAutoScan('facebook_page')}
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-sky-500/40 bg-sky-500/15 px-3 text-[11px] font-bold text-sky-300 hover:bg-sky-500/25 disabled:opacity-60 cursor-pointer"
+              >
+                {scanningMode === 'facebook_page' ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Share2 className="h-3.5 w-3.5" />
+                )}
+                {langUI === 'bn' ? 'ফেসবুক পেজ ইম্পোর্ট' : 'Import Facebook Page'}
+              </button>
+
+              <button
+                type="button"
+                disabled={!!scanningMode}
+                onClick={handleResetBlank}
+                title={langUI === 'bn' ? 'প্রোফাইল খালি করুন' : 'Clear brand profile'}
+                className="inline-flex h-9 items-center gap-1 rounded-xl border border-slate-700 bg-[#0A0D14] px-2.5 text-[11px] font-bold text-slate-400 hover:text-white disabled:opacity-60 cursor-pointer"
+              >
+                {scanningMode === 'reset' ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <RotateCcw className="h-3.5 w-3.5" />
+                )}
+                {langUI === 'bn' ? 'ক্লিয়ার' : 'Clear'}
+              </button>
+            </div>
           </div>
         </div>
 
@@ -332,7 +452,7 @@ export const BrandKitStudio: React.FC<Props> = ({ form, langUI, onChange, onLogo
                 <input
                   value={form.brand_name || ''}
                   onChange={(e) => onChange('brand_name', e.target.value)}
-                  placeholder="e.g. AWC Bangladesh / Tech Spot"
+                  placeholder="e.g. Your Company / Brand Studio"
                   className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3 py-2 text-xs text-white focus:border-[#C8FF00] focus:outline-none"
                 />
               </div>
@@ -406,7 +526,7 @@ export const BrandKitStudio: React.FC<Props> = ({ form, langUI, onChange, onLogo
                 <input
                   value={form.brand_address || ''}
                   onChange={(e) => onChange('brand_address', e.target.value)}
-                  placeholder="Dhaka, Bangladesh"
+                  placeholder="City, Country"
                   className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3 py-2 text-xs text-white focus:border-[#C8FF00] focus:outline-none"
                 />
               </div>
