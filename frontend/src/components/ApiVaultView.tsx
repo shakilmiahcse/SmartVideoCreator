@@ -27,7 +27,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { api } from '../api';
-import type { DynamicAiCredential, ProviderCatalogEntry, SettingItem } from '../types';
+import type { DynamicAiCredential, ProviderCatalogEntry, SettingItem, TtsVoicesCatalog } from '../types';
 import { AgentBrainStudio } from './ui/AgentBrainStudio';
 import { BrandKitStudio } from './ui/BrandKitStudio';
 import { ConnectionGuideModal, type GuideProviderId } from './ui/ConnectionGuideModal';
@@ -77,12 +77,14 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [aiCredentials, setAiCredentials] = useState<DynamicAiCredential[]>([]);
   const [aiCatalog, setAiCatalog] = useState<Record<string, ProviderCatalogEntry>>({});
+  const [ttsVoices, setTtsVoices] = useState<TtsVoicesCatalog | null>(null);
 
   const loadAiCredentials = async () => {
     try {
-      const res = await api.getAiCredentials();
+      const [res, voices] = await Promise.all([api.getAiCredentials(), api.getTtsVoices().catch(() => null)]);
       setAiCredentials(res.credentials || []);
       setAiCatalog(res.catalog || {});
+      if (voices) setTtsVoices(voices);
     } catch {
       // ignore initial load error
     }
@@ -1128,6 +1130,7 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
           <DynamicAiVaultPanel
             credentials={aiCredentials}
             catalog={aiCatalog}
+            ttsVoices={ttsVoices}
             routingJson={form.agent_routing_json || '{}'}
             langUI={langUI}
             onChanged={() => {
@@ -1258,44 +1261,46 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
               />
             </label>
 
-            <div className="grid grid-cols-3 gap-3">
-              <div>
-                <label className="mb-1 block text-[11px] font-semibold text-slate-400">Words / Line</label>
-                <select
-                  value={form.caption_words_per_chunk || '4'}
-                  onChange={(e) => setVal('caption_words_per_chunk', e.target.value)}
-                  className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-2.5 py-2 text-xs text-white"
-                >
-                  <option value="2">2 words</option>
-                  <option value="3">3 words</option>
-                  <option value="4">4 words (Rec)</option>
-                  <option value="5">5 words</option>
-                </select>
+            {(form.caption_enabled || 'true') === 'true' && (
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-slate-400">Words / Line</label>
+                  <select
+                    value={form.caption_words_per_chunk || '4'}
+                    onChange={(e) => setVal('caption_words_per_chunk', e.target.value)}
+                    className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-2.5 py-2 text-xs text-white"
+                  >
+                    <option value="2">2 words</option>
+                    <option value="3">3 words</option>
+                    <option value="4">4 words (Rec)</option>
+                    <option value="5">5 words</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-slate-400">Text Size</label>
+                  <input
+                    type="number"
+                    min={36}
+                    max={88}
+                    value={form.caption_font_size || '62'}
+                    onChange={(e) => setVal('caption_font_size', e.target.value)}
+                    className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3 py-2 font-mono text-xs text-white"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-slate-400">Position</label>
+                  <select
+                    value={form.caption_position || 'bottom'}
+                    onChange={(e) => setVal('caption_position', e.target.value)}
+                    className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-2.5 py-2 text-xs text-white"
+                  >
+                    <option value="bottom">Bottom (Rec)</option>
+                    <option value="center">Center</option>
+                    <option value="top">Top</option>
+                  </select>
+                </div>
               </div>
-              <div>
-                <label className="mb-1 block text-[11px] font-semibold text-slate-400">Text Size</label>
-                <input
-                  type="number"
-                  min={36}
-                  max={88}
-                  value={form.caption_font_size || '62'}
-                  onChange={(e) => setVal('caption_font_size', e.target.value)}
-                  className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3 py-2 font-mono text-xs text-white"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-[11px] font-semibold text-slate-400">Position</label>
-                <select
-                  value={form.caption_position || 'bottom'}
-                  onChange={(e) => setVal('caption_position', e.target.value)}
-                  className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-2.5 py-2 text-xs text-white"
-                >
-                  <option value="bottom">Bottom (Rec)</option>
-                  <option value="center">Center</option>
-                  <option value="top">Top</option>
-                </select>
-              </div>
-            </div>
+            )}
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
@@ -1326,68 +1331,225 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
             </div>
           </div>
 
-          {/* Voiceover Selection */}
+          {/* Voiceover Selection (100% Dynamic Cascading by Selected Engine!) */}
           <div className="rounded-2xl border border-slate-800 bg-[#10141F] p-5 space-y-4 xl:col-span-2">
-            <div className="flex items-center gap-2.5 border-b border-slate-800 pb-3">
-              <div className="rounded-xl bg-sky-500/15 p-2 text-sky-400">
-                <Mic className="h-5 w-5" />
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+              <div className="flex items-center gap-2.5">
+                <div className="rounded-xl bg-sky-500/15 p-2 text-sky-400">
+                  <Mic className="h-5 w-5" />
+                </div>
+                <div>
+                  <h2 className="text-sm font-bold text-white">Voice & Speaking Speed</h2>
+                  <p className="text-[11px] text-slate-400">
+                    {langUI === 'bn'
+                      ? 'ভয়েস ইঞ্জিন বদলালেই ওই ইঞ্জিনের আসল Male/Female (English ও বাংলা) ভয়েস অটো চলে আসবে'
+                      : 'Voice options dynamically update to match the exact Male/Female voices of your selected engine'}
+                  </p>
+                </div>
               </div>
-              <h2 className="text-sm font-bold text-white">Voice & Speaking Speed</h2>
+              {(form.tts_provider || 'edge_tts') === 'elevenlabs' && (
+                <span className="rounded-full border border-purple-500/35 bg-purple-500/10 px-2.5 py-0.5 text-[10px] font-bold text-purple-300">
+                  {ttsVoices?.elevenlabs?.live_fetched
+                    ? langUI === 'bn'
+                      ? `ElevenLabs অ্যাকাউন্ট থেকে লাইভ (${ttsVoices.elevenlabs.en.length}টি ভয়েস)`
+                      : `Live from ElevenLabs (${ttsVoices.elevenlabs.en.length} voices)`
+                    : 'ElevenLabs Multilingual Voices'}
+                </span>
+              )}
             </div>
 
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-300">Voice Engine</label>
-                <select
-                  value={form.tts_provider || 'edge_tts'}
-                  onChange={(e) => setVal('tts_provider', e.target.value)}
-                  className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3 py-2.5 text-xs text-white"
-                >
-                  <option value="edge_tts">Built-in Free Voice (Rec)</option>
-                  <option value="elevenlabs">ElevenLabs Premium</option>
-                  <option value="openai_tts">OpenAI Voice</option>
-                </select>
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-300">English Voice</label>
-                <select
-                  value={form.edge_voice_en || 'en-GB-RyanNeural'}
-                  onChange={(e) => setVal('edge_voice_en', e.target.value)}
-                  className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3 py-2.5 text-xs text-white"
-                >
-                  <option value="en-GB-RyanNeural">Ryan (UK Creator · Rec)</option>
-                  <option value="en-US-AndrewNeural">Andrew (US Male)</option>
-                  <option value="en-US-AvaNeural">Ava (US Female)</option>
-                </select>
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-300">Bengali Voice (বাংলা)</label>
-                <select
-                  value={form.edge_voice_bn || 'bn-BD-PradeepNeural'}
-                  onChange={(e) => setVal('edge_voice_bn', e.target.value)}
-                  className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3 py-2.5 text-xs text-white"
-                >
-                  <option value="bn-BD-PradeepNeural">Pradeep (BD Male · Rec)</option>
-                  <option value="bn-BD-NabanitaNeural">Nabanita (BD Female)</option>
-                  <option value="bn-IN-BashkarNeural">Bashkar (Kolkata Male)</option>
-                </select>
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-300">Speaking Speed</label>
-                <select
-                  value={form.tts_speech_rate || '+4%'}
-                  onChange={(e) => setVal('tts_speech_rate', e.target.value)}
-                  className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3 py-2.5 text-xs text-white"
-                >
-                  <option value="-5%">Calm (-5%)</option>
-                  <option value="+0%">Normal</option>
-                  <option value="+4%">Energetic (+4% · Rec)</option>
-                  <option value="+10%">Fast (+10%)</option>
-                </select>
-              </div>
-            </div>
+            {(() => {
+              const eng = form.tts_provider || 'edge_tts';
+              const edgeEn = ttsVoices?.edge_tts?.en || [
+                { id: 'en-GB-RyanNeural', label: 'Ryan — Male (UK Creator · Rec)' },
+                { id: 'en-US-AndrewNeural', label: 'Andrew — Male (US Warm)' },
+                { id: 'en-US-AvaNeural', label: 'Ava — Female (US Natural)' },
+                { id: 'en-US-AriaNeural', label: 'Aria — Female (US Expressive)' },
+              ];
+              const edgeBn = ttsVoices?.edge_tts?.bn || [
+                { id: 'bn-BD-PradeepNeural', label: 'Pradeep — Male (বাংলাদেশ · Rec)' },
+                { id: 'bn-BD-NabanitaNeural', label: 'Nabanita — Female (বাংলাদেশ)' },
+                { id: 'bn-IN-BashkarNeural', label: 'Bashkar — Male (বাংলা · Kolkata)' },
+              ];
+              const elVoices = ttsVoices?.elevenlabs?.en || [
+                { id: 'pNInz6obpgDQGcFmaJgB', label: 'Adam — Male (Deep Narrator · EN + বাংলা)' },
+                { id: '21m00Tcm4TlvDq8ikWAM', label: 'Rachel — Female (Calm Story · EN + বাংলা)' },
+              ];
+              const elModels = ttsVoices?.elevenlabs?.models || [
+                { id: 'eleven_multilingual_v2', label: 'Multilingual v2 (Best EN + বাংলা)' },
+                { id: 'eleven_flash_v2_5', label: 'Flash v2.5 (50% Cheaper · EN + বাংলা)' },
+              ];
+              const oaiVoices = ttsVoices?.openai_tts?.en || [
+                { id: 'onyx', label: 'Onyx — Male (Deep Creator · EN + বাংলা)' },
+                { id: 'nova', label: 'Nova — Female (Energetic · EN + বাংলা)' },
+              ];
+              const oaiModels = ttsVoices?.openai_tts?.models || [
+                { id: 'tts-1', label: 'TTS-1 (Fast · Low Cost)' },
+                { id: 'tts-1-hd', label: 'TTS-1 HD (Studio Clarity)' },
+              ];
 
-            {/* Background Music (BGM + Auto-Ducking) Defaults */}
+              return (
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-300">Voice Engine</label>
+                    <select
+                      value={eng}
+                      onChange={(e) => setVal('tts_provider', e.target.value)}
+                      className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3 py-2.5 text-xs text-white"
+                    >
+                      <option value="edge_tts">Built-in Free Voice (EN + বাংলা)</option>
+                      <option value="elevenlabs">ElevenLabs Premium</option>
+                      <option value="openai_tts">OpenAI GPT Voice</option>
+                    </select>
+                  </div>
+
+                  {eng === 'edge_tts' && (
+                    <>
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-slate-300">English Voice (Male / Female)</label>
+                        <select
+                          value={form.edge_voice_en || 'en-GB-RyanNeural'}
+                          onChange={(e) => setVal('edge_voice_en', e.target.value)}
+                          className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3 py-2.5 text-xs text-white"
+                        >
+                          {edgeEn.map((v) => (
+                            <option key={v.id} value={v.id}>
+                              {v.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-slate-300">Bengali Voice (বাংলা · Male / Female)</label>
+                        <select
+                          value={form.edge_voice_bn || 'bn-BD-PradeepNeural'}
+                          onChange={(e) => setVal('edge_voice_bn', e.target.value)}
+                          className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3 py-2.5 text-xs text-white"
+                        >
+                          {edgeBn.map((v) => (
+                            <option key={v.id} value={v.id}>
+                              {v.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-slate-300">Speaking Speed</label>
+                        <select
+                          value={form.tts_speech_rate || '+4%'}
+                          onChange={(e) => setVal('tts_speech_rate', e.target.value)}
+                          className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3 py-2.5 text-xs text-white"
+                        >
+                          <option value="-5%">Calm (-5%)</option>
+                          <option value="+0%">Normal (0%)</option>
+                          <option value="+4%">Energetic (+4% · Rec)</option>
+                          <option value="+10%">Fast (+10%)</option>
+                        </select>
+                      </div>
+                    </>
+                  )}
+
+                  {eng === 'elevenlabs' && (
+                    <>
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-slate-300">ElevenLabs English Voice</label>
+                        <select
+                          value={form.elevenlabs_voice_en || form.elevenlabs_voice_id || elVoices[0]?.id}
+                          onChange={(e) => {
+                            setVal('elevenlabs_voice_en', e.target.value);
+                            setVal('elevenlabs_voice_id', e.target.value);
+                          }}
+                          className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3 py-2.5 text-xs text-white"
+                        >
+                          {elVoices.map((v) => (
+                            <option key={v.id} value={v.id}>
+                              {v.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-slate-300">ElevenLabs Bengali Voice (বাংলা)</label>
+                        <select
+                          value={form.elevenlabs_voice_bn || form.elevenlabs_voice_id || elVoices[0]?.id}
+                          onChange={(e) => setVal('elevenlabs_voice_bn', e.target.value)}
+                          className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3 py-2.5 text-xs text-white"
+                        >
+                          {elVoices.map((v) => (
+                            <option key={v.id} value={v.id}>
+                              {v.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-slate-300">ElevenLabs Model</label>
+                        <select
+                          value={form.elevenlabs_model || 'eleven_multilingual_v2'}
+                          onChange={(e) => setVal('elevenlabs_model', e.target.value)}
+                          className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3 py-2.5 text-xs text-white"
+                        >
+                          {elModels.map((m) => (
+                            <option key={m.id} value={m.id}>
+                              {m.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </>
+                  )}
+
+                  {eng === 'openai_tts' && (
+                    <>
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-slate-300">OpenAI English Voice</label>
+                        <select
+                          value={form.openai_voice_en || 'onyx'}
+                          onChange={(e) => setVal('openai_voice_en', e.target.value)}
+                          className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3 py-2.5 text-xs text-white"
+                        >
+                          {oaiVoices.map((v) => (
+                            <option key={v.id} value={v.id}>
+                              {v.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-slate-300">OpenAI Bengali Voice (বাংলা)</label>
+                        <select
+                          value={form.openai_voice_bn || 'nova'}
+                          onChange={(e) => setVal('openai_voice_bn', e.target.value)}
+                          className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3 py-2.5 text-xs text-white"
+                        >
+                          {oaiVoices.map((v) => (
+                            <option key={v.id} value={v.id}>
+                              {v.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-slate-300">OpenAI Voice Model</label>
+                        <select
+                          value={form.openai_tts_model || 'tts-1'}
+                          onChange={(e) => setVal('openai_tts_model', e.target.value)}
+                          className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3 py-2.5 text-xs text-white"
+                        >
+                          {oaiModels.map((m) => (
+                            <option key={m.id} value={m.id}>
+                              {m.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </>
+                  )}
+                </div>
+              );
+            })()}
+
+            {/* Background Music (BGM + Auto-Ducking) Defaults — Hides Volume/Duck when 'none'! */}
             <div className="grid grid-cols-1 gap-4 border-t border-slate-800 pt-4 sm:grid-cols-3">
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-300">Default Background Music</label>
@@ -1403,27 +1565,31 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
                   <option value="upbeat">Upbeat Creator</option>
                 </select>
               </div>
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-300">Music Volume Level</label>
-                <select
-                  value={form.bgm_volume || '0.14'}
-                  onChange={(e) => setVal('bgm_volume', e.target.value)}
-                  className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3 py-2.5 text-xs text-white"
-                >
-                  <option value="0.08">Subtle (8%)</option>
-                  <option value="0.14">Balanced (14% · Rec)</option>
-                  <option value="0.22">Present (22%)</option>
-                </select>
-              </div>
-              <label className="flex items-center justify-between self-end rounded-xl border border-slate-800 bg-[#0A0D14] px-3.5 py-2.5 text-xs font-semibold text-slate-200 cursor-pointer">
-                <span>Auto-Lower Music Under Voice</span>
-                <input
-                  type="checkbox"
-                  checked={(form.bgm_auto_duck || 'true') === 'true'}
-                  onChange={(e) => setVal('bgm_auto_duck', e.target.checked ? 'true' : 'false')}
-                  className="accent-[#C8FF00]"
-                />
-              </label>
+              {(form.bgm_default_mood || 'tech_pulse') !== 'none' && (
+                <>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-300">Music Volume Level</label>
+                    <select
+                      value={form.bgm_volume || '0.14'}
+                      onChange={(e) => setVal('bgm_volume', e.target.value)}
+                      className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3 py-2.5 text-xs text-white"
+                    >
+                      <option value="0.08">Subtle (8%)</option>
+                      <option value="0.14">Balanced (14% · Rec)</option>
+                      <option value="0.22">Present (22%)</option>
+                    </select>
+                  </div>
+                  <label className="flex items-center justify-between self-end rounded-xl border border-slate-800 bg-[#0A0D14] px-3.5 py-2.5 text-xs font-semibold text-slate-200 cursor-pointer">
+                    <span>Auto-Lower Music Under Voice</span>
+                    <input
+                      type="checkbox"
+                      checked={(form.bgm_auto_duck || 'true') === 'true'}
+                      onChange={(e) => setVal('bgm_auto_duck', e.target.checked ? 'true' : 'false')}
+                      className="accent-[#C8FF00]"
+                    />
+                  </label>
+                </>
+              )}
             </div>
           </div>
         </div>
@@ -1440,6 +1606,7 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
             metaByKey={metaByKey}
             credentials={aiCredentials}
             catalog={aiCatalog}
+            ttsVoices={ttsVoices}
             langUI={langUI}
             onChange={setVal}
             onJumpToCredentials={() => setSubTab('ai_voice')}
@@ -1608,15 +1775,21 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
                   className="accent-[#C8FF00]"
                 />
               </label>
-              <select
-                value={form.autopilot_frequency || 'daily'}
-                onChange={(e) => setVal('autopilot_frequency', e.target.value)}
-                className="rounded-xl border border-slate-800 bg-[#080B12] px-3 py-2.5 text-xs text-white"
-              >
-                <option value="daily">Every Day (Rec)</option>
-                <option value="every_2_days">Every 2 Days</option>
-                <option value="weekdays">Weekdays Only</option>
-              </select>
+              {(form.autopilot_enabled || 'true') === 'true' ? (
+                <select
+                  value={form.autopilot_frequency || 'daily'}
+                  onChange={(e) => setVal('autopilot_frequency', e.target.value)}
+                  className="rounded-xl border border-slate-800 bg-[#080B12] px-3 py-2.5 text-xs text-white"
+                >
+                  <option value="daily">Every Day (Rec)</option>
+                  <option value="every_2_days">Every 2 Days</option>
+                  <option value="weekdays">Weekdays Only</option>
+                </select>
+              ) : (
+                <div className="flex items-center rounded-xl border border-slate-800/70 bg-[#0A0D14]/60 px-3 text-[11px] text-slate-500">
+                  {langUI === 'bn' ? 'ম্যানুয়াল মোড চালু' : 'Manual on-demand mode'}
+                </div>
+              )}
             </div>
             <label className="flex items-center justify-between rounded-xl border border-slate-800 bg-[#0A0D14] px-3.5 py-3 text-xs text-slate-200 cursor-pointer">
               <span>Ask My Approval Before Posting (Recommended)</span>

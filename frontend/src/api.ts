@@ -17,6 +17,7 @@ import type {
   SettingItem,
   SystemWorkflowResponse,
   TopicItem,
+  TtsVoicesCatalog,
   UserProfile,
   WorkflowExecution,
   WorkspaceItem,
@@ -132,8 +133,58 @@ export const api = {
     request<{ email: string; code: string; expires_minutes: number }>(`/api/admin/users/${id}/reset-code`, {
       method: 'POST',
     }),
-  getBackups: () => request<{ items: BackupItem[] }>('/api/admin/backups'),
-  backupNow: () => request<BackupItem & { total_backups: number }>('/api/admin/backups/now', { method: 'POST' }),
+  getBackups: () =>
+    request<{
+      items: BackupItem[];
+      policy?: {
+        backup_retention_days: number;
+        backup_max_local_files: number;
+        backup_delete_local_after_drive: boolean;
+        gdrive_retention_days: number;
+        gdrive_folder_name: string;
+      };
+      gdrive?: {
+        connected: boolean;
+        account_email: string;
+        folder_name: string;
+        app_ready: boolean;
+        redirect_uri: string;
+        items: Array<{ id: string; filename: string; size_kb: number; created_at: string; web_link: string }>;
+        error?: string;
+      };
+    }>('/api/admin/backups'),
+  backupNow: () =>
+    request<
+      BackupItem & {
+        total_backups: number;
+        pruned_local?: number;
+        gdrive_uploaded?: boolean;
+        gdrive_pruned?: number;
+        gdrive_error?: string;
+      }
+    >('/api/admin/backups/now', { method: 'POST' }),
+  updateBackupPolicy: (data: {
+    backup_retention_days: number;
+    backup_max_local_files: number;
+    backup_delete_local_after_drive: boolean;
+    gdrive_retention_days: number;
+    gdrive_folder_name: string;
+  }) => request<{ ok: boolean }>('/api/admin/backups/policy', { method: 'PUT', body: JSON.stringify(data) }),
+  pruneBackupsNow: () =>
+    request<{ ok: boolean; local_deleted: number; gdrive_deleted: number; remaining_local: number }>(
+      '/api/admin/backups/prune',
+      { method: 'POST' }
+    ),
+  deleteLocalBackup: (filename: string) =>
+    request<{ ok: boolean; deleted: string }>(`/api/admin/backups/${encodeURIComponent(filename)}`, {
+      method: 'DELETE',
+    }),
+  startGdriveOAuth: (data?: { gdrive_client_id?: string; gdrive_client_secret?: string }) =>
+    request<{ needs_app_setup?: boolean; auth_url?: string; redirect_uri: string }>('/api/oauth/gdrive/start', {
+      method: 'POST',
+      body: JSON.stringify(data || {}),
+    }),
+  disconnectGdrive: () => request<{ ok: boolean }>('/api/oauth/gdrive/disconnect', { method: 'POST' }),
 
   // Multi-Brand Workspaces
   getWorkspaces: () => request<{ items: WorkspaceItem[] }>('/api/workspaces'),
@@ -235,6 +286,7 @@ export const api = {
       catalog: Record<string, ProviderCatalogEntry>;
       routing: Record<string, AgentRoleRouting>;
     }>('/api/ai-credentials'),
+  getTtsVoices: () => request<TtsVoicesCatalog>('/api/tts/voices'),
   testAiCredential: (data: {
     id?: string;
     name: string;

@@ -2,13 +2,16 @@ import React, { useEffect, useState } from 'react';
 import {
   Activity,
   CheckCircle2,
+  Cloud,
   Copy,
   Database,
   Download,
+  ExternalLink,
   KeyRound,
   Link2,
   Loader2,
   Search,
+  Settings2,
   Shield,
   ShieldCheck,
   SlidersHorizontal,
@@ -41,8 +44,32 @@ export const AdminUsersView: React.FC<Props> = ({ currentUser, langUI, onRefresh
   const [statusFilter, setStatusFilter] = useState('');
   const activeFilterCount = (search.trim() ? 1 : 0) + (statusFilter ? 1 : 0);
 
-  // Backups & 24/7 Scheduler status
+  // Backups, Retention Policy & Google Drive Cloud Sync
   const [backups, setBackups] = useState<BackupItem[]>([]);
+  const [backupTab, setBackupTab] = useState<'local' | 'drive'>('local');
+  const [backupPolicy, setBackupPolicy] = useState({
+    backup_retention_days: 3,
+    backup_max_local_files: 5,
+    backup_delete_local_after_drive: false,
+    gdrive_retention_days: 14,
+    gdrive_folder_name: 'ReelForge Backups',
+  });
+  const [gdriveInfo, setGdriveInfo] = useState<{
+    connected: boolean;
+    account_email: string;
+    folder_name: string;
+    app_ready: boolean;
+    redirect_uri: string;
+    items: Array<{ id: string; filename: string; size_kb: number; created_at: string; web_link: string }>;
+    error?: string;
+  } | null>(null);
+  const [policyModalOpen, setPolicyModalOpen] = useState(false);
+  const [savingPolicy, setSavingPolicy] = useState(false);
+  const [pruningNow, setPruningNow] = useState(false);
+  const [connectingDrive, setConnectingDrive] = useState(false);
+  const [driveSetupModal, setDriveSetupModal] = useState<{ redirectUri: string } | null>(null);
+  const [driveClientId, setDriveClientId] = useState('');
+  const [driveClientSec, setDriveClientSec] = useState('');
   const [backingUp, setBackingUp] = useState(false);
   const [scheduler, setScheduler] = useState<SchedulerStatus | null>(null);
 
@@ -119,7 +146,9 @@ export const AdminUsersView: React.FC<Props> = ({ currentUser, langUI, onRefresh
         api.getSchedulerStatus().catch(() => null),
       ]);
       setUsers(res.items);
-      setBackups(bk.items);
+      setBackups(bk.items || []);
+      if ('policy' in bk && bk.policy) setBackupPolicy(bk.policy);
+      if ('gdrive' in bk && bk.gdrive) setGdriveInfo(bk.gdrive);
       setScheduler(sch);
     } finally {
       setLoading(false);
@@ -508,52 +537,250 @@ export const AdminUsersView: React.FC<Props> = ({ currentUser, langUI, onRefresh
         )}
       </div>
 
-      {/* 24/7 Background Engine & Automated Database Backups Card */}
+      {/* 24/7 Background Engine & Automated Database Backups (Local Auto-Cleanup + Google Drive) */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <div className="rounded-2xl border border-slate-800 bg-[#10141F] p-5 space-y-3.5">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="flex items-center gap-2 text-sm font-bold text-white">
               <Database className="h-4 w-4 text-[#C8FF00]" />
               {langUI === 'bn' ? 'অটোমেটিক ডেটাবেজ ব্যাকআপ' : 'Automatic Database Backups'}
             </h3>
-            <button
-              type="button"
-              disabled={backingUp}
-              onClick={async () => {
-                setBackingUp(true);
-                try {
-                  const bk = await api.backupNow();
-                  swal.toast(`Backup created: ${bk.filename} (${bk.size_kb} KB) ✓`, 'success');
-                  await loadUsers();
-                } finally {
-                  setBackingUp(false);
-                }
-              }}
-              className="glow-lime inline-flex items-center gap-1.5 rounded-xl bg-[#C8FF00] px-3.5 py-1.5 text-xs font-extrabold text-slate-950 hover:bg-[#d8ff40] cursor-pointer"
-            >
-              {backingUp ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Database className="h-3.5 w-3.5" />}
-              {langUI === 'bn' ? 'এখনই ব্যাকআপ নিন' : 'Backup Now'}
-            </button>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setPolicyModalOpen(true)}
+                className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-700 bg-[#0A0D14] px-2.5 text-[11px] font-bold text-slate-200 hover:border-[#C8FF00]/60 hover:text-[#C8FF00] cursor-pointer"
+                title="Auto-delete & Google Drive settings"
+              >
+                <Settings2 className="h-3.5 w-3.5" />
+                {langUI === 'bn' ? `অটো-ডিলিট (${backupPolicy.backup_retention_days} দিন)` : `Auto-Clean (${backupPolicy.backup_retention_days}d)`}
+              </button>
+              <button
+                type="button"
+                disabled={pruningNow}
+                onClick={async () => {
+                  setPruningNow(true);
+                  try {
+                    const r = await api.pruneBackupsNow();
+                    swal.toast(
+                      langUI === 'bn'
+                        ? `পুরোনো ব্যাকআপ মুছে ফেলা হয়েছে (লোকাল: ${r.local_deleted}, ড্রাইভ: ${r.gdrive_deleted})`
+                        : `Cleaned old backups (Local: ${r.local_deleted}, Drive: ${r.gdrive_deleted})`,
+                      'info'
+                    );
+                    await loadUsers();
+                  } finally {
+                    setPruningNow(false);
+                  }
+                }}
+                className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-700 bg-[#0A0D14] px-2.5 text-[11px] font-bold text-slate-300 hover:text-amber-300 cursor-pointer"
+                title="Clean old backups right now"
+              >
+                {pruningNow ? <Loader2 className="h-3 w-3 animate-spin" /> : <Trash2 className="h-3 w-3" />}
+                {langUI === 'bn' ? 'ক্লিন' : 'Clean'}
+              </button>
+              <button
+                type="button"
+                disabled={backingUp}
+                onClick={async () => {
+                  setBackingUp(true);
+                  try {
+                    const bk = await api.backupNow();
+                    const drivePart = bk.gdrive_uploaded
+                      ? ' + Uploaded to Google Drive'
+                      : bk.gdrive_error
+                      ? ` (Drive warning: ${bk.gdrive_error})`
+                      : '';
+                    swal.toast(`Backup created: ${bk.filename} (${bk.size_kb} KB)${drivePart}`, 'success');
+                    await loadUsers();
+                  } finally {
+                    setBackingUp(false);
+                  }
+                }}
+                className="glow-lime inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#C8FF00] px-3 text-[11px] font-extrabold text-slate-950 hover:bg-[#d8ff40] cursor-pointer"
+              >
+                {backingUp ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Database className="h-3.5 w-3.5" />}
+                {langUI === 'bn' ? 'এখনই ব্যাকআপ' : 'Backup Now'}
+              </button>
+            </div>
           </div>
-          <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
-            {backups.length === 0 ? (
-              <p className="text-xs text-slate-400">No backups yet — click Backup Now to create a snapshot.</p>
+
+          {/* Google Drive Cloud Backup Status Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-[#0A0D14] px-3.5 py-2.5">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div
+                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
+                  gdriveInfo?.connected ? 'bg-emerald-500/15 text-emerald-400' : 'bg-sky-500/15 text-sky-400'
+                }`}
+              >
+                <Cloud className="h-4 w-4" />
+              </div>
+              <div className="min-w-0">
+                <div className="truncate text-xs font-extrabold text-white">
+                  {gdriveInfo?.connected
+                    ? `Google Drive · ${gdriveInfo.account_email || 'Connected'}`
+                    : langUI === 'bn'
+                    ? 'Google Drive অটো-ব্যাকআপ যুক্ত করুন'
+                    : 'Connect Google Drive Auto-Backup'}
+                </div>
+                <div className="text-[10.5px] text-slate-400">
+                  {gdriveInfo?.connected
+                    ? langUI === 'bn'
+                      ? `ফোল্ডার: ${gdriveInfo.folder_name} · ${backupPolicy.gdrive_retention_days} দিন পর অটো-ডিলিট`
+                      : `Folder: ${gdriveInfo.folder_name} · Auto-deletes after ${backupPolicy.gdrive_retention_days}d`
+                    : langUI === 'bn'
+                    ? 'প্রতিদিনের ব্যাকআপ অটো ড্রাইভে আপলোড হবে ও পুরোনোগুলো মুছে যাবে'
+                    : 'Auto-uploads daily snapshots & prunes old files automatically'}
+                </div>
+              </div>
+            </div>
+
+            {gdriveInfo?.connected ? (
+              <button
+                type="button"
+                onClick={async () => {
+                  const ok = await swal.confirm({
+                    title: langUI === 'bn' ? 'Google Drive ডিসকানেক্ট করবেন?' : 'Disconnect Google Drive?',
+                    text: langUI === 'bn' ? 'ড্রাইভে থাকা পুরোনো ব্যাকআপ মুছবে না, শুধু নতুন অটো-আপলোড বন্ধ হবে।' : 'Existing backups in Drive stay safe; only future auto-uploads stop.',
+                    variant: 'warning',
+                    confirmText: langUI === 'bn' ? 'ডিসকানেক্ট' : 'Disconnect',
+                  });
+                  if (!ok) return;
+                  await api.disconnectGdrive();
+                  swal.toast('Google Drive disconnected', 'info');
+                  await loadUsers();
+                }}
+                className="rounded-lg border border-rose-500/35 bg-rose-500/10 px-2.5 py-1 text-[10.5px] font-bold text-rose-400 hover:bg-rose-500/20 cursor-pointer"
+              >
+                Disconnect
+              </button>
             ) : (
-              backups.map((b) => (
+              <button
+                type="button"
+                disabled={connectingDrive}
+                onClick={async () => {
+                  setConnectingDrive(true);
+                  try {
+                    const res = await api.startGdriveOAuth();
+                    if (res.needs_app_setup) {
+                      setDriveSetupModal({ redirectUri: res.redirect_uri });
+                    } else if (res.auth_url) {
+                      window.location.href = res.auth_url;
+                    }
+                  } catch (err) {
+                    swal.toast(err instanceof Error ? err.message : 'Google Drive setup failed', 'danger');
+                  } finally {
+                    setConnectingDrive(false);
+                  }
+                }}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/15 px-3 text-[11px] font-extrabold text-sky-300 hover:bg-sky-500/25 cursor-pointer"
+              >
+                {connectingDrive ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Cloud className="h-3.5 w-3.5" />}
+                {langUI === 'bn' ? 'Google Drive কানেক্ট' : 'Connect Drive'}
+              </button>
+            )}
+          </div>
+
+          {/* Local vs Google Drive Backups Toggle */}
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex gap-1 rounded-xl border border-slate-800 bg-[#0A0D14] p-1 text-[11px]">
+              <button
+                type="button"
+                onClick={() => setBackupTab('local')}
+                className={`rounded-lg px-2.5 py-1 font-bold cursor-pointer ${
+                  backupTab === 'local' ? 'bg-[#C8FF00] text-slate-950' : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                Local ({backups.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setBackupTab('drive')}
+                className={`rounded-lg px-2.5 py-1 font-bold cursor-pointer ${
+                  backupTab === 'drive' ? 'bg-[#C8FF00] text-slate-950' : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                Google Drive ({gdriveInfo?.items?.length || 0})
+              </button>
+            </div>
+            <span className="font-mono text-[10px] text-slate-400">
+              {backupTab === 'local'
+                ? `Max ${backupPolicy.backup_max_local_files} files · ${backupPolicy.backup_retention_days}d`
+                : `Auto-clean > ${backupPolicy.gdrive_retention_days}d`}
+            </span>
+          </div>
+
+          <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+            {backupTab === 'local' ? (
+              backups.length === 0 ? (
+                <p className="text-xs text-slate-400">No local backups — click Backup Now to create a snapshot.</p>
+              ) : (
+                backups.map((b) => (
+                  <div
+                    key={b.filename}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-[#0A0D14] px-3 py-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <div className="truncate font-mono text-[11px] font-bold text-white">{b.filename}</div>
+                      <div className="text-[10px] text-slate-400">{b.size_kb} KB</div>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <a
+                        href={`/api/admin/backups/${b.filename}`}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-[10px] font-bold text-[#C8FF00] hover:border-[#C8FF00]/60"
+                      >
+                        <Download className="h-3 w-3" /> Download
+                      </a>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await api.deleteLocalBackup(b.filename);
+                          swal.toast('Local backup deleted', 'info');
+                          await loadUsers();
+                        }}
+                        className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-1.5 text-rose-400 hover:bg-rose-500/20 cursor-pointer"
+                        title="Delete backup"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )
+            ) : !gdriveInfo?.connected ? (
+              <p className="text-xs text-slate-400">
+                {langUI === 'bn'
+                  ? 'উপরের "Google Drive কানেক্ট" বাটনে ক্লিক করে ক্লাউড ব্যাকআপ চালু করুন।'
+                  : 'Click "Connect Drive" above to sync backups directly to your Google Drive.'}
+              </p>
+            ) : (gdriveInfo.items || []).length === 0 ? (
+              <p className="text-xs text-slate-400">
+                {gdriveInfo.error
+                  ? gdriveInfo.error
+                  : langUI === 'bn'
+                  ? 'ড্রাইভে এখনো ব্যাকআপ যায়নি — "এখনই ব্যাকআপ" চাপুন।'
+                  : 'No backups in Drive yet — click Backup Now to upload your first snapshot.'}
+              </p>
+            ) : (
+              (gdriveInfo.items || []).map((f) => (
                 <div
-                  key={b.filename}
-                  className="flex items-center justify-between rounded-xl border border-slate-800 bg-[#0A0D14] px-3 py-2 text-xs"
+                  key={f.id}
+                  className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-[#0A0D14] px-3 py-2 text-xs"
                 >
                   <div className="min-w-0">
-                    <div className="truncate font-mono text-[11px] font-bold text-white">{b.filename}</div>
-                    <div className="text-[10px] text-slate-400">{b.size_kb} KB</div>
+                    <div className="truncate font-mono text-[11px] font-bold text-white">{f.filename}</div>
+                    <div className="text-[10px] text-slate-400">{f.size_kb} KB · Google Drive</div>
                   </div>
-                  <a
-                    href={`/api/admin/backups/${b.filename}`}
-                    className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-[10px] font-bold text-[#C8FF00] hover:border-[#C8FF00]/60"
-                  >
-                    <Download className="h-3 w-3" /> Download
-                  </a>
+                  {f.web_link && (
+                    <a
+                      href={f.web_link}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/10 px-2.5 py-1 text-[10px] font-bold text-sky-300 hover:bg-sky-500/20"
+                    >
+                      <ExternalLink className="h-3 w-3" /> Open
+                    </a>
+                  )}
                 </div>
               ))
             )}
@@ -598,6 +825,247 @@ export const AdminUsersView: React.FC<Props> = ({ currentUser, langUI, onRefresh
           )}
         </div>
       </div>
+
+      {/* ================= BACKUP RETENTION & AUTO-CLEANUP POLICY MODAL ================= */}
+      <DetailModal
+        open={policyModalOpen}
+        onClose={() => setPolicyModalOpen(false)}
+        maxWidthClass="max-w-lg"
+        badge="AUTO-CLEANUP & CLOUD RETENTION"
+        title={langUI === 'bn' ? 'ব্যাকআপ রিটেনশন ও অটো-ডিলিট সেটিংস' : 'Backup Auto-Cleanup & Drive Policy'}
+        subtitle={
+          langUI === 'bn'
+            ? 'পুরোনো ব্যাকআপ অটোমেটিক ডিলিট হয়ে সার্ভার এবং Google Drive দুটোই খালি রাখবে'
+            : 'Automatically deletes expired snapshots on both server disk and Google Drive'
+        }
+      >
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            setSavingPolicy(true);
+            try {
+              await api.updateBackupPolicy(backupPolicy);
+              await api.pruneBackupsNow();
+              swal.toast(
+                langUI === 'bn' ? 'রিটেনশন পলিসি সেভ ও পুরোনো ব্যাকআপ ক্লিন হয়েছে' : 'Retention policy saved & old backups cleaned',
+                'success'
+              );
+              setPolicyModalOpen(false);
+              await loadUsers();
+            } finally {
+              setSavingPolicy(false);
+            }
+          }}
+          className="space-y-4"
+        >
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-bold text-slate-300">
+                {langUI === 'bn' ? 'লোকাল ব্যাকআপ কতদিন রাখবে?' : 'Auto-Delete Local Backups After'}
+              </label>
+              <select
+                value={backupPolicy.backup_retention_days}
+                onChange={(e) => setBackupPolicy((p) => ({ ...p, backup_retention_days: Number(e.target.value) }))}
+                className="w-full rounded-xl border border-slate-800 bg-[#0A0D14] px-3 py-2 text-xs text-white"
+              >
+                <option value={1}>1 Day (Ultra-Light)</option>
+                <option value={2}>2 Days</option>
+                <option value={3}>3 Days (Recommended)</option>
+                <option value={7}>7 Days (1 Week)</option>
+                <option value={14}>14 Days</option>
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-bold text-slate-300">
+                {langUI === 'bn' ? 'সর্বোচ্চ লোকাল ফাইল সংখ্যা' : 'Max Local Files Kept'}
+              </label>
+              <select
+                value={backupPolicy.backup_max_local_files}
+                onChange={(e) => setBackupPolicy((p) => ({ ...p, backup_max_local_files: Number(e.target.value) }))}
+                className="w-full rounded-xl border border-slate-800 bg-[#0A0D14] px-3 py-2 text-xs text-white"
+              >
+                <option value={2}>Max 2 Files</option>
+                <option value={3}>Max 3 Files</option>
+                <option value={5}>Max 5 Files (Rec)</option>
+                <option value={7}>Max 7 Files</option>
+                <option value={10}>Max 10 Files</option>
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-bold text-slate-300">
+                {langUI === 'bn' ? 'Google Drive-এ কতদিন রাখবে?' : 'Auto-Delete Drive Backups After'}
+              </label>
+              <select
+                value={backupPolicy.gdrive_retention_days}
+                onChange={(e) => setBackupPolicy((p) => ({ ...p, gdrive_retention_days: Number(e.target.value) }))}
+                className="w-full rounded-xl border border-slate-800 bg-[#0A0D14] px-3 py-2 text-xs text-white"
+              >
+                <option value={3}>3 Days</option>
+                <option value={7}>7 Days (1 Week)</option>
+                <option value={14}>14 Days (Recommended)</option>
+                <option value={30}>30 Days (1 Month)</option>
+                <option value={60}>60 Days</option>
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-bold text-slate-300">
+                {langUI === 'bn' ? 'Google Drive ফোল্ডার নাম' : 'Google Drive Folder Name'}
+              </label>
+              <input
+                value={backupPolicy.gdrive_folder_name}
+                onChange={(e) => setBackupPolicy((p) => ({ ...p, gdrive_folder_name: e.target.value }))}
+                className="w-full rounded-xl border border-slate-800 bg-[#0A0D14] px-3 py-2 text-xs text-white"
+              />
+            </div>
+          </div>
+
+          <label className="flex items-center justify-between rounded-xl border border-slate-800 bg-[#0A0D14] px-3.5 py-2.5 text-xs text-slate-200 cursor-pointer">
+            <span>
+              {langUI === 'bn'
+                ? 'Google Drive-এ আপলোড হলে সাথে সাথে লোকাল কপি মুছে ফেলুন (০ MB সার্ভার স্পেস)'
+                : 'Delete local copy right after Google Drive upload (Saves 100% server disk)'}
+            </span>
+            <input
+              type="checkbox"
+              checked={backupPolicy.backup_delete_local_after_drive}
+              onChange={(e) => setBackupPolicy((p) => ({ ...p, backup_delete_local_after_drive: e.target.checked }))}
+              className="h-4 w-4 accent-[#C8FF00]"
+            />
+          </label>
+
+          {gdriveInfo?.redirect_uri && (
+            <div className="rounded-xl border border-slate-800 bg-[#0A0D14] p-3 space-y-1">
+              <div className="text-[10px] font-bold uppercase text-slate-400">
+                Google Cloud OAuth Redirect URI (Add once in Google Cloud Console)
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <code className="truncate font-mono text-[11px] text-[#C8FF00]">{gdriveInfo.redirect_uri}</code>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(gdriveInfo.redirect_uri);
+                    swal.toast('Redirect URI copied', 'info');
+                  }}
+                  className="rounded-lg bg-[#C8FF00]/15 px-2 py-1 text-[10px] font-bold text-[#C8FF00] cursor-pointer"
+                >
+                  Copy
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setPolicyModalOpen(false)}
+              className="rounded-xl border border-slate-700 bg-[#0A0D14] px-4 py-2 text-xs font-bold text-slate-300 cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={savingPolicy}
+              className="glow-lime rounded-xl bg-[#C8FF00] px-5 py-2 text-xs font-extrabold text-slate-950 hover:bg-[#d8ff40] cursor-pointer"
+            >
+              {savingPolicy ? 'Saving...' : langUI === 'bn' ? 'সেভ ও ক্লিন করুন' : 'Save & Clean Now'}
+            </button>
+          </div>
+        </form>
+      </DetailModal>
+
+      {/* ================= 1-TIME GOOGLE DRIVE OAUTH SETUP MODAL ================= */}
+      <DetailModal
+        open={!!driveSetupModal}
+        onClose={() => setDriveSetupModal(null)}
+        maxWidthClass="max-w-lg"
+        badge="1-TIME GOOGLE DRIVE SETUP"
+        title={langUI === 'bn' ? 'Google Drive ক্লাউড ব্যাকআপ সেটআপ' : '1-Time Google Drive Setup'}
+        subtitle={
+          langUI === 'bn'
+            ? 'আপনি যদি আগেই YouTube-এর জন্য Google Cloud App বানিয়ে থাকেন, শুধু Google Drive API এনাবল করে নিচের Redirect URI যুক্ত করুন!'
+            : 'Enable Google Drive API in your Google Cloud Console, add this Redirect URI, and paste Client ID & Secret once.'
+        }
+      >
+        {driveSetupModal && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setConnectingDrive(true);
+              try {
+                const res = await api.startGdriveOAuth({
+                  gdrive_client_id: driveClientId.trim(),
+                  gdrive_client_secret: driveClientSec.trim(),
+                });
+                if (res.auth_url) {
+                  window.location.href = res.auth_url;
+                }
+              } catch (err) {
+                swal.toast(err instanceof Error ? err.message : 'Failed to start Drive login', 'danger');
+              } finally {
+                setConnectingDrive(false);
+              }
+            }}
+            className="space-y-3.5"
+          >
+            <div className="rounded-xl border border-slate-800 bg-[#0A0D14] p-3 space-y-1.5">
+              <div className="text-[10.5px] font-bold text-slate-300">
+                Step 1: Enable "Google Drive API" & add this Authorized Redirect URI:
+              </div>
+              <div className="flex items-center justify-between gap-2 rounded-lg bg-[#10141F] px-2.5 py-1.5">
+                <code className="truncate font-mono text-[11px] text-[#C8FF00]">{driveSetupModal.redirectUri}</code>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(driveSetupModal.redirectUri);
+                    swal.toast('Copied', 'info');
+                  }}
+                  className="shrink-0 rounded bg-[#C8FF00]/15 px-2 py-0.5 text-[10px] font-bold text-[#C8FF00] cursor-pointer"
+                >
+                  Copy
+                </button>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-300">Google Client ID</label>
+                <input
+                  required
+                  value={driveClientId}
+                  onChange={(e) => setDriveClientId(e.target.value)}
+                  placeholder="...apps.googleusercontent.com"
+                  className="w-full rounded-xl border border-slate-800 bg-[#0A0D14] px-3 py-2 font-mono text-xs text-white"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-300">Google Client Secret</label>
+                <input
+                  required
+                  value={driveClientSec}
+                  onChange={(e) => setDriveClientSec(e.target.value)}
+                  placeholder="GOCSPX-..."
+                  className="w-full rounded-xl border border-slate-800 bg-[#0A0D14] px-3 py-2 font-mono text-xs text-white"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setDriveSetupModal(null)}
+                className="rounded-xl border border-slate-700 bg-[#0A0D14] px-4 py-2 text-xs font-bold text-slate-300 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={connectingDrive}
+                className="glow-lime rounded-xl bg-[#C8FF00] px-4 py-2 text-xs font-extrabold text-slate-950 cursor-pointer"
+              >
+                {connectingDrive ? 'Connecting...' : 'Save & Continue to Google Drive'}
+              </button>
+            </div>
+          </form>
+        )}
+      </DetailModal>
 
       {/* SaaS Add Member / Client Onboarding Modal */}
       <DetailModal

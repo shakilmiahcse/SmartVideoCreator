@@ -405,14 +405,19 @@ export const ReelStudioView: React.FC<Props> = ({
     }
   };
 
-  const topicOptions = topics.map((t) => ({
+  // Dynamically prioritize topics & hooks matching the selected video language (EN vs বাংলা)!
+  const langMatchedTopics = topics.filter((t) => (t.language || 'en') === language);
+  const effectiveTopics = langMatchedTopics.length > 0 ? langMatchedTopics : topics;
+  const topicOptions = effectiveTopics.map((t) => ({
     value: t.topic,
     label: t.topic,
     badge: t.status === 'not_yet' ? 'NEW' : 'DONE',
-    sublabel: `${t.niche} · ${t.outlier_score}×`,
+    sublabel: `${t.niche} · ${t.language === 'bn' ? 'বাংলা' : 'EN'} · ${t.outlier_score}×`,
   }));
 
-  const hookOptions = hooks.map((h) => ({
+  const langMatchedHooks = hooks.filter((h) => (h.language || 'en') === language);
+  const effectiveHooks = langMatchedHooks.length > 0 ? langMatchedHooks : hooks;
+  const hookOptions = effectiveHooks.map((h) => ({
     value: h.hook_text,
     label: h.hook_text,
     badge: `${h.outlier_multiplier}×`,

@@ -246,14 +246,18 @@ async def _run_scheduler_tick(tick_count: int) -> None:
     approved_users = conn.execute("SELECT id, email FROM users WHERE status = 'approved'").fetchall()
     conn.close()
 
-    # 1. Auto-Backup once per day (or immediately on startup if no backups exist yet)
+    # 1. Auto-Backup once per day (with automatic retention cleanup + Google Drive Cloud Sync & Auto-Prune!)
     existing_backups = list_db_backups()
     if (not existing_backups) or (hhmm == "03:00" and not _has_run_today(0, "daily_backup", today_str)):
         try:
-            bk = await asyncio.to_thread(create_db_backup, 10)
-            _record_run(0, "daily_backup", today_str, "completed", f"Backup {bk['filename']} ({bk['size_kb']} KB)")
+            from app.services.gdrive_service import run_full_backup_and_sync
+
+            bk = await run_full_backup_and_sync(user_id=None)
+            drive_note = " + Google Drive synced" if bk.get("gdrive_uploaded") else ""
+            prune_note = f" (cleaned {bk.get('pruned_local', 0)} old)" if bk.get("pruned_local") else ""
+            _record_run(0, "daily_backup", today_str, "completed", f"Backup {bk['filename']} ({bk['size_kb']} KB){drive_note}{prune_note}")
             SCHEDULER_STATE["backups_created"] += 1
-            SCHEDULER_STATE["last_event"] = f"Database backup saved ({bk['filename']})"
+            SCHEDULER_STATE["last_event"] = f"Database backup saved ({bk['filename']}){drive_note}"
         except Exception:
             pass
 

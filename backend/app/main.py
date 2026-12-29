@@ -85,6 +85,12 @@ from app.services.ai_vault_service import (
     utc_iso,
     verify_dynamic_credential,
 )
+from app.services.gdrive_service import (
+    get_backup_config,
+    list_gdrive_backups,
+    prune_gdrive_backups,
+    run_full_backup_and_sync,
+)
 from app.services.intelligence_service import (
     create_intelligence_run,
     execute_three_day_intelligence,
@@ -125,7 +131,7 @@ from app.services.telegram_service import (
     sync_telegram_inbox,
     test_telegram_connection,
 )
-from app.services.tts_service import test_elevenlabs_connection
+from app.services.tts_service import get_tts_voices_catalog, test_elevenlabs_connection
 
 init_db()
 ensure_default_admin()
@@ -656,14 +662,90 @@ async def admin_generate_reset_code(user_id: int, _: Dict[str, Any] = Depends(re
     return {"email": u["email"], "code": code, "expires_minutes": 60}
 
 
+class BackupPolicyInput(BaseModel):
+    backup_retention_days: int = 3
+    backup_max_local_files: int = 5
+    backup_delete_local_after_drive: bool = False
+    gdrive_retention_days: int = 14
+    gdrive_folder_name: str = "ReelForge Backups"
+
+
 @app.get("/api/admin/backups")
-async def admin_list_backups(_: Dict[str, Any] = Depends(require_admin_user)) -> Dict[str, Any]:
-    return {"items": list_db_backups()}
+async def admin_list_backups(
+    request: Request,
+    admin: Dict[str, Any] = Depends(require_admin_user),
+) -> Dict[str, Any]:
+    cfg = get_backup_config(user_id=admin["id"])
+    oauth = get_platform_oauth_config("gdrive", user_id=admin["id"])
+    drive_info = await list_gdrive_backups(cfg, user_id=admin["id"])
+    return {
+        "items": list_db_backups(),
+        "policy": {
+            "backup_retention_days": int(cfg.get("backup_retention_days") or 3),
+            "backup_max_local_files": int(cfg.get("backup_max_local_files") or 5),
+            "backup_delete_local_after_drive": (cfg.get("backup_delete_local_after_drive") or "false").lower() == "true",
+            "gdrive_retention_days": int(cfg.get("gdrive_retention_days") or 14),
+            "gdrive_folder_name": cfg.get("gdrive_folder_name") or "ReelForge Backups",
+        },
+        "gdrive": {
+            "connected": bool((cfg.get("gdrive_refresh_token") or "").strip()),
+            "account_email": cfg.get("gdrive_account_email") or "",
+            "folder_name": cfg.get("gdrive_folder_name") or "ReelForge Backups",
+            "app_ready": bool(oauth["client_id"] and oauth["client_secret"]),
+            "redirect_uri": f"{_build_public_origin(request)}/api/oauth/gdrive/callback",
+            "items": drive_info.get("items") or [],
+            "error": drive_info.get("error") or "",
+        },
+    }
+
+
+@app.put("/api/admin/backups/policy")
+async def admin_update_backup_policy(
+    body: BackupPolicyInput,
+    admin: Dict[str, Any] = Depends(require_admin_user),
+) -> Dict[str, Any]:
+    updates = {
+        "backup_retention_days": str(max(1, min(90, body.backup_retention_days))),
+        "backup_max_local_files": str(max(1, min(30, body.backup_max_local_files))),
+        "backup_delete_local_after_drive": "true" if body.backup_delete_local_after_drive else "false",
+        "gdrive_retention_days": str(max(1, min(180, body.gdrive_retention_days))),
+        "gdrive_folder_name": (body.gdrive_folder_name or "ReelForge Backups").strip()[:80],
+    }
+    update_settings(updates, user_id=None)
+    update_settings(updates, user_id=admin["id"])
+    return {"ok": True, "policy": updates}
+
+
+@app.post("/api/admin/backups/prune")
+async def admin_prune_backups(admin: Dict[str, Any] = Depends(require_admin_user)) -> Dict[str, Any]:
+    from app.database import prune_local_backups
+
+    cfg = get_backup_config(user_id=admin["id"])
+    local_days = max(1, int(cfg.get("backup_retention_days") or 3))
+    local_max = max(1, int(cfg.get("backup_max_local_files") or 5))
+    drive_days = max(1, int(cfg.get("gdrive_retention_days") or 14))
+    lp = prune_local_backups(retention_days=local_days, keep_last=local_max, keep_min_one=True)
+    gp = await prune_gdrive_backups(cfg, retention_days=drive_days, user_id=admin["id"])
+    return {
+        "ok": True,
+        "local_deleted": lp["deleted_count"],
+        "gdrive_deleted": gp.get("deleted_count", 0),
+        "remaining_local": lp["remaining"],
+    }
 
 
 @app.post("/api/admin/backups/now")
-async def admin_backup_now(_: Dict[str, Any] = Depends(require_admin_user)) -> Dict[str, Any]:
-    return create_db_backup(keep_last=10)
+async def admin_backup_now(admin: Dict[str, Any] = Depends(require_admin_user)) -> Dict[str, Any]:
+    return await run_full_backup_and_sync(user_id=admin["id"])
+
+
+@app.delete("/api/admin/backups/{filename}")
+async def admin_delete_backup(filename: str, _: Dict[str, Any] = Depends(require_admin_user)) -> Dict[str, Any]:
+    target = (BACKUP_DIR / filename).resolve()
+    if not str(target).startswith(str(BACKUP_DIR.resolve())) or not target.is_file():
+        raise HTTPException(404, "Backup file not found")
+    target.unlink()
+    return {"ok": True, "deleted": filename}
 
 
 @app.get("/api/admin/backups/{filename}")
@@ -672,6 +754,108 @@ async def admin_download_backup(filename: str, _: Dict[str, Any] = Depends(requi
     if not str(target).startswith(str(BACKUP_DIR.resolve())) or not target.is_file():
         raise HTTPException(404, "Backup file not found")
     return FileResponse(str(target), filename=filename)
+
+
+@app.post("/api/oauth/gdrive/start")
+async def oauth_gdrive_start(
+    request: Request,
+    admin: Dict[str, Any] = Depends(require_admin_user),
+) -> Dict[str, Any]:
+    body: Dict[str, Any] = {}
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+
+    cid = str(body.get("gdrive_client_id") or "").strip()
+    csec = str(body.get("gdrive_client_secret") or "").strip()
+    if cid and csec:
+        update_settings({"gdrive_client_id": cid, "gdrive_client_secret": csec}, user_id=None)
+        update_settings({"gdrive_client_id": cid, "gdrive_client_secret": csec}, user_id=admin["id"])
+    else:
+        oauth = get_platform_oauth_config("gdrive", user_id=admin["id"])
+        cid = oauth["client_id"]
+        csec = oauth["client_secret"]
+
+    redirect_uri = f"{_build_public_origin(request)}/api/oauth/gdrive/callback"
+    if not (cid and csec):
+        return {"needs_app_setup": True, "redirect_uri": redirect_uri}
+
+    state = create_access_token(admin["id"], redirect_uri, "oauth_gdrive")
+    auth_url = "https://accounts.google.com/o/oauth2/v2/auth?" + urlencode(
+        {
+            "client_id": cid,
+            "redirect_uri": redirect_uri,
+            "response_type": "code",
+            "scope": "https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/userinfo.email",
+            "access_type": "offline",
+            "prompt": "consent",
+            "state": state,
+        }
+    )
+    return {"needs_app_setup": False, "auth_url": auth_url, "redirect_uri": redirect_uri}
+
+
+@app.get("/api/oauth/gdrive/callback")
+async def oauth_gdrive_callback(
+    request: Request,
+    code: str = "",
+    state: str = "",
+    error: str = "",
+):
+    if error:
+        return RedirectResponse(f"/?oauth_error={quote(f'Google Drive: {error}')}", status_code=302)
+    payload = decode_access_token(state)
+    if not payload or payload.get("role") != "oauth_gdrive":
+        return RedirectResponse("/?oauth_error=Invalid+Google+Drive+OAuth+state", status_code=302)
+    uid = int(payload["sub"])
+    redirect_uri = str(payload.get("email") or f"{_build_public_origin(request)}/api/oauth/gdrive/callback")
+    oauth = get_platform_oauth_config("gdrive", user_id=uid)
+    try:
+        async with httpx.AsyncClient(timeout=25) as client:
+            tr = await client.post(
+                "https://oauth2.googleapis.com/token",
+                data={
+                    "code": code,
+                    "client_id": oauth["client_id"],
+                    "client_secret": oauth["client_secret"],
+                    "redirect_uri": redirect_uri,
+                    "grant_type": "authorization_code",
+                },
+            )
+            td = tr.json()
+            if tr.status_code != 200 or not td.get("refresh_token"):
+                err = td.get("error_description") or td.get("error") or "No refresh token returned (re-consent required)"
+                return RedirectResponse(f"/?oauth_error={quote(f'Google Drive: {err}')}", status_code=302)
+
+            acc_email = ""
+            try:
+                ur = await client.get(
+                    "https://www.googleapis.com/oauth2/v2/userinfo",
+                    headers={"Authorization": f"Bearer {td.get('access_token', '')}"},
+                )
+                if ur.status_code == 200:
+                    acc_email = str(ur.json().get("email") or "")
+            except Exception:
+                pass
+
+            save_map = {
+                "gdrive_refresh_token": td["refresh_token"],
+                "gdrive_account_email": acc_email or "Connected Google Drive",
+            }
+            update_settings(save_map, user_id=None)
+            update_settings(save_map, user_id=uid)
+            return RedirectResponse(f"/?gdrive_connected=1&account={quote(acc_email or 'Google Drive')}", status_code=302)
+    except Exception as exc:
+        return RedirectResponse(f"/?oauth_error={quote(f'Google Drive: {str(exc)[:140]}')}", status_code=302)
+
+
+@app.post("/api/oauth/gdrive/disconnect")
+async def oauth_gdrive_disconnect(admin: Dict[str, Any] = Depends(require_admin_user)) -> Dict[str, Any]:
+    clear = {"gdrive_refresh_token": "", "gdrive_account_email": "", "gdrive_folder_id": ""}
+    update_settings(clear, user_id=None)
+    update_settings(clear, user_id=admin["id"])
+    return {"ok": True}
 
 
 # ---------------- MULTI-BRAND WORKSPACES ---------------- #
@@ -765,6 +949,12 @@ async def scheduler_trigger_node(
 @app.get("/api/bgm/moods")
 async def get_bgm_moods(_: Dict[str, Any] = Depends(require_approved_user)) -> Dict[str, Any]:
     return {"items": [{"id": k, **v} for k, v in BGM_MOODS.items()]}
+
+
+@app.get("/api/tts/voices")
+async def api_get_tts_voices(user: Dict[str, Any] = Depends(require_approved_user)) -> Dict[str, Any]:
+    settings = get_all_settings(raw=True, user_id=user["id"])
+    return await get_tts_voices_catalog(settings)
 
 
 @app.post("/api/analytics/sync-live")

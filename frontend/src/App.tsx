@@ -234,6 +234,17 @@ export default function App() {
         swal.toast(`TikTok connect error: ${msg}`, 'danger');
         window.history.replaceState({}, '', '/');
       }
+      if (params.get('gdrive_connected') === '1') {
+        const acc = params.get('account') || 'Google Drive';
+        setActiveTab('admin');
+        swal.toast(`Google Drive (${acc}) connected for automatic cloud backups`, 'success');
+        window.history.replaceState({}, '', '/');
+      }
+      const oauthErr = params.get('oauth_error');
+      if (oauthErr) {
+        swal.toast(oauthErr, 'danger');
+        window.history.replaceState({}, '', '/');
+      }
       // Auto-launch Graphical Tech Tour on first visit
       if (!localStorage.getItem('reelforge_tour_seen')) {
         setTourOpen(true);

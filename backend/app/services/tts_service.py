@@ -176,16 +176,26 @@ async def synthesize_scene_audio(
         model_spec = step["model"] or ""
         try:
             if ptype == "elevenlabs" and api_key:
-                voice_id = cred.get("voice_id") or settings.get("elevenlabs_voice_id") or "pNInz6obpgDQGcFmaJgB"
-                model_id = model_spec or "eleven_multilingual_v2"
+                lang_voice = (
+                    (settings.get("elevenlabs_voice_bn") or "").strip()
+                    if language == "bn"
+                    else (settings.get("elevenlabs_voice_en") or "").strip()
+                )
+                voice_id = lang_voice or cred.get("voice_id") or settings.get("elevenlabs_voice_id") or "pNInz6obpgDQGcFmaJgB"
+                model_id = model_spec or settings.get("elevenlabs_model") or "eleven_multilingual_v2"
                 dur, words = await _synthesize_elevenlabs(text, api_key, voice_id, out_path, model_id=model_id)
                 tag = f"elevenlabs:{model_id}" + (" [fallback]" if idx > 0 else "")
                 return dur, words, tag
 
             if ptype == "openai" and api_key:
-                m_parts = model_spec.split(":", 1)
-                m_name = m_parts[0] or "tts-1"
-                v_name = m_parts[1] if len(m_parts) > 1 else "onyx"
+                m_parts = model_spec.split(":", 1) if model_spec else []
+                m_name = (m_parts[0] if m_parts and m_parts[0] else "") or settings.get("openai_tts_model") or "tts-1"
+                lang_v = (
+                    (settings.get("openai_voice_bn") or "").strip()
+                    if language == "bn"
+                    else (settings.get("openai_voice_en") or "").strip()
+                )
+                v_name = lang_v or (m_parts[1] if len(m_parts) > 1 and m_parts[1] else "") or "onyx"
                 dur, words = await _synthesize_openai_tts(
                     text, api_key, out_path, model=m_name, voice=v_name, base_url=cred.get("base_url") or ""
                 )
@@ -243,3 +253,126 @@ async def test_elevenlabs_connection(settings: Dict[str, str]) -> Dict[str, Any]
             return {"ok": False, "message": f"ElevenLabs ({r.status_code}): {err_msg[:180]}"}
     except Exception as exc:
         return {"ok": False, "message": f"ElevenLabs error: {str(exc)[:140]}"}
+
+
+CURATED_EDGE_VOICES: Dict[str, List[Dict[str, str]]] = {
+    "en": [
+        {"id": "en-GB-RyanNeural", "name": "Ryan", "gender": "Male", "accent": "UK", "languages": "English", "label": "Ryan — Male (UK Creator · Rec)"},
+        {"id": "en-US-AndrewNeural", "name": "Andrew", "gender": "Male", "accent": "US", "languages": "English", "label": "Andrew — Male (US Warm)"},
+        {"id": "en-US-GuyNeural", "name": "Guy", "gender": "Male", "accent": "US", "languages": "English", "label": "Guy — Male (US Tech)"},
+        {"id": "en-US-AvaNeural", "name": "Ava", "gender": "Female", "accent": "US", "languages": "English", "label": "Ava — Female (US Natural)"},
+        {"id": "en-US-AriaNeural", "name": "Aria", "gender": "Female", "accent": "US", "languages": "English", "label": "Aria — Female (US Expressive)"},
+        {"id": "en-GB-SoniaNeural", "name": "Sonia", "gender": "Female", "accent": "UK", "languages": "English", "label": "Sonia — Female (UK Clear)"},
+    ],
+    "bn": [
+        {"id": "bn-BD-PradeepNeural", "name": "Pradeep", "gender": "Male", "accent": "BD", "languages": "বাংলা", "label": "Pradeep — Male (বাংলাদেশ · Rec)"},
+        {"id": "bn-BD-NabanitaNeural", "name": "Nabanita", "gender": "Female", "accent": "BD", "languages": "বাংলা", "label": "Nabanita — Female (বাংলাদেশ)"},
+        {"id": "bn-IN-BashkarNeural", "name": "Bashkar", "gender": "Male", "accent": "IN", "languages": "বাংলা", "label": "Bashkar — Male (বাংলা · Kolkata)"},
+        {"id": "bn-IN-TanishaaNeural", "name": "Tanishaa", "gender": "Female", "accent": "IN", "languages": "বাংলা", "label": "Tanishaa — Female (বাংলা · Kolkata)"},
+    ],
+}
+
+CURATED_OPENAI_VOICES: List[Dict[str, str]] = [
+    {"id": "onyx", "name": "Onyx", "gender": "Male", "accent": "Deep", "languages": "EN + বাংলা", "label": "Onyx — Male (Deep Creator · EN + বাংলা)"},
+    {"id": "echo", "name": "Echo", "gender": "Male", "accent": "Crisp", "languages": "EN + বাংলা", "label": "Echo — Male (Crisp Narrator · EN + বাংলা)"},
+    {"id": "fable", "name": "Fable", "gender": "Male", "accent": "UK", "languages": "EN + বাংলা", "label": "Fable — Male (Storyteller · EN + বাংলা)"},
+    {"id": "ash", "name": "Ash", "gender": "Male", "accent": "Warm", "languages": "EN + বাংলা", "label": "Ash — Male (Warm Conversational · EN + বাংলা)"},
+    {"id": "nova", "name": "Nova", "gender": "Female", "accent": "Energetic", "languages": "EN + বাংলা", "label": "Nova — Female (Energetic · EN + বাংলা)"},
+    {"id": "shimmer", "name": "Shimmer", "gender": "Female", "accent": "Soft", "languages": "EN + বাংলা", "label": "Shimmer — Female (Soft Clear · EN + বাংলা)"},
+    {"id": "coral", "name": "Coral", "gender": "Female", "accent": "Natural", "languages": "EN + বাংলা", "label": "Coral — Female (Natural Host · EN + বাংলা)"},
+    {"id": "sage", "name": "Sage", "gender": "Female", "accent": "Calm", "languages": "EN + বাংলা", "label": "Sage — Female (Calm Educator · EN + বাংলা)"},
+    {"id": "alloy", "name": "Alloy", "gender": "Neutral", "accent": "Balanced", "languages": "EN + বাংলা", "label": "Alloy — Neutral (Balanced · EN + বাংলা)"},
+]
+
+CURATED_ELEVENLABS_VOICES: List[Dict[str, str]] = [
+    {"id": "pNInz6obpgDQGcFmaJgB", "name": "Adam", "gender": "Male", "accent": "US", "languages": "EN + বাংলা (v2/Flash)", "label": "Adam — Male (Deep Narrator · EN + বাংলা)"},
+    {"id": "TxGEqnHWrfWFTfGW9XjX", "name": "Josh", "gender": "Male", "accent": "US", "languages": "EN + বাংলা (v2/Flash)", "label": "Josh — Male (Young Creator · EN + বাংলা)"},
+    {"id": "ErXwobaYiN019PkySvjV", "name": "Antoni", "gender": "Male", "accent": "US", "languages": "EN + বাংলা (v2/Flash)", "label": "Antoni — Male (Well-Rounded · EN + বাংলা)"},
+    {"id": "nPczCjzI2devNBz1zQrb", "name": "Brian", "gender": "Male", "accent": "US", "languages": "EN + বাংলা (v2/Flash)", "label": "Brian — Male (Documentary · EN + বাংলা)"},
+    {"id": "onwK4e9ZLuTAKqWW03F9", "name": "Daniel", "gender": "Male", "accent": "UK", "languages": "EN + বাংলা (v2/Flash)", "label": "Daniel — Male (British News · EN + বাংলা)"},
+    {"id": "21m00Tcm4TlvDq8ikWAM", "name": "Rachel", "gender": "Female", "accent": "US", "languages": "EN + বাংলা (v2/Flash)", "label": "Rachel — Female (Calm Story · EN + বাংলা)"},
+    {"id": "EXAVITQu4vr4xnSDxMaL", "name": "Sarah", "gender": "Female", "accent": "US", "languages": "EN + বাংলা (v2/Flash)", "label": "Sarah — Female (Soft Professional · EN + বাংলা)"},
+    {"id": "MF3mGyEYCl7XYWbV9V6O", "name": "Elli", "gender": "Female", "accent": "US", "languages": "EN + বাংলা (v2/Flash)", "label": "Elli — Female (Emotional · EN + বাংলা)"},
+    {"id": "9BWtsMINqrJLrRacOk9x", "name": "Aria", "gender": "Female", "accent": "US", "languages": "EN + বাংলা (v2/Flash)", "label": "Aria — Female (Expressive Host · EN + বাংলা)"},
+]
+
+
+async def get_tts_voices_catalog(settings: Dict[str, str]) -> Dict[str, Any]:
+    """Returns dynamic, gender- & language-labeled voice lists for Edge-TTS, ElevenLabs (live-fetched if key set!), and OpenAI TTS."""
+    from app.services.ai_vault_service import get_dynamic_credentials
+
+    el_key = (settings.get("elevenlabs_api_key") or "").strip()
+    if not el_key:
+        for c in get_dynamic_credentials(settings, mask_keys=False):
+            if c["provider_type"] == "elevenlabs" and c.get("api_key"):
+                el_key = c["api_key"]
+                break
+
+    el_voices: List[Dict[str, str]] = []
+    el_live_fetched = False
+    if el_key:
+        try:
+            async with httpx.AsyncClient(timeout=12) as client:
+                r = await client.get("https://api.elevenlabs.io/v1/voices", headers={"xi-api-key": el_key})
+                if r.status_code == 200:
+                    raw_v = r.json().get("voices") or []
+                    for v in raw_v[:60]:
+                        vid = str(v.get("voice_id") or "").strip()
+                        name = str(v.get("name") or "Voice").strip()
+                        labels = v.get("labels") or {}
+                        gender = str(labels.get("gender") or "").strip().capitalize() or "Voice"
+                        accent = str(labels.get("accent") or "").strip().capitalize()
+                        lang = str(labels.get("language") or "Multilingual").strip().capitalize()
+                        cat = str(v.get("category") or "").strip()
+                        is_cloned = cat in ("cloned", "generated")
+                        tag_parts = [p for p in (gender, accent, "Custom/Cloned" if is_cloned else "EN + বাংলা (v2)") if p]
+                        el_voices.append(
+                            {
+                                "id": vid,
+                                "name": name,
+                                "gender": gender,
+                                "accent": accent,
+                                "languages": lang,
+                                "preview_url": str(v.get("preview_url") or ""),
+                                "label": f"{name} — {' · '.join(tag_parts)}",
+                            }
+                        )
+                    if el_voices:
+                        el_live_fetched = True
+        except Exception:
+            pass
+
+    if not el_voices:
+        el_voices = list(CURATED_ELEVENLABS_VOICES)
+
+    return {
+        "edge_tts": {
+            "en": CURATED_EDGE_VOICES["en"],
+            "bn": CURATED_EDGE_VOICES["bn"],
+            "speeds": [
+                {"id": "-5%", "label": "Calm (-5%)"},
+                {"id": "+0%", "label": "Normal (0%)"},
+                {"id": "+4%", "label": "Energetic (+4% · Rec)"},
+                {"id": "+10%", "label": "Fast (+10%)"},
+            ],
+        },
+        "elevenlabs": {
+            "live_fetched": el_live_fetched,
+            "en": el_voices,
+            "bn": el_voices,
+            "models": [
+                {"id": "eleven_multilingual_v2", "label": "Multilingual v2 (Best EN + বাংলা)"},
+                {"id": "eleven_flash_v2_5", "label": "Flash v2.5 (50% Cheaper · EN + বাংলা)"},
+                {"id": "eleven_turbo_v2_5", "label": "Turbo v2.5 (Fast Balanced)"},
+            ],
+        },
+        "openai_tts": {
+            "en": CURATED_OPENAI_VOICES,
+            "bn": CURATED_OPENAI_VOICES,
+            "models": [
+                {"id": "tts-1", "label": "TTS-1 (Fast · Low Cost)"},
+                {"id": "tts-1-hd", "label": "TTS-1 HD (Studio Clarity)"},
+                {"id": "gpt-4o-mini-tts", "label": "GPT-4o Mini TTS (Expressive)"},
+            ],
+        },
+    }

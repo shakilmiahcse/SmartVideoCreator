@@ -351,11 +351,13 @@ export const QuickEditReelModal: React.FC<Props> = ({ reel, langUI, onClose, onS
               <div className="mb-1.5 flex items-center justify-between">
                 <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-300">
                   <Music className="h-3.5 w-3.5 text-[#C8FF00]" />
-                  {langUI === 'bn' ? 'ব্যাকগ্রাউন্ড মিউজিক (অটো-ডাকিং)' : 'Background Music (Auto-Ducked)'}
+                  {langUI === 'bn' ? 'ব্যাকগ্রাউন্ড মিউজিক' : 'Background Music'}
                 </label>
-                <span className="text-[10px] font-semibold text-emerald-400">
-                  {langUI === 'bn' ? 'কথার সময় সাউন্ড অটো কমবে ✓' : 'Auto-lowers under voice ✓'}
-                </span>
+                {bgmMood !== 'none' && (
+                  <span className="text-[10px] font-semibold text-emerald-400">
+                    {langUI === 'bn' ? 'কথার সময় সাউন্ড অটো কমবে ✓' : 'Auto-lowers under voice ✓'}
+                  </span>
+                )}
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {BGM_OPTIONS.map((opt) => (

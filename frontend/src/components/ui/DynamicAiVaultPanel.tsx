@@ -19,13 +19,14 @@ import {
   Zap,
 } from 'lucide-react';
 import { api } from '../../api';
-import type { AgentRoleRouting, DynamicAiCredential, ProviderCatalogEntry } from '../../types';
+import type { AgentRoleRouting, DynamicAiCredential, ProviderCatalogEntry, TtsVoicesCatalog } from '../../types';
 import { DetailModal } from './DetailModal';
 import { useSwal } from './SweetAlert';
 
 interface Props {
   credentials: DynamicAiCredential[];
   catalog: Record<string, ProviderCatalogEntry>;
+  ttsVoices?: TtsVoicesCatalog | null;
   routingJson: string;
   langUI: 'en' | 'bn';
   onChanged: () => void;
@@ -56,6 +57,7 @@ const CAPABILITY_BADGE: Record<'text' | 'image' | 'voice', { label: string; bn: 
 export const DynamicAiVaultPanel: React.FC<Props> = ({
   credentials,
   catalog,
+  ttsVoices = null,
   routingJson,
   langUI,
   onChanged,
@@ -580,17 +582,42 @@ export const DynamicAiVaultPanel: React.FC<Props> = ({
             </div>
           )}
 
-          {providerType === 'elevenlabs' && (
-            <div>
-              <label className="mb-1 block text-xs font-bold text-slate-300">ElevenLabs Voice ID</label>
-              <input
-                value={voiceId}
-                onChange={(e) => setVoiceId(e.target.value)}
-                placeholder="pNInz6obpgDQGcFmaJgB"
-                className="w-full rounded-xl border border-slate-800 bg-[#0A0D14] px-3 py-2 font-mono text-xs text-white focus:border-[#C8FF00] focus:outline-none"
-              />
-            </div>
-          )}
+          {providerType === 'elevenlabs' && (() => {
+            const elOpts = ttsVoices?.elevenlabs?.en || [
+              { id: 'pNInz6obpgDQGcFmaJgB', label: 'Adam — Male (Deep Narrator · EN + বাংলা)' },
+              { id: '21m00Tcm4TlvDq8ikWAM', label: 'Rachel — Female (Calm Story · EN + বাংলা)' },
+            ];
+            const isListed = elOpts.some((v) => v.id === voiceId);
+            return (
+              <div className="space-y-1.5">
+                <label className="block text-xs font-bold text-slate-300">
+                  {langUI === 'bn' ? 'ডিফল্ট ElevenLabs ভয়েস (Male / Female)' : 'Default ElevenLabs Voice (Male / Female)'}
+                </label>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <select
+                    value={isListed ? voiceId : '__custom__'}
+                    onChange={(e) => {
+                      if (e.target.value !== '__custom__') setVoiceId(e.target.value);
+                    }}
+                    className="w-full rounded-xl border border-slate-800 bg-[#0A0D14] px-3 py-2 text-xs font-semibold text-white"
+                  >
+                    {elOpts.map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {v.label}
+                      </option>
+                    ))}
+                    <option value="__custom__">Custom Voice ID...</option>
+                  </select>
+                  <input
+                    value={voiceId}
+                    onChange={(e) => setVoiceId(e.target.value)}
+                    placeholder="Voice ID (e.g. pNInz6obpgDQGcFmaJgB)"
+                    className="w-full rounded-xl border border-slate-800 bg-[#0A0D14] px-3 py-2 font-mono text-xs text-white focus:border-[#C8FF00] focus:outline-none"
+                  />
+                </div>
+              </div>
+            );
+          })()}
 
           {primaryModels.length > 0 && (
             <div>

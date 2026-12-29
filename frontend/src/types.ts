@@ -119,6 +119,35 @@ export interface AgentModelRoute {
   using_fallback: boolean;
 }
 
+export interface TtsVoiceOption {
+  id: string;
+  name: string;
+  gender: string;
+  accent: string;
+  languages: string;
+  label: string;
+  preview_url?: string;
+}
+
+export interface TtsVoicesCatalog {
+  edge_tts: {
+    en: TtsVoiceOption[];
+    bn: TtsVoiceOption[];
+    speeds: Array<{ id: string; label: string }>;
+  };
+  elevenlabs: {
+    live_fetched: boolean;
+    en: TtsVoiceOption[];
+    bn: TtsVoiceOption[];
+    models: Array<{ id: string; label: string }>;
+  };
+  openai_tts: {
+    en: TtsVoiceOption[];
+    bn: TtsVoiceOption[];
+    models: Array<{ id: string; label: string }>;
+  };
+}
+
 export interface IntelligenceStage {
   key: string;
   num: string;

@@ -162,6 +162,12 @@ DEFAULT_SETTINGS: Dict[str, Dict[str, Any]] = {
     "tts_provider": {"value": "edge_tts", "category": "voice", "secret": False, "label": "Voiceover Engine", "recommended": "edge_tts (Free EN + বাংলা)"},
     "elevenlabs_api_key": {"value": "", "category": "voice", "secret": True, "label": "ElevenLabs API Key", "recommended": "Optional — studio voice"},
     "elevenlabs_voice_id": {"value": "pNInz6obpgDQGcFmaJgB", "category": "voice", "secret": False, "label": "ElevenLabs Voice ID", "recommended": "pNInz6obpgDQGcFmaJgB"},
+    "elevenlabs_voice_en": {"value": "pNInz6obpgDQGcFmaJgB", "category": "voice", "secret": False, "label": "ElevenLabs English Voice", "recommended": "Adam (Male · Deep Creator)"},
+    "elevenlabs_voice_bn": {"value": "pNInz6obpgDQGcFmaJgB", "category": "voice", "secret": False, "label": "ElevenLabs Bengali Voice", "recommended": "Multilingual v2 (EN + বাংলা)"},
+    "elevenlabs_model": {"value": "eleven_multilingual_v2", "category": "voice", "secret": False, "label": "ElevenLabs Voice Model", "recommended": "eleven_multilingual_v2"},
+    "openai_voice_en": {"value": "onyx", "category": "voice", "secret": False, "label": "OpenAI English Voice", "recommended": "Onyx (Male · Deep Creator)"},
+    "openai_voice_bn": {"value": "nova", "category": "voice", "secret": False, "label": "OpenAI Bengali Voice", "recommended": "Nova (Female · Clear Multilingual)"},
+    "openai_tts_model": {"value": "tts-1", "category": "voice", "secret": False, "label": "OpenAI Voice Model", "recommended": "tts-1 (Fast · Low Cost)"},
     "edge_voice_en": {"value": "en-GB-RyanNeural", "category": "voice", "secret": False, "label": "Edge-TTS Voice (English)", "recommended": "en-GB-RyanNeural"},
     "edge_voice_bn": {"value": "bn-BD-PradeepNeural", "category": "voice", "secret": False, "label": "Edge-TTS Voice (Bengali)", "recommended": "bn-BD-PradeepNeural"},
     "tts_speech_rate": {"value": "+4%", "category": "voice", "secret": False, "label": "Voiceover Pacing Rate", "recommended": "+4% (Crisp retention speed)"},
@@ -355,6 +361,18 @@ DEFAULT_SETTINGS: Dict[str, Dict[str, Any]] = {
     "tiktok_refresh_token": {"value": "", "category": "publishing", "secret": True, "label": "TikTok OAuth Refresh Token", "recommended": "Auto-refreshes TikTok token"},
     "tiktok_display_name": {"value": "", "category": "publishing", "secret": False, "label": "Connected TikTok Account", "recommended": "Auto-detected via TikTok Login"},
     "manychat_api_key": {"value": "", "category": "publishing", "secret": True, "label": "ManyChat API Key (Safe Auto-DM)", "recommended": "Meta-approved Auto-DM"},
+
+    # 7. Automated Backup Retention & Google Drive Cloud Sync
+    "backup_retention_days": {"value": "3", "category": "backup", "secret": False, "label": "Local Backup Auto-Delete After (Days)", "recommended": "3 days (Saves server storage)"},
+    "backup_max_local_files": {"value": "5", "category": "backup", "secret": False, "label": "Max Local Backup Files Kept", "recommended": "5 files max"},
+    "backup_delete_local_after_drive": {"value": "false", "category": "backup", "secret": False, "label": "Delete Local Backup After Drive Upload", "recommended": "Optional (Zero local disk use)"},
+    "gdrive_retention_days": {"value": "14", "category": "backup", "secret": False, "label": "Google Drive Auto-Delete After (Days)", "recommended": "14 days"},
+    "gdrive_client_id": {"value": "", "category": "backup", "secret": False, "label": "Google Drive OAuth Client ID", "recommended": "Auto-reuses Google/YouTube Client ID if blank"},
+    "gdrive_client_secret": {"value": "", "category": "backup", "secret": True, "label": "Google Drive OAuth Client Secret", "recommended": "Auto-reuses Google/YouTube Secret if blank"},
+    "gdrive_refresh_token": {"value": "", "category": "backup", "secret": True, "label": "Google Drive OAuth Refresh Token", "recommended": "Auto-saved via Connect Google Drive"},
+    "gdrive_account_email": {"value": "", "category": "backup", "secret": False, "label": "Connected Google Drive Account", "recommended": "Auto-detected via OAuth"},
+    "gdrive_folder_id": {"value": "", "category": "backup", "secret": False, "label": "Google Drive Backup Folder ID", "recommended": "Auto-created 'ReelForge Backups' folder"},
+    "gdrive_folder_name": {"value": "ReelForge Backups", "category": "backup", "secret": False, "label": "Google Drive Backup Folder Name", "recommended": "ReelForge Backups"},
     "default_platforms": {"value": "instagram,facebook_reels,tiktok,youtube_shorts", "category": "automation", "secret": False, "label": "Default Publishing Channels", "recommended": "IG + FB + TikTok + YT"},
     "autopilot_enabled": {"value": "true", "category": "automation", "secret": False, "label": "Auto-Pilot Generation Mode", "recommended": "Enabled"},
     "autopilot_frequency": {"value": "daily", "category": "automation", "secret": False, "label": "Auto-Pilot Frequency", "recommended": "Daily"},
@@ -1117,6 +1135,7 @@ def get_platform_oauth_config(provider: str, user_id: Optional[int] = None) -> D
 
     mapping = {
         "youtube": ("youtube_client_id", "youtube_client_secret", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"),
+        "gdrive": ("gdrive_client_id", "gdrive_client_secret", "GOOGLE_DRIVE_CLIENT_ID", "GOOGLE_DRIVE_CLIENT_SECRET"),
         "meta": ("meta_app_id", "meta_app_secret", "META_APP_ID", "META_APP_SECRET"),
         "instagram": ("instagram_app_id", "instagram_app_secret", "INSTAGRAM_APP_ID", "INSTAGRAM_APP_SECRET"),
         "tiktok": ("tiktok_client_key", "tiktok_client_secret", "TIKTOK_CLIENT_KEY", "TIKTOK_CLIENT_SECRET"),
@@ -1124,6 +1143,10 @@ def get_platform_oauth_config(provider: str, user_id: Optional[int] = None) -> D
     id_key, sec_key, env_id, env_sec = mapping[provider]
     cid = (user_cfg.get(id_key) or global_cfg.get(id_key) or os.getenv(env_id, "")).strip()
     csec = (user_cfg.get(sec_key) or global_cfg.get(sec_key) or os.getenv(env_sec, "")).strip()
+    # Smart reuse: Google Drive can reuse existing Google/YouTube OAuth Client ID & Secret!
+    if provider == "gdrive" and not (cid and csec):
+        cid = (user_cfg.get("youtube_client_id") or global_cfg.get("youtube_client_id") or os.getenv("GOOGLE_CLIENT_ID", "")).strip()
+        csec = (user_cfg.get("youtube_client_secret") or global_cfg.get("youtube_client_secret") or os.getenv("GOOGLE_CLIENT_SECRET", "")).strip()
     return {"client_id": cid, "client_secret": csec}
 
 
@@ -1191,8 +1214,29 @@ def resolve_user_workspace_id(user_id: int, requested_ws_id: Optional[int]) -> i
     return int(row["id"]) if row else int(default_ws["id"])
 
 
-def create_db_backup(keep_last: int = 10) -> Dict[str, Any]:
-    """Creates a safe online backup snapshot (SQLite .db OR MySQL JSON/SQL snapshot) and prunes older files."""
+def prune_local_backups(retention_days: int = 3, keep_last: int = 5, keep_min_one: bool = True) -> Dict[str, Any]:
+    """Deletes local backup files older than retention_days or exceeding keep_last to keep VPS disk clean."""
+    BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+    backups = sorted(BACKUP_DIR.glob("reelforge_*backup_*.*"), key=lambda p: p.stat().st_mtime, reverse=True)
+    cutoff_ts = time.time() - (max(1, int(retention_days)) * 86400)
+    deleted: List[str] = []
+    kept = 0
+    for idx, p in enumerate(backups):
+        is_too_old = p.stat().st_mtime < cutoff_ts
+        is_over_cap = idx >= max(1, int(keep_last))
+        if (is_too_old or is_over_cap) and not (keep_min_one and kept == 0 and idx == 0):
+            try:
+                p.unlink()
+                deleted.append(p.name)
+            except Exception:
+                pass
+        else:
+            kept += 1
+    return {"deleted_count": len(deleted), "deleted_files": deleted, "remaining": kept}
+
+
+def create_db_backup(keep_last: int = 5, retention_days: int = 3) -> Dict[str, Any]:
+    """Creates a safe online backup snapshot (SQLite .db OR MySQL JSON snapshot) and auto-prunes old files."""
     BACKUP_DIR.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
 
@@ -1212,6 +1256,8 @@ def create_db_backup(keep_last: int = 10) -> Dict[str, Any]:
             "reels",
             "pipeline_logs",
             "scheduler_runs",
+            "skill_evolutions",
+            "intelligence_runs",
         ):
             try:
                 dump["tables"][tbl] = [dict(r) for r in conn.execute(f"SELECT * FROM {tbl}").fetchall()]
@@ -1219,7 +1265,6 @@ def create_db_backup(keep_last: int = 10) -> Dict[str, Any]:
                 dump["tables"][tbl] = []
         conn.close()
         dest.write_text(json.dumps(dump, ensure_ascii=False, indent=2), encoding="utf-8")
-        backups = sorted(BACKUP_DIR.glob("reelforge_*backup_*.*"), key=lambda p: p.stat().st_mtime, reverse=True)
     else:
         dest = BACKUP_DIR / f"reelforge_backup_{stamp}.db"
         src_conn = sqlite3.connect(str(DB_PATH))
@@ -1229,20 +1274,16 @@ def create_db_backup(keep_last: int = 10) -> Dict[str, Any]:
         finally:
             dst_conn.close()
             src_conn.close()
-        backups = sorted(BACKUP_DIR.glob("reelforge_*backup_*.*"), key=lambda p: p.stat().st_mtime, reverse=True)
 
-    for old in backups[keep_last:]:
-        try:
-            old.unlink()
-        except Exception:
-            pass
-
-    size_kb = round(dest.stat().st_size / 1024.0, 1)
+    pruned = prune_local_backups(retention_days=retention_days, keep_last=keep_last, keep_min_one=True)
+    size_kb = round(dest.stat().st_size / 1024.0, 1) if dest.exists() else 0.0
     return {
         "filename": dest.name,
+        "path": str(dest),
         "size_kb": size_kb,
         "created_at": utc_now(),
-        "total_backups": min(len(backups), keep_last),
+        "pruned_local": pruned["deleted_count"],
+        "total_backups": pruned["remaining"],
     }
 
 
