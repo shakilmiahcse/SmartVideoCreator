@@ -683,7 +683,7 @@ export const AgentBrainStudio: React.FC<Props> = ({
                         {langUI === 'bn' ? '১. প্রাইমারি মডেল' : '1. Primary Model'}
                       </label>
                       {!primCredObj ? (
-                        <div className="flex h-[34px] items-center rounded-xl border border-slate-800/80 bg-[#10141F]/60 px-3 text-xs text-slate-400">
+                        <div className="flex h-[38px] items-center rounded-xl border border-slate-800 bg-[#080B12] px-3 text-xs font-medium text-slate-300">
                           {route.primary_cred === 'local'
                             ? langUI === 'bn'
                               ? activeAgentMeta.localLabelBn
@@ -773,7 +773,7 @@ export const AgentBrainStudio: React.FC<Props> = ({
                           {langUI === 'bn' ? '২. ব্যাকআপ মডেল' : '2. Fallback Model'}
                         </label>
                         {!fbCredObj ? (
-                          <div className="flex h-[34px] items-center rounded-xl border border-slate-800/80 bg-[#10141F]/60 px-3 text-xs text-slate-400">
+                          <div className="flex h-[38px] items-center rounded-xl border border-slate-800 bg-[#080B12] px-3 text-xs font-medium text-slate-300">
                             {route.fallback_cred === 'local'
                               ? langUI === 'bn'
                                 ? activeAgentMeta.localLabelBn
