@@ -1,17 +1,224 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import math
+import os
+import re
+import subprocess
 import textwrap
 from io import BytesIO
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
+from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps, features
 
 from app.database import MEDIA_DIR
 
 W, H = 1080, 1920
+
+_FONT_PATH_CACHE: Dict[str, str] = {}
+_HAS_RAQM = bool(features.check("raqm"))
+
+# 6 Distinct Cinematic Video Themes (rotated per video so every video has a fresh visual identity!)
+_VIDEO_THEMES: List[Dict[str, Any]] = [
+    {
+        "name": "midnight_sapphire",
+        "bg_top": (9, 15, 34),
+        "bg_bot": (15, 29, 58),
+        "orb_a": (56, 189, 248),
+        "orb_b": (99, 102, 241),
+        "card_bg": (15, 24, 46, 228),
+        "panel_bg": (22, 34, 62, 240),
+        "ink": (248, 250, 252, 255),
+        "muted": (195, 212, 236, 235),
+        "pattern": "aurora_rings",
+    },
+    {
+        "name": "emerald_fintech",
+        "bg_top": (6, 24, 22),
+        "bg_bot": (11, 38, 36),
+        "orb_a": (16, 185, 129),
+        "orb_b": (52, 211, 153),
+        "card_bg": (10, 31, 30, 230),
+        "panel_bg": (16, 44, 42, 240),
+        "ink": (245, 255, 252, 255),
+        "muted": (185, 228, 215, 235),
+        "pattern": "diagonal_beams",
+    },
+    {
+        "name": "warm_editorial",
+        "bg_top": (28, 12, 28),
+        "bg_bot": (44, 18, 30),
+        "orb_a": (251, 146, 60),
+        "orb_b": (244, 63, 94),
+        "card_bg": (34, 17, 32, 232),
+        "panel_bg": (48, 25, 44, 240),
+        "ink": (255, 248, 246, 255),
+        "muted": (236, 204, 212, 235),
+        "pattern": "soft_bokeh",
+    },
+    {
+        "name": "royal_violet",
+        "bg_top": (17, 11, 38),
+        "bg_bot": (32, 16, 62),
+        "orb_a": (168, 85, 247),
+        "orb_b": (56, 189, 248),
+        "card_bg": (24, 17, 50, 230),
+        "panel_bg": (34, 25, 68, 240),
+        "ink": (250, 247, 255, 255),
+        "muted": (212, 200, 240, 235),
+        "pattern": "wave_arcs",
+    },
+    {
+        "name": "obsidian_carbon",
+        "bg_top": (12, 15, 22),
+        "bg_bot": (22, 28, 40),
+        "orb_a": (200, 255, 0),
+        "orb_b": (56, 189, 248),
+        "card_bg": (18, 24, 36, 234),
+        "panel_bg": (26, 34, 50, 242),
+        "ink": (248, 250, 252, 255),
+        "muted": (195, 208, 226, 235),
+        "pattern": "dot_matrix",
+    },
+    {
+        "name": "ocean_slate",
+        "bg_top": (8, 22, 34),
+        "bg_bot": (16, 42, 58),
+        "orb_a": (34, 211, 238),
+        "orb_b": (59, 130, 246),
+        "card_bg": (12, 30, 44, 230),
+        "panel_bg": (18, 42, 60, 240),
+        "ink": (244, 251, 255, 255),
+        "muted": (186, 222, 238, 235),
+        "pattern": "aurora_rings",
+    },
+]
+
+_STYLE_ART_PROMPTS: Dict[str, str] = {
+    "motion_cards": "Ultra-clean modern editorial 3D SaaS visual, sleek glassmorphism light rays, crisp studio lighting, cinematic vertical 9:16 composition, strictly NO text, NO words, NO letters, NO watermarks",
+    "blocky_3d": "Vibrant isometric 3D Blender / Pixar-style chunky stylized illustration, soft studio volumetric lighting, rich depth, vertical 9:16 composition, strictly NO text, NO words, NO letters",
+    "stick_figures": "Modern minimalist editorial vector illustration with glowing neon accent strokes and clean geometric storytelling shapes, vertical 9:16 composition, strictly NO text, NO words, NO letters",
+    "linocut": "Bold high-contrast modern linocut printmaking poster art, dramatic chiaroscuro lighting with vibrant accent highlights, vertical 9:16 composition, strictly NO text, NO words, NO letters",
+    "cats": "Charming stylized cinematic 3D animated cat character illustrating the business scene with expressive pose and warm studio rim lighting, vertical 9:16 composition, strictly NO text, NO words, NO letters",
+}
+
+_SCENE_COMPOSITION_DIRECTIVES: List[str] = [
+    "Dramatic attention-grabbing hero close-up visual with strong depth of field and glowing focal point",
+    "Dynamic split-contrast scene illustrating chaos/friction transforming into clarity, moody tension lighting",
+    "Clean futuristic structured workspace showing smooth connected workflow and precision execution",
+    "Uplifting breakthrough moment with soaring upward light trails, achievement and growth energy",
+    "Sleek confident studio closing composition with warm inviting rim light and clean minimal space",
+]
+
+
+def _has_bengali(text: str) -> bool:
+    return bool(re.search(r"[\u0980-\u09FF]", text or ""))
+
+
+def _fc_match_font(pattern: str) -> str:
+    if pattern in _FONT_PATH_CACHE:
+        return _FONT_PATH_CACHE[pattern]
+    found = ""
+    if os.name != "nt":
+        try:
+            out = subprocess.check_output(
+                ["fc-match", "-f", "%{file}", pattern],
+                stderr=subprocess.DEVNULL,
+                timeout=3,
+                text=True,
+            ).strip()
+            if out and Path(out).is_file():
+                found = out
+        except Exception:
+            found = ""
+    _FONT_PATH_CACHE[pattern] = found
+    return found
+
+
+def _load_font(size: int, bold: bool = False, language: str = "en", text: str = "") -> ImageFont.FreeTypeFont:
+    """
+    Cross-platform font loader with guaranteed Bengali support (zero tofu boxes!) and Raqm/HarfBuzz shaping.
+    Automatically switches to Bengali font whenever `language == 'bn'` OR `text` contains Bengali Unicode.
+    """
+    use_bn = (language == "bn") or _has_bengali(text)
+    candidates: List[str] = []
+
+    if use_bn:
+        if os.name == "nt":
+            candidates.extend(
+                [
+                    r"C:\Windows\Fonts\NirmalaB.ttf" if bold else r"C:\Windows\Fonts\Nirmala.ttf",
+                    r"C:\Windows\Fonts\Vrindab.ttf" if bold else r"C:\Windows\Fonts\Vrinda.ttf",
+                    r"C:\Windows\Fonts\ARIALUNI.TTF",
+                ]
+            )
+        else:
+            # Dynamically resolve real installed Bengali font via fontconfig (never accidentally picks DejaVuSans!)
+            for pat in (
+                "Noto Sans Bengali:bold" if bold else "Noto Sans Bengali:regular",
+                ":lang=bn:weight=bold" if bold else ":lang=bn",
+                "Lohit Bengali",
+                "Noto Serif Bengali:bold" if bold else "Noto Serif Bengali",
+            ):
+                p = _fc_match_font(pat)
+                if p and "dejavu" not in p.lower():
+                    candidates.append(p)
+            candidates.extend(
+                [
+                    "/usr/share/fonts/truetype/noto/NotoSansBengali-Bold.ttf" if bold else "/usr/share/fonts/truetype/noto/NotoSansBengali-Regular.ttf",
+                    "/usr/share/fonts/truetype/noto/NotoSansBengaliUI-Bold.ttf" if bold else "/usr/share/fonts/truetype/noto/NotoSansBengaliUI-Regular.ttf",
+                    "/usr/share/fonts/opentype/noto/NotoSansBengali-Bold.ttf" if bold else "/usr/share/fonts/opentype/noto/NotoSansBengali-Regular.ttf",
+                    "/usr/share/fonts/truetype/lohit-bengali/Lohit-Bengali.ttf",
+                    "/usr/share/fonts/truetype/noto/NotoSerifBengali-Bold.ttf",
+                ]
+            )
+            # Final fallback: glob /usr/share/fonts for ANY *Bengali* or *Lohit* font file
+            if not any(Path(c).is_file() for c in candidates):
+                for root_dir in ("/usr/share/fonts", "/usr/local/share/fonts"):
+                    rp = Path(root_dir)
+                    if rp.exists():
+                        for fp in rp.rglob("*.ttf"):
+                            if "bengali" in fp.name.lower() or "bangla" in fp.name.lower():
+                                candidates.append(str(fp))
+                                break
+    else:
+        if os.name == "nt":
+            candidates.extend(
+                [
+                    r"C:\Windows\Fonts\segoeuib.ttf" if bold else r"C:\Windows\Fonts\segoeui.ttf",
+                    r"C:\Windows\Fonts\arialbd.ttf" if bold else r"C:\Windows\Fonts\arial.ttf",
+                ]
+            )
+        else:
+            for pat in (
+                "Noto Sans:bold" if bold else "Noto Sans:regular",
+                "DejaVu Sans:bold" if bold else "DejaVu Sans",
+            ):
+                p = _fc_match_font(pat)
+                if p:
+                    candidates.append(p)
+            candidates.extend(
+                [
+                    "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
+                    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+                    "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+                    "/System/Library/Fonts/Helvetica.ttc",
+                ]
+            )
+
+    layout_kw = {"layout_engine": ImageFont.Layout.RAQM} if _HAS_RAQM else {}
+    for path in candidates:
+        if path and Path(path).is_file():
+            try:
+                return ImageFont.truetype(path, size=size, **layout_kw)
+            except Exception:
+                try:
+                    return ImageFont.truetype(path, size=size)
+                except Exception:
+                    continue
+    return ImageFont.load_default()
 
 
 def _composite_brand_logo(img: Image.Image, settings: Dict[str, str], is_cover: bool = False) -> Image.Image:
@@ -37,7 +244,7 @@ def _composite_brand_logo(img: Image.Image, settings: Dict[str, str], is_cover: 
     try:
         with Image.open(logo_file) as raw_logo:
             logo = raw_logo.convert("RGBA")
-            max_w, max_h = (190, 96) if is_cover else (150, 74)
+            max_w, max_h = (180, 90) if is_cover else (140, 68)
             logo.thumbnail((max_w, max_h), Image.Resampling.LANCZOS)
             if opacity < 0.99:
                 r, g, b, a = logo.split()
@@ -47,23 +254,22 @@ def _composite_brand_logo(img: Image.Image, settings: Dict[str, str], is_cover: 
             lw, lh = logo.size
             pad = 14
             if is_cover:
-                x = (W - lw) // 2 if pos == "top_left" else (W - lw - 96 if pos == "top_right" else W - lw - 96)
-                y = 110 if pos != "bottom_right" else H - lh - 135
+                x = (W - lw) // 2 if pos == "top_left" else W - lw - 84
+                y = 115 if pos != "bottom_right" else H - lh - 135
             elif pos == "top_right":
-                x, y = W - lw - 76, 68
+                x, y = W - lw - 72, 64
             elif pos == "bottom_right":
-                x, y = W - lw - 76, H - lh - 125
+                x, y = W - lw - 72, H - lh - 125
             else:
-                x, y = 76, 68
+                x, y = 72, 64
 
-            # Subtle dark glass pill behind logo for contrast on any scene
             overlay = Image.new("RGBA", img.size, (0, 0, 0, 0))
             od = ImageDraw.Draw(overlay, "RGBA")
             od.rounded_rectangle(
                 (x - pad, y - pad // 2, x + lw + pad, y + lh + pad // 2),
                 radius=18,
-                fill=(12, 16, 26, int(175 * opacity)),
-                outline=(255, 255, 255, int(45 * opacity)),
+                fill=(10, 14, 24, int(180 * opacity)),
+                outline=(255, 255, 255, int(55 * opacity)),
                 width=2,
             )
             img = Image.alpha_composite(img, overlay)
@@ -83,41 +289,10 @@ def _hex_to_rgb(hex_color: str, fallback: Tuple[int, int, int] = (200, 255, 0)) 
     return fallback
 
 
-def _load_font(size: int, bold: bool = False, language: str = "en") -> ImageFont.FreeTypeFont:
-    """Cross-platform font loader: supports Windows, Ubuntu/Debian Linux VPS (Noto/DejaVu), and macOS."""
-    if language == "bn":
-        candidates = [
-            # Windows Bengali
-            r"C:\Windows\Fonts\NirmalaB.ttf" if bold else r"C:\Windows\Fonts\Nirmala.ttf",
-            # Linux VPS Bengali (fonts-noto-core / fonts-noto-extra / fonts-lohit-beng-bengali)
-            "/usr/share/fonts/truetype/noto/NotoSansBengali-Bold.ttf" if bold else "/usr/share/fonts/truetype/noto/NotoSansBengali-Regular.ttf",
-            "/usr/share/fonts/opentype/noto/NotoSansBengali-Bold.ttf" if bold else "/usr/share/fonts/opentype/noto/NotoSansBengali-Regular.ttf",
-            "/usr/share/fonts/truetype/noto/NotoSerifBengali-Bold.ttf",
-            "/usr/share/fonts/truetype/lohit-bengali/Lohit-Bengali.ttf",
-            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-            r"C:\Windows\Fonts\ARIALUNI.TTF",
-            r"C:\Windows\Fonts\segoeuib.ttf",
-        ]
-    else:
-        candidates = [
-            # Windows Latin
-            r"C:\Windows\Fonts\segoeuib.ttf" if bold else r"C:\Windows\Fonts\segoeui.ttf",
-            r"C:\Windows\Fonts\arialbd.ttf" if bold else r"C:\Windows\Fonts\arial.ttf",
-            # Linux VPS Latin (Noto / DejaVu / Liberation)
-            "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
-            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-            "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
-            # macOS
-            "/System/Library/Fonts/Helvetica.ttc",
-            r"C:\Windows\Fonts\NirmalaB.ttf",
-        ]
-    for path in candidates:
-        if Path(path).exists():
-            try:
-                return ImageFont.truetype(path, size=size)
-            except Exception:
-                continue
-    return ImageFont.load_default()
+def _pick_video_theme(seed_text: str, style: str, scene_idx: int) -> Dict[str, Any]:
+    """Deterministically picks a rich visual theme per video (shifting subtly per scene) so no two videos look identical."""
+    digest = int(hashlib.md5(f"{seed_text}:{style}".encode("utf-8", errors="ignore")).hexdigest()[:8], 16)
+    return _VIDEO_THEMES[(digest + (scene_idx // 3)) % len(_VIDEO_THEMES)]
 
 
 def _draw_rounded_rect(
@@ -131,98 +306,258 @@ def _draw_rounded_rect(
     draw.rounded_rectangle(box, radius=radius, fill=fill, outline=outline, width=width)
 
 
-def _draw_style_artwork(
+def _create_cinematic_backdrop(theme: Dict[str, Any], accent: Tuple[int, int, int], scene_idx: int) -> Image.Image:
+    """Renders a smooth vertical gradient + multi-orb aurora studio background with varied geometric motif per theme."""
+    bg_top = theme["bg_top"]
+    bg_bot = theme["bg_bot"]
+    # Fast smooth gradient via 1px wide strip resized to (W, H)
+    grad = Image.new("RGBA", (1, H))
+    gpx = grad.load()
+    for y in range(H):
+        t = y / float(H - 1)
+        r = int(bg_top[0] + (bg_bot[0] - bg_top[0]) * t)
+        g = int(bg_top[1] + (bg_bot[1] - bg_top[1]) * t)
+        b = int(bg_top[2] + (bg_bot[2] - bg_top[2]) * t)
+        gpx[0, y] = (r, g, b, 255)
+    img = grad.resize((W, H), Image.Resampling.BILINEAR)
+
+    # Dual ambient aurora orbs shifted smoothly by scene_idx
+    orb_a = theme["orb_a"]
+    orb_b = theme["orb_b"]
+    glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    gd = ImageDraw.Draw(glow, "RGBA")
+    shift_x = ((scene_idx % 3) - 1) * 180
+    shift_y = ((scene_idx % 2) * 240) - 80
+    gd.ellipse((-140 + shift_x, 120 + shift_y, 720 + shift_x, 980 + shift_y), fill=(*orb_a, 62))
+    gd.ellipse((340 - shift_x, 860 - shift_y, 1240 - shift_x, 1740 - shift_y), fill=(*orb_b, 55))
+    gd.ellipse((240, 520, 840, 1120), fill=(*accent, 24))
+    glow = glow.filter(ImageFilter.GaussianBlur(radius=120))
+    img = Image.alpha_composite(img, glow)
+
+    # Subtle theme-specific geometric texture (NOT always a grid!)
+    tex = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    td = ImageDraw.Draw(tex, "RGBA")
+    pat = theme.get("pattern", "aurora_rings")
+    if pat == "aurora_rings":
+        cx, cy = W // 2 + shift_x // 2, 760 + (scene_idx * 40)
+        for rad in (220, 360, 520, 700):
+            td.ellipse((cx - rad, cy - rad, cx + rad, cy + rad), outline=(255, 255, 255, 16), width=2)
+    elif pat == "diagonal_beams":
+        for offset in range(-H, W + H, 150):
+            td.line([(offset, 0), (offset + 520, H)], fill=(255, 255, 255, 11), width=2)
+    elif pat == "soft_bokeh":
+        for i in range(9):
+            bx = (110 + i * 117 + scene_idx * 85) % (W - 80)
+            by = (160 + i * 193 + scene_idx * 120) % (H - 120)
+            br = 28 + (i % 4) * 24
+            td.ellipse((bx - br, by - br, bx + br, by + br), fill=(255, 255, 255, 12), outline=(*accent, 22), width=2)
+    elif pat == "wave_arcs":
+        for k in range(5):
+            y_base = 240 + k * 340 + (scene_idx * 25)
+            pts = [(x, int(y_base + math.sin(x / 170.0 + k + scene_idx) * 48)) for x in range(0, W + 40, 40)]
+            td.line(pts, fill=(255, 255, 255, 16), width=2)
+    else:
+        for gx in range(54, W, 72):
+            for gy in range(54, H, 72):
+                td.ellipse((gx - 2, gy - 2, gx + 2, gy + 2), fill=(255, 255, 255, 22))
+    return Image.alpha_composite(img, tex)
+
+
+def _draw_top_handle(draw: ImageDraw.ImageDraw, handle: str, accent: Tuple[int, int, int]) -> None:
+    """Right-aligns the brand handle pill cleanly so long names NEVER clip off the right edge."""
+    clean = (handle or "@STUDIO").strip().upper()[:24]
+    f_handle = _load_font(25, bold=True, language="en")
+    tb = draw.textbbox((0, 0), clean, font=f_handle)
+    tw = tb[2] - tb[0]
+    pill_w = tw + 54
+    x2 = W - 68
+    x1 = max(260, x2 - pill_w)
+    _draw_rounded_rect(draw, (x1, 72, x2, 122), radius=24, fill=(10, 14, 24, 175), outline=(255, 255, 255, 45), width=2)
+    draw.ellipse((x1 + 18, 90, x1 + 32, 104), fill=(*accent, 255))
+    draw.text((x1 + 42, 82), clean, font=f_handle, fill=(235, 242, 252, 240))
+
+
+def _draw_scene_visual_stage(
     draw: ImageDraw.ImageDraw,
     style: str,
     scene_idx: int,
     accent: Tuple[int, int, int],
-    cx: int,
-    cy: int,
+    theme: Dict[str, Any],
+    stage_box: Tuple[int, int, int, int],
+    metric_badge: str,
+    language: str,
 ) -> None:
-    """Draws clean procedural vector art tailored to the chosen visual style."""
-    if style == "blocky_3d":
-        # Isometric neon blocks
-        colors = [accent, (56, 189, 248), (168, 85, 247)]
-        offsets = [(-95, 20), (0, -35), (95, 20)]
-        for i, (ox, oy) in enumerate(offsets):
-            x, y = cx + ox, cy + oy
-            c = colors[(i + scene_idx) % len(colors)]
-            top = [(x, y - 48), (x + 56, y - 16), (x, y + 16), (x - 56, y - 16)]
-            left = [(x - 56, y - 16), (x, y + 16), (x, y + 80), (x - 56, y + 48)]
-            right = [(x + 56, y - 16), (x, y + 16), (x, y + 80), (x + 56, y + 48)]
-            draw.polygon(top, fill=c)
-            draw.polygon(left, fill=(max(0, c[0] - 45), max(0, c[1] - 45), max(0, c[2] - 45)))
-            draw.polygon(right, fill=(max(0, c[0] - 85), max(0, c[1] - 85), max(0, c[2] - 85)))
-    elif style == "stick_figures":
-        # Minimal glowing stick figure + upward growth chart
-        draw.ellipse((cx - 110, cy - 110, cx - 40, cy - 40), outline=(255, 255, 255), width=7)
-        draw.line([(cx - 75, cy - 40), (cx - 75, cy + 55)], fill=(255, 255, 255), width=7)
-        draw.line([(cx - 125, cy - 5), (cx - 25, cy - 25)], fill=(255, 255, 255), width=7)
-        draw.line([(cx - 75, cy + 55), (cx - 115, cy + 115)], fill=(255, 255, 255), width=7)
-        draw.line([(cx - 75, cy + 55), (cx - 35, cy + 115)], fill=(255, 255, 255), width=7)
-        # Neon trend arrow beside figure
-        pts = [(cx + 15, cy + 80), (cx + 60, cy + 25), (cx + 95, cy + 45), (cx + 155, cy - 75)]
-        draw.line(pts, fill=accent, width=10)
-        draw.polygon([(cx + 155, cy - 85), (cx + 125, cy - 68), (cx + 160, cy - 42)], fill=accent)
-    elif style == "linocut":
-        # High contrast geometric woodcut stripes & pyramid
-        for i in range(-5, 6):
-            y_line = cy + i * 24
-            draw.line([(cx - 190, y_line), (cx + 190, y_line)], fill=(45, 52, 66), width=8)
-        tri = [(cx, cy - 115), (cx + 135, cy + 105), (cx - 135, cy + 105)]
-        draw.polygon(tri, fill=(245, 240, 225), outline=accent, width=6)
-        for i in range(4):
-            yy = cy - 30 + i * 32
-            span = 45 + i * 24
-            draw.line([(cx - span, yy), (cx + span, yy)], fill=(15, 18, 26), width=8)
-    elif style == "cats":
-        # Cute minimalist neon line-art cat mascot
-        draw.polygon([(cx - 95, cy - 45), (cx - 65, cy - 120), (cx - 20, cy - 65)], outline=accent, width=7)
-        draw.polygon([(cx + 95, cy - 45), (cx + 65, cy - 120), (cx + 20, cy - 65)], outline=accent, width=7)
-        draw.ellipse((cx - 105, cy - 70, cx + 105, cy + 95), fill=(22, 27, 38), outline=(255, 255, 255), width=7)
-        draw.ellipse((cx - 48, cy - 15, cx - 26, cy + 7), fill=accent)
-        draw.ellipse((cx + 26, cy - 15, cx + 48, cy + 7), fill=accent)
-        draw.polygon([(cx - 10, cy + 18), (cx + 10, cy + 18), (cx, cy + 32)], fill=accent)
-        draw.line([(cx - 130, cy + 15), (cx - 70, cy + 20)], fill=(180, 190, 210), width=4)
-        draw.line([(cx - 130, cy + 38), (cx - 70, cy + 35)], fill=(180, 190, 210), width=4)
-        draw.line([(cx + 70, cy + 20), (cx + 130, cy + 15)], fill=(180, 190, 210), width=4)
-        draw.line([(cx + 70, cy + 35), (cx + 130, cy + 38)], fill=(180, 190, 210), width=4)
-    else:
-        # motion_cards: sleek glowing analytics bar chart / node graph
-        heights = [55, 72, 60, 195, 68, 82]
-        bar_w = 42
-        gap = 24
+    """
+    Draws genuinely distinct, story-driven vector graphics per scene (0..4) tailored to the selected style!
+    Scene 0 = Attention Hook Spotlight
+    Scene 1 = Before vs After Friction Comparison
+    Scene 2 = 3-Step Connected Workflow Architecture
+    Scene 3 = Rising KPI Growth Curve & Bar Chart
+    Scene 4 = Brand Spotlight & Engagement Spark
+    """
+    x1, y1, x2, y2 = stage_box
+    cx = (x1 + x2) // 2
+    cy = (y1 + y2) // 2
+    orb_a = theme["orb_a"]
+    orb_b = theme["orb_b"]
+    slot = scene_idx % 5
+
+    # Mascot Cats: 5 DISTINCT expressive poses/moods across scenes (never the same frozen cat!)
+    if style == "cats":
+        # Draw backdrop glow circle
+        draw.ellipse((cx - 125, cy - 125, cx + 125, cy + 125), fill=(*orb_a, 32), outline=(*accent, 90), width=3)
+        # Ears
+        draw.polygon([(cx - 86, cy - 42), (cx - 64, cy - 126), (cx - 14, cy - 78)], fill=(30, 38, 56, 255), outline=(*accent, 255), width=5)
+        draw.polygon([(cx + 86, cy - 42), (cx + 64, cy - 126), (cx + 14, cy - 78)], fill=(30, 38, 56, 255), outline=(*accent, 255), width=5)
+        # Head
+        draw.ellipse((cx - 98, cy - 82, cx + 98, cy + 94), fill=(26, 34, 52, 255), outline=(245, 248, 255, 245), width=5)
+        if slot == 0:
+            # Surprised / Alert Hook Cat + Exclamation badge
+            draw.ellipse((cx - 46, cy - 26, cx - 18, cy + 2), fill=(*accent, 255))
+            draw.ellipse((cx + 18, cy - 26, cx + 46, cy + 2), fill=(*accent, 255))
+            draw.ellipse((cx - 16, cy + 22, cx + 16, cy + 52), outline=(255, 255, 255, 240), width=4)
+            draw.rounded_rectangle((cx + 128, cy - 95, cx + 184, cy - 25), radius=16, fill=(*accent, 255))
+            draw.text((cx + 149, cy - 86), "!", font=_load_font(46, bold=True, language="en"), fill=(10, 14, 20, 255))
+        elif slot == 1:
+            # Thinking / Problem-Solving Cat (tilted brows + question cloud)
+            draw.line([(cx - 52, cy - 28), (cx - 16, cy - 18)], fill=(251, 146, 60, 255), width=6)
+            draw.line([(cx + 16, cy - 18), (cx + 52, cy - 28)], fill=(251, 146, 60, 255), width=6)
+            draw.ellipse((cx - 42, cy - 12, cx - 22, cy + 8), fill=(255, 255, 255, 240))
+            draw.ellipse((cx + 22, cy - 12, cx + 42, cy + 8), fill=(255, 255, 255, 240))
+            draw.line([(cx - 24, cy + 36), (cx + 24, cy + 30)], fill=(255, 255, 255, 220), width=5)
+            draw.ellipse((cx + 122, cy - 108, cx + 196, cy - 34), fill=(244, 63, 94, 230))
+            draw.text((cx + 146, cy - 98), "?", font=_load_font(46, bold=True, language="en"), fill=(255, 255, 255, 255))
+        elif slot == 2:
+            # Eureka Smart Solution Cat (glasses + glowing lightbulb)
+            draw.rounded_rectangle((cx - 64, cy - 28, cx - 8, cy + 16), radius=12, outline=(*orb_a, 255), width=5)
+            draw.rounded_rectangle((cx + 8, cy - 28, cx + 64, cy + 16), radius=12, outline=(*orb_a, 255), width=5)
+            draw.line([(cx - 8, cy - 6), (cx + 8, cy - 6)], fill=(*orb_a, 255), width=5)
+            draw.ellipse((cx - 42, cy - 12, cx - 26, cy + 4), fill=(*accent, 255))
+            draw.ellipse((cx + 26, cy - 12, cx + 42, cy + 4), fill=(*accent, 255))
+            draw.arc((cx - 26, cy + 18, cx + 26, cy + 52), start=15, end=165, fill=(*accent, 255), width=5)
+            # Glowing bulb right side
+            draw.ellipse((cx + 126, cy - 92, cx + 188, cy - 30), fill=(*accent, 235))
+            draw.rectangle((cx + 144, cy - 32, cx + 170, cy - 14), fill=(180, 195, 215, 255))
+        elif slot == 3:
+            # Happy Winning Cat (happy arc eyes + upward trend spark)
+            draw.arc((cx - 56, cy - 28, cx - 12, cy + 14), start=195, end=345, fill=(*accent, 255), width=6)
+            draw.arc((cx + 12, cy - 28, cx + 56, cy + 14), start=195, end=345, fill=(*accent, 255), width=6)
+            draw.arc((cx - 28, cy + 16, cx + 28, cy + 54), start=10, end=170, fill=(255, 255, 255, 255), width=5)
+            # Rising chart bars beside cat
+            for bi, bh in enumerate((44, 72, 114)):
+                bx = cx + 126 + bi * 28
+                draw.rounded_rectangle((bx, cy + 55 - bh, bx + 20, cy + 55), radius=5, fill=(*accent, 255) if bi == 2 else (*orb_a, 210))
+        else:
+            # Confident Star / CTA Cat (star sparkle + checkmark badge)
+            draw.ellipse((cx - 44, cy - 20, cx - 20, cy + 4), fill=(*accent, 255))
+            draw.ellipse((cx + 20, cy - 20, cx + 44, cy + 4), fill=(*accent, 255))
+            draw.arc((cx - 28, cy + 18, cx + 28, cy + 54), start=10, end=170, fill=(*accent, 255), width=5)
+            draw.ellipse((cx + 124, cy - 86, cx + 194, cy - 16), fill=(16, 185, 129, 255))
+            draw.line([(cx + 142, cy - 50), (cx + 154, cy - 36), (cx + 176, cy - 66)], fill=(255, 255, 255, 255), width=7)
+        # Whiskers
+        for wy in (14, 34):
+            draw.line([(cx - 134, cy + wy - 4), (cx - 88, cy + wy)], fill=(180, 195, 220, 175), width=3)
+            draw.line([(cx + 88, cy + wy), (cx + 134, cy + wy - 4)], fill=(180, 195, 220, 175), width=3)
+        return
+
+    # For Motion Cards / Blocky 3D / Stick Figures / Linocut: render 5 DISTINCT Story Infographics per scene!
+    if slot == 0:
+        # SCENE 1 (HOOK): Glowing Concentric Radar + Focal Energy Pulse
+        for rad, alp in ((145, 35), (105, 65), (68, 120)):
+            draw.ellipse((cx - rad, cy - rad, cx + rad, cy + rad), outline=(*accent, alp), width=4)
+        draw.ellipse((cx - 58, cy - 58, cx + 58, cy + 58), fill=(*accent, 240))
+        # Bold Play/Lightning Bolt icon inside center ring
+        bolt = [(cx + 8, cy - 34), (cx - 24, cy + 4), (cx - 2, cy + 4), (cx - 10, cy + 36), (cx + 26, cy - 4), (cx + 4, cy - 4)]
+        draw.polygon(bolt, fill=(10, 14, 20, 255))
+        # Satellite data pills left & right
+        _draw_rounded_rect(draw, (x1 + 36, cy - 34, cx - 165, cy + 34), radius=18, fill=(255, 255, 255, 18), outline=(*orb_a, 170), width=2)
+        draw.line([(cx - 165, cy), (cx - 108, cy)], fill=(*orb_a, 180), width=3)
+        _draw_rounded_rect(draw, (cx + 165, cy - 34, x2 - 36, cy + 34), radius=18, fill=(255, 255, 255, 18), outline=(*orb_b, 170), width=2)
+        draw.line([(cx + 108, cy), (cx + 165, cy)], fill=(*orb_b, 180), width=3)
+        f_mini = _load_font(26, bold=True, language="en")
+        draw.text((x1 + 66, cy - 16), "01", font=f_mini, fill=(*orb_a, 255))
+        draw.text((cx + 195, cy - 16), "2s", font=f_mini, fill=(*orb_b, 255))
+
+    elif slot == 1:
+        # SCENE 2 (PROBLEM / BEFORE VS AFTER): Dual Contrast Bars (Dark Rose vs Dark Emerald Cards with Crisp Bars)
+        left_box = (x1 + 36, y1 + 34, cx - 22, y2 - 34)
+        right_box = (cx + 22, y1 + 34, x2 - 36, y2 - 34)
+        _draw_rounded_rect(draw, left_box, radius=24, fill=(46, 18, 30, 245), outline=(244, 63, 94, 210), width=3)
+        _draw_rounded_rect(draw, right_box, radius=24, fill=(12, 42, 36, 245), outline=(*accent, 215), width=3)
+        f_sm = _load_font(26, bold=True, language="en")
+        draw.text((left_box[0] + 28, left_box[1] + 24), "BEFORE", font=f_sm, fill=(251, 113, 133, 255))
+        draw.text((right_box[0] + 28, right_box[1] + 24), "SMART WAY", font=f_sm, fill=(*accent, 255))
+        # Red chaotic bars (clear contrast on dark rose card)
+        for i, bw in enumerate((205, 135, 245)):
+            by = left_box[1] + 92 + i * 58
+            draw.rounded_rectangle((left_box[0] + 28, by, left_box[2] - 28, by + 26), radius=10, fill=(28, 12, 20, 255))
+            draw.rounded_rectangle((left_box[0] + 28, by, min(left_box[2] - 28, left_box[0] + 28 + bw), by + 26), radius=10, fill=(244, 63, 94, 255))
+        # Emerald/Lime sleek aligned progress bars
+        for i, bw in enumerate((250, 285, 315)):
+            by = right_box[1] + 92 + i * 58
+            draw.rounded_rectangle((right_box[0] + 28, by, right_box[2] - 28, by + 26), radius=10, fill=(8, 24, 22, 255))
+            draw.rounded_rectangle((right_box[0] + 28, by, min(right_box[2] - 28, right_box[0] + 28 + bw), by + 26), radius=10, fill=(*accent, 255) if i == 2 else (16, 185, 129, 255))
+
+    elif slot == 2:
+        # SCENE 3 (SOLUTION / 3-STEP WORKFLOW): 3 Connected Glowing Isometric / Node Blocks
+        node_xs = [cx - 245, cx, cx + 245]
+        node_colors = [orb_a, accent, orb_b]
+        # Connecting glowing flow line
+        draw.line([(node_xs[0] + 55, cy), (node_xs[2] - 55, cy)], fill=(255, 255, 255, 90), width=6)
+        for i, nx in enumerate(node_xs):
+            nc = node_colors[i]
+            if style == "blocky_3d":
+                # 3D isometric cube per step
+                top = [(nx, cy - 66), (nx + 64, cy - 30), (nx, cy + 6), (nx - 64, cy - 30)]
+                left = [(nx - 64, cy - 30), (nx, cy + 6), (nx, cy + 72), (nx - 64, cy + 36)]
+                right = [(nx + 64, cy - 30), (nx, cy + 6), (nx, cy + 72), (nx + 64, cy + 36)]
+                draw.polygon(top, fill=(*nc, 255))
+                draw.polygon(left, fill=(max(0, nc[0] - 48), max(0, nc[1] - 48), max(0, nc[2] - 48), 255))
+                draw.polygon(right, fill=(max(0, nc[0] - 90), max(0, nc[1] - 90), max(0, nc[2] - 90), 255))
+            else:
+                _draw_rounded_rect(draw, (nx - 68, cy - 68, nx + 68, cy + 68), radius=26, fill=(14, 22, 38, 240), outline=(*nc, 240), width=4)
+                f_num = _load_font(44, bold=True, language="en")
+                draw.text((nx - 24, cy - 28), f"0{i + 1}", font=f_num, fill=(*nc, 255))
+            if i < 2:
+                ax = (node_xs[i] + node_xs[i + 1]) // 2
+                draw.polygon([(ax - 10, cy - 12), (ax + 12, cy), (ax - 10, cy + 12)], fill=(*accent, 255))
+
+    elif slot == 3:
+        # SCENE 4 (PROOF / GROWTH): Rising Bars + Glowing Smooth Growth Curve
+        heights = [75, 110, 96, 155, 220]
+        bar_w = 64
+        gap = 34
         start_x = cx - ((len(heights) * bar_w + (len(heights) - 1) * gap) // 2)
-        base_y = cy + 105
-        highlight_idx = (scene_idx + 2) % len(heights)
+        base_y = y2 - 52
+        curve_pts: List[Tuple[int, int]] = []
         for i, bh in enumerate(heights):
             bx = start_x + i * (bar_w + gap)
-            is_hi = i == highlight_idx
-            h_val = 205 if is_hi else bh
-            fill_c = (*accent, 255) if is_hi else (45, 56, 74, 255)
-            draw.rounded_rectangle((bx, base_y - h_val, bx + bar_w, base_y), radius=10, fill=fill_c)
-        # Baseline dashed guide
-        draw.line([(start_x - 20, base_y - 68), (start_x + 410, base_y - 68)], fill=(100, 116, 139), width=3)
+            is_top = i == len(heights) - 1
+            fc = (*accent, 255) if is_top else (*orb_a, 145) if i == 3 else (75, 92, 120, 175)
+            draw.rounded_rectangle((bx, base_y - bh, bx + bar_w, base_y), radius=14, fill=fc)
+            curve_pts.append((bx + bar_w // 2, base_y - bh - 18))
+        draw.line(curve_pts, fill=(*accent, 255), width=6)
+        for px, py in curve_pts:
+            draw.ellipse((px - 8, py - 8, px + 8, py + 8), fill=(255, 255, 255, 255), outline=(*accent, 255), width=3)
 
-
-_STYLE_ART_PROMPTS: Dict[str, str] = {
-    "motion_cards": "Ultra-clean modern dark editorial 3D SaaS visual, sleek glassmorphism light rays, crisp studio lighting, cinematic vertical 9:16 composition, strictly NO text, NO words, NO letters, NO watermarks",
-    "blocky_3d": "Playful vibrant isometric 3D Blender / Pixar-style chunky stylized illustration, soft studio volumetric lighting, rich depth, vertical 9:16 composition, strictly NO text, NO words, NO letters",
-    "stick_figures": "Modern minimalist dark-canvas editorial vector illustration with glowing neon accent strokes and clean geometric storytelling shapes, vertical 9:16 composition, strictly NO text, NO words, NO letters",
-    "linocut": "Bold high-contrast modern linocut printmaking poster art, dramatic chiaroscuro lighting with vibrant lime accent highlights, vertical 9:16 composition, strictly NO text, NO words, NO letters",
-    "cats": "Charming stylized cinematic 3D animated cat character illustrating the business scene with expressive pose and warm studio rim lighting, vertical 9:16 composition, strictly NO text, NO words, NO letters",
-}
+    else:
+        # SCENE 5 (CTA / BRAND SPOTLIGHT): Clean Geometric Shield / Rocket Checkmark + Glowing CTA Pill
+        draw.ellipse((cx - 110, cy - 110, cx + 110, cy + 110), fill=(*accent, 34), outline=(*accent, 200), width=4)
+        draw.ellipse((cx - 68, cy - 68, cx + 68, cy + 68), fill=(*accent, 245))
+        draw.line([(cx - 28, cy + 2), (cx - 6, cy + 26), (cx + 34, cy - 22)], fill=(10, 14, 20, 255), width=11)
+        f_cta = _load_font(28, bold=True, language=language, text=metric_badge)
+        cb = draw.textbbox((0, 0), metric_badge[:24], font=f_cta)
+        cw = cb[2] - cb[0]
+        draw.text((cx - cw // 2, y2 - 64), metric_badge[:24], font=f_cta, fill=(*accent, 255))
 
 
 def _apply_vertical_vignette(base_img: Image.Image) -> Image.Image:
     """Adds smooth cinematic dark top & bottom gradient bands so headlines & karaoke captions pop cleanly."""
     overlay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     od = ImageDraw.Draw(overlay)
-    # Top vignette (0..380px)
     for y in range(0, 380, 4):
         alpha = int(195 * (1.0 - (y / 380.0)) ** 1.35)
         od.rectangle((0, y, W, y + 4), fill=(6, 10, 18, alpha))
-    # Bottom vignette (1040..1920px) for clean lower-third card & caption safe zone
     for y in range(1040, H, 4):
         progress = (y - 1040) / float(H - 1040)
         alpha = int(225 * (progress ** 1.15))
@@ -234,13 +569,15 @@ async def _try_generate_ai_image(
     prompt: str,
     settings: Dict[str, str],
     style: str = "motion_cards",
+    scene_idx: int = 0,
 ) -> Tuple[Optional[Image.Image], str]:
-    """Executes the Visual & Cover Agent failover chain (Gemini Native 9:16 Image -> OpenAI Image -> Local HD Vector)."""
+    """Executes the Visual & Cover Agent failover chain (Gemini Native 9:16 Image -> OpenAI Image -> Local HD Engine)."""
     from app.services.ai_vault_service import resolve_capability_chain
 
     art_dir = (settings.get("agent_prompt_visual") or "").strip()
     style_hint = _STYLE_ART_PROMPTS.get(style, _STYLE_ART_PROMPTS["motion_cards"])
-    full_prompt = f"{style_hint}. {art_dir} Scene concept: {prompt}".strip()
+    comp_hint = _SCENE_COMPOSITION_DIRECTIVES[scene_idx % len(_SCENE_COMPOSITION_DIRECTIVES)]
+    full_prompt = f"{style_hint}. {comp_hint}. {art_dir} Scene concept: {prompt}".strip()
     chain = resolve_capability_chain(settings, "visual")
     last_err = ""
 
@@ -261,7 +598,6 @@ async def _try_generate_ai_image(
                 from google.genai import types
 
                 client = genai.Client(api_key=api_key)
-                # Try current official Gemini native image models (avoid deprecated imagen-3.0-generate-002!)
                 cand_models: List[str] = []
                 if img_model and not img_model.startswith("imagen-3.0"):
                     cand_models.append(img_model)
@@ -337,23 +673,29 @@ async def render_scene_frame(
 ) -> Dict[str, Any]:
     accent = _hex_to_rgb(settings.get("accent_color", "#C8FF00"))
     handle = settings.get("brand_handle", "@REELFORGE.AI")
-    step_label = scene.get("step_label", f"0{scene_idx + 1} · SCENE")
-    metric_badge = scene.get("metric_badge", "KEY INSIGHT")
-    headline = scene.get("headline", "Key Insight")
+    step_label = str(scene.get("step_label") or f"0{scene_idx + 1} · SCENE")
+    metric_badge = str(scene.get("metric_badge") or "KEY INSIGHT")
+    headline = str(scene.get("headline") or "Key Insight")
+    bullets = [str(b) for b in (scene.get("bullet_points") or [])[:2]]
 
-    font_small = _load_font(28, bold=True, language="en")
-    font_title = _load_font(44, bold=True, language=language)
-    font_card_head = _load_font(54, bold=True, language=language)
-    font_bullet = _load_font(34, bold=False, language=language)
-    font_badge = _load_font(28, bold=True, language=language)
+    all_text_sample = f"{reel_title} {headline} {step_label} {metric_badge} {' '.join(bullets)}"
+    eff_lang = "bn" if (language == "bn" or _has_bengali(all_text_sample)) else "en"
 
-    # First attempt full-bleed 9:16 AI Artwork via Gemini / OpenAI if connected!
-    ai_img, rendered_source = await _try_generate_ai_image(scene.get("visual_prompt", headline), settings, style=style)
+    font_title = _load_font(42, bold=True, language=eff_lang, text=reel_title)
+    font_card_head = _load_font(50, bold=True, language=eff_lang, text=headline)
+    font_bullet = _load_font(33, bold=False, language=eff_lang, text=" ".join(bullets))
+    font_badge = _load_font(27, bold=True, language=eff_lang, text=f"{step_label} {metric_badge}")
+
+    # 1. Try Full-Bleed 9:16 AI Artwork via Gemini / OpenAI if connected!
+    ai_img, rendered_source = await _try_generate_ai_image(
+        scene.get("visual_prompt", headline),
+        settings,
+        style=style,
+        scene_idx=scene_idx,
+    )
 
     if ai_img is not None:
-        # CINEMATIC FULL-BLEED 9:16 AI EDITORIAL FRAME (Zero bulky legacy card box!)
         img = ImageOps.fit(ai_img.convert("RGBA"), (W, H), method=Image.Resampling.LANCZOS)
-        # Save clean AI background on scene 0 so cover thumbnail can reuse it at 0 extra cost!
         if scene_idx == 0:
             try:
                 img.convert("RGB").save(out_path.parent / "hero_ai_bg.png", "PNG", optimize=True)
@@ -362,44 +704,42 @@ async def render_scene_frame(
 
         img = _apply_vertical_vignette(img)
         draw = ImageDraw.Draw(img, "RGBA")
+        _draw_top_handle(draw, handle, accent)
 
-        # Top right handle pill
-        draw.ellipse((W - 350, 92, W - 334, 108), fill=(*accent, 255))
-        draw.text((W - 320, 82), handle.upper(), font=font_small, fill=(240, 245, 255, 240))
-
-        # Sleek floating top step + metric pills
-        _draw_rounded_rect(draw, (72, 185, 450, 245), radius=24, fill=(10, 14, 24, 195), outline=(*accent, 210), width=2)
-        draw.text((96, 199), step_label[:22], font=font_badge, fill=(*accent, 255))
+        # Floating top step & metric pills
+        sb = draw.textbbox((0, 0), step_label[:22], font=font_badge)
+        sb_w = min(460, (sb[2] - sb[0]) + 48)
+        _draw_rounded_rect(draw, (72, 185, 72 + sb_w, 245), radius=24, fill=(10, 14, 24, 195), outline=(*accent, 210), width=2)
+        draw.text((96, 197), step_label[:22], font=font_badge, fill=(*accent, 255))
 
         mb_bbox = draw.textbbox((0, 0), metric_badge[:18], font=font_badge)
-        mb_w = mb_bbox[2] - mb_bbox[0] + 44
+        mb_w = min(380, (mb_bbox[2] - mb_bbox[0]) + 44)
         _draw_rounded_rect(draw, (W - 72 - mb_w, 185, W - 72, 245), radius=24, fill=(*accent, 245))
-        draw.text((W - 72 - mb_w + 22, 199), metric_badge[:18], font=font_badge, fill=(10, 14, 20, 255))
+        draw.text((W - 72 - mb_w + 22, 197), metric_badge[:18], font=font_badge, fill=(10, 14, 20, 255))
 
-        # Lower-third glass editorial overlay (sits cleanly above bottom animated captions!)
+        # Lower-third glass editorial overlay above subtitle safe-zone
         _draw_rounded_rect(
             draw,
-            (64, 1130, W - 64, 1485),
+            (64, 1110, W - 64, 1470),
             radius=34,
-            fill=(10, 14, 24, 195),
-            outline=(*accent, 175),
+            fill=(10, 14, 24, 198),
+            outline=(*accent, 180),
             width=3,
         )
-        h_lines = textwrap.wrap(headline, width=24)[:2]
-        hy = 1160
+        h_lines = textwrap.wrap(headline, width=25)[:2]
+        hy = 1142
         for line in h_lines:
             draw.text((104, hy), line, font=font_card_head, fill=(255, 255, 255, 255))
-            hy += 66
+            hy += 64
 
-        bullets = scene.get("bullet_points", [])[:2]
-        by = max(1300, hy + 14)
+        by = max(1286, hy + 16)
         for b in bullets:
             draw.ellipse((104, by + 10, 128, by + 34), fill=(*accent, 255))
-            draw.text((146, by), str(b)[:40], font=font_bullet, fill=(235, 242, 252, 245))
+            draw.text((146, by), b[:42], font=font_bullet, fill=(238, 244, 252, 245))
             by += 54
 
-        # Progress dots above bottom caption safe area
-        dot_y = 1520
+        # Progress stepper dots
+        dot_y = 1505
         total_w = total_scenes * 46
         dx_start = (W - total_w) // 2
         for i in range(total_scenes):
@@ -407,88 +747,70 @@ async def render_scene_frame(
             if i == scene_idx:
                 draw.rounded_rectangle((dx - 6, dot_y, dx + 34, dot_y + 12), radius=6, fill=(*accent, 255))
             else:
-                draw.ellipse((dx + 6, dot_y, dx + 18, dot_y + 12), fill=(255, 255, 255, 110))
+                draw.ellipse((dx + 6, dot_y, dx + 18, dot_y + 12), fill=(255, 255, 255, 115))
 
         img = _composite_brand_logo(img, settings, is_cover=False)
         img.convert("RGB").save(out_path, "PNG", optimize=True)
-        return {"path": str(out_path), "source": rendered_source, "width": W, "height": H}
+        return {"scene": scene_idx + 1, "source": rendered_source, "path": str(out_path)}
 
-    # LOCAL BUILT-IN STYLE MODE (Motion Cards / Blocky 3D / Stick Figures / Linocut / Mascot Cats)
-    img = Image.new("RGBA", (W, H), (10, 12, 18, 255))
+    # 2. DYNAMIC MULTI-THEME CINEMATIC STUDIO ENGINE (Unique theme per video + 5 distinct layouts per scene!)
+    theme = _pick_video_theme(reel_title, style, scene_idx)
+    img = _create_cinematic_backdrop(theme, accent, scene_idx)
     draw = ImageDraw.Draw(img, "RGBA")
 
-    # Subtle radial glow behind main card
-    glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    gdraw = ImageDraw.Draw(glow, "RGBA")
-    gdraw.ellipse((140, 260, W - 140, 1180), fill=(accent[0], accent[1], accent[2], 32))
-    glow = glow.filter(ImageFilter.GaussianBlur(radius=95))
-    img = Image.alpha_composite(img, glow)
-    draw = ImageDraw.Draw(img, "RGBA")
+    _draw_top_handle(draw, handle, accent)
 
-    # Subtle grid lines
-    for gx in range(0, W, 90):
-        draw.line([(gx, 0), (gx, H)], fill=(255, 255, 255, 8), width=1)
-    for gy in range(0, H, 90):
-        draw.line([(0, gy), (W, gy)], fill=(255, 255, 255, 8), width=1)
-
-    # Top pill handle
-    draw.ellipse((W - 350, 92, W - 334, 108), fill=(*accent, 255))
-    draw.text((W - 320, 82), handle.upper(), font=font_small, fill=(210, 220, 235, 220))
-
-    # Top Reel Title (wrapped max 2 lines)
-    wrapped_title = textwrap.wrap(reel_title.upper() if language == "en" else reel_title, width=28)[:2]
-    ty = 155
+    # Top Reel Title (wrapped max 2 lines with proper Bengali font!)
+    title_str = reel_title.upper() if eff_lang == "en" else reel_title
+    wrapped_title = textwrap.wrap(title_str, width=28)[:2]
+    ty = 165
     for line in wrapped_title:
         bbox = draw.textbbox((0, 0), line, font=font_title)
         lw = bbox[2] - bbox[0]
-        draw.text(((W - lw) // 2, ty), line, font=font_title, fill=(250, 252, 255, 255))
+        draw.text(((W - lw) // 2, ty), line, font=font_title, fill=theme["ink"])
         ty += 58
 
-    # Main glowing workflow card container
-    card_box = (72, 315, W - 72, 1290)
+    # Modern Frosted Studio Card (distinct theme palette & clean modern proportions)
+    card_box = (68, 315, W - 68, 1295)
     _draw_rounded_rect(
         draw,
         card_box,
         radius=38,
-        fill=(18, 22, 32, 245),
-        outline=(accent[0], accent[1], accent[2], 190),
-        width=4,
+        fill=theme["card_bg"],
+        outline=(*accent, 185),
+        width=3,
     )
 
-    # Connector node pins left/right
-    draw.ellipse((56, 785, 88, 817), fill=(*accent, 255))
-    draw.ellipse((W - 88, 785, W - 56, 817), fill=(*accent, 255))
+    # Step pill + metric badge
+    sb = draw.textbbox((0, 0), step_label[:22], font=font_badge)
+    sb_w = min(460, (sb[2] - sb[0]) + 48)
+    _draw_rounded_rect(draw, (112, 358, 112 + sb_w, 420), radius=20, fill=theme["panel_bg"], outline=(*theme["orb_a"], 175), width=2)
+    draw.text((136, 371), step_label[:22], font=font_badge, fill=(*accent, 255))
 
-    # Step pill + metric badge at top of card
-    _draw_rounded_rect(draw, (116, 360, 480, 422), radius=18, fill=(28, 35, 48, 255), outline=(70, 85, 110, 200), width=2)
-    draw.text((140, 374), step_label, font=font_badge, fill=(*accent, 255))
-
-    mb_bbox = draw.textbbox((0, 0), metric_badge, font=font_badge)
-    mb_w = mb_bbox[2] - mb_bbox[0] + 44
-    _draw_rounded_rect(draw, (W - 116 - mb_w, 360, W - 116, 422), radius=24, fill=(*accent, 255))
-    draw.text((W - 116 - mb_w + 22, 374), metric_badge, font=font_badge, fill=(10, 14, 20, 255))
+    mb_bbox = draw.textbbox((0, 0), metric_badge[:18], font=font_badge)
+    mb_w = min(360, (mb_bbox[2] - mb_bbox[0]) + 44)
+    _draw_rounded_rect(draw, (W - 112 - mb_w, 358, W - 112, 420), radius=22, fill=(*accent, 255))
+    draw.text((W - 112 - mb_w + 22, 371), metric_badge[:18], font=font_badge, fill=(10, 14, 20, 255))
 
     # Card headline
-    h_lines = textwrap.wrap(headline, width=24)[:2]
-    hy = 458
+    h_lines = textwrap.wrap(headline, width=25)[:2]
+    hy = 456
     for line in h_lines:
-        draw.text((118, hy), line, font=font_card_head, fill=(255, 255, 255, 255))
+        draw.text((112, hy), line, font=font_card_head, fill=theme["ink"])
         hy += 64
 
-    # Visual stage area inside card
-    stage_box = (116, 610, W - 116, 985)
-    _draw_rounded_rect(draw, stage_box, radius=26, fill=(12, 16, 24, 255), outline=(45, 56, 76, 220), width=2)
-    _draw_style_artwork(draw, style, scene_idx, accent, W // 2, (stage_box[1] + stage_box[3]) // 2)
+    # Story-driven per-scene infographic stage (NEVER identical across scenes!)
+    stage_box = (112, 608, W - 112, 988)
+    _draw_rounded_rect(draw, stage_box, radius=28, fill=(8, 13, 24, 185), outline=(255, 255, 255, 36), width=2)
+    _draw_scene_visual_stage(draw, style, scene_idx, accent, theme, stage_box, metric_badge, eff_lang)
 
-    # Bullet rows inside bottom of card
-    bullets = scene.get("bullet_points", [])[:2]
-    by = 1020
+    # Crisp bullet points
+    by = 1022
     for b in bullets:
-        _draw_rounded_rect(draw, (116, by, W - 116, by + 84), radius=20, fill=(24, 30, 42, 255), outline=(55, 68, 92, 180), width=2)
-        # Checkmark badge
-        draw.ellipse((142, by + 22, 182, by + 62), fill=(*accent, 255))
-        draw.line([(153, by + 42), (160, by + 50), (173, by + 33)], fill=(10, 14, 20, 255), width=5)
-        draw.text((206, by + 21), str(b)[:40], font=font_bullet, fill=(235, 242, 250, 255))
+        _draw_rounded_rect(draw, (112, by, W - 112, by + 86), radius=22, fill=theme["panel_bg"], outline=(255, 255, 255, 32), width=2)
+        draw.ellipse((138, by + 23, 178, by + 63), fill=(*accent, 255))
+        draw.line([(149, by + 43), (156, by + 51), (169, by + 34)], fill=(10, 14, 20, 255), width=5)
+        draw.text((202, by + 22), b[:42], font=font_bullet, fill=theme["ink"])
         by += 106
 
     # Progress stepper dots beneath card (leaves clean space at y=1400..1720 for kinetic captions!)
@@ -500,10 +822,9 @@ async def render_scene_frame(
         if i == scene_idx:
             _draw_rounded_rect(draw, (dx, dot_y, dx + 40, dot_y + 14), radius=7, fill=(*accent, 255))
         else:
-            _draw_rounded_rect(draw, (dx + 8, dot_y, dx + 32, dot_y + 14), radius=7, fill=(55, 65, 85, 255))
+            _draw_rounded_rect(draw, (dx + 8, dot_y, dx + 32, dot_y + 14), radius=7, fill=(255, 255, 255, 70))
 
     # Footer micro-badge (or Brand Slogan + Website/Contact on final scene when enabled!)
-    footer_font = _load_font(24, bold=False, language=language)
     show_outro = (settings.get("show_brand_outro", "true") or "true").lower() == "true"
     slogan = (settings.get("brand_slogan") or "").strip()
     website = (settings.get("brand_website") or "").strip()
@@ -512,17 +833,20 @@ async def render_scene_frame(
 
     if is_last and show_outro and (slogan or website or phone):
         line1 = slogan[:54] if slogan else (settings.get("brand_name") or handle)
+        f_out1 = _load_font(26, bold=True, language=eff_lang, text=line1)
         contact_bits = [x for x in (website.replace("https://", "").replace("http://", ""), phone) if x]
         line2 = "  ·  ".join(contact_bits)[:64]
-        fb1 = draw.textbbox((0, 0), line1, font=footer_font)
-        draw.text(((W - (fb1[2] - fb1[0])) // 2, 1790), line1, font=footer_font, fill=(*accent, 235))
+        fb1 = draw.textbbox((0, 0), line1, font=f_out1)
+        draw.text(((W - (fb1[2] - fb1[0])) // 2, 1785), line1, font=f_out1, fill=(*accent, 240))
         if line2:
-            fb2 = draw.textbbox((0, 0), line2, font=_load_font(22, bold=False, language="en"))
-            draw.text(((W - (fb2[2] - fb2[0])) // 2, 1830), line2, font=_load_font(22, bold=False, language="en"), fill=(200, 212, 230, 215))
+            f_out2 = _load_font(22, bold=False, language="en")
+            fb2 = draw.textbbox((0, 0), line2, font=f_out2)
+            draw.text(((W - (fb2[2] - fb2[0])) // 2, 1828), line2, font=f_out2, fill=theme["muted"])
     else:
-        footer_text = f"SCENE {scene_idx + 1}/{total_scenes}  ·  {style.upper().replace('_', ' ')}  ·  {handle.upper()}"
-        fb = draw.textbbox((0, 0), footer_text, font=_load_font(24, bold=False, language="en"))
-        draw.text(((W - (fb[2] - fb[0])) // 2, 1815), footer_text, font=_load_font(24, bold=False, language="en"), fill=(120, 135, 160, 180))
+        footer_text = f"SCENE {scene_idx + 1}/{total_scenes}  ·  {theme['name'].replace('_', ' ').upper()}  ·  {handle.upper()[:22]}"
+        f_foot = _load_font(22, bold=False, language="en")
+        fb = draw.textbbox((0, 0), footer_text, font=f_foot)
+        draw.text(((W - (fb[2] - fb[0])) // 2, 1815), footer_text, font=f_foot, fill=(200, 212, 232, 165))
 
     img = _composite_brand_logo(img, settings, is_cover=False)
     img.convert("RGB").save(out_path, "PNG", optimize=True)
@@ -539,58 +863,55 @@ def render_cover_thumbnail(
 ) -> Path:
     accent = _hex_to_rgb(settings.get("accent_color", "#C8FF00"))
     handle = settings.get("brand_handle", "@REELFORGE.AI")
+    eff_lang = "bn" if (language == "bn" or _has_bengali(f"{cover_headline} {topic}")) else "en"
+    theme = _pick_video_theme(topic or cover_headline, style, 0)
 
     hero_bg = out_path.parent / "hero_ai_bg.png"
     if hero_bg.is_file():
         with Image.open(hero_bg) as h_im:
             img = ImageOps.fit(h_im.convert("RGBA"), (W, H), method=Image.Resampling.LANCZOS)
-        # Rich dark cinema scrim so cover headline is super legible
-        scrim = Image.new("RGBA", (W, H), (8, 12, 22, 125))
+        scrim = Image.new("RGBA", (W, H), (8, 12, 22, 130))
         img = Image.alpha_composite(img, scrim)
         img = _apply_vertical_vignette(img)
         draw = ImageDraw.Draw(img, "RGBA")
     else:
-        img = Image.new("RGBA", (W, H), (10, 12, 18, 255))
-        glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-        ImageDraw.Draw(glow, "RGBA").ellipse((80, 420, W - 80, 1480), fill=(accent[0], accent[1], accent[2], 45))
-        glow = glow.filter(ImageFilter.GaussianBlur(radius=110))
-        img = Image.alpha_composite(img, glow)
+        img = _create_cinematic_backdrop(theme, accent, 0)
         draw = ImageDraw.Draw(img, "RGBA")
+        _draw_rounded_rect(draw, (64, 240, W - 64, H - 260), radius=46, fill=theme["card_bg"], outline=(*accent, 220), width=4)
 
-        _draw_rounded_rect(draw, (64, 240, W - 64, H - 260), radius=46, fill=(16, 20, 30, 235), outline=(*accent, 220), width=5)
+    font_tag = _load_font(30, bold=True, language="en")
+    font_big = _load_font(78, bold=True, language=eff_lang, text=cover_headline)
+    font_sub = _load_font(36, bold=False, language=eff_lang, text=topic)
 
-    font_tag = _load_font(32, bold=True, language="en")
-    font_big = _load_font(84, bold=True, language=language)
-    font_sub = _load_font(38, bold=False, language=language)
-
-    _draw_rounded_rect(draw, (330, 320, W - 330, 386), radius=30, fill=(*accent, 255))
-    tb = draw.textbbox((0, 0), handle.upper(), font=font_tag)
-    draw.text(((W - (tb[2] - tb[0])) // 2, 334), handle.upper(), font=font_tag, fill=(10, 14, 20, 255))
+    clean_h = handle.upper()[:22]
+    tb = draw.textbbox((0, 0), clean_h, font=font_tag)
+    pill_w = min(560, (tb[2] - tb[0]) + 72)
+    _draw_rounded_rect(draw, ((W - pill_w) // 2, 315, (W + pill_w) // 2, 382), radius=30, fill=(*accent, 255))
+    draw.text(((W - (tb[2] - tb[0])) // 2, 329), clean_h, font=font_tag, fill=(10, 14, 20, 255))
 
     if not hero_bg.is_file():
-        _draw_style_artwork(draw, style, 0, accent, W // 2, 650)
+        _draw_scene_visual_stage(draw, style, 0, accent, theme, (130, 445, W - 130, 810), "WATCH NOW", eff_lang)
 
-    lines = textwrap.wrap(cover_headline, width=15)[:3]
-    cy = 910
+    lines = textwrap.wrap(cover_headline, width=16)[:3]
+    cy = 890
     for line in lines:
         lb = draw.textbbox((0, 0), line, font=font_big)
         draw.text(((W - (lb[2] - lb[0])) // 2, cy), line, font=font_big, fill=(255, 255, 255, 255))
-        cy += 106
+        cy += 102
 
-    sub_lines = textwrap.wrap(topic, width=32)[:2]
-    sy = cy + 40
+    sub_lines = textwrap.wrap(topic, width=30)[:2]
+    sy = cy + 36
     for line in sub_lines:
         sb = draw.textbbox((0, 0), line, font=font_sub)
-        draw.text(((W - (sb[2] - sb[0])) // 2, sy), line, font=font_sub, fill=(185, 198, 220, 235))
-        sy += 54
+        draw.text(((W - (sb[2] - sb[0])) // 2, sy), line, font=font_sub, fill=theme["muted"])
+        sy += 52
 
-    # Optional Brand Slogan & Website strip at bottom of cover card
     if (settings.get("show_brand_outro", "true") or "true").lower() == "true":
         slogan = (settings.get("brand_slogan") or "").strip()
         if slogan:
-            s_font = _load_font(30, bold=True, language=language)
+            s_font = _load_font(28, bold=True, language=eff_lang, text=slogan)
             sb = draw.textbbox((0, 0), slogan[:48], font=s_font)
-            draw.text(((W - (sb[2] - sb[0])) // 2, H - 355), slogan[:48], font=s_font, fill=(*accent, 235))
+            draw.text(((W - (sb[2] - sb[0])) // 2, H - 355), slogan[:48], font=s_font, fill=(*accent, 240))
 
     img = _composite_brand_logo(img, settings, is_cover=True)
     img.convert("RGB").save(out_path, "PNG", optimize=True)

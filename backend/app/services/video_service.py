@@ -193,10 +193,31 @@ def compose_vertical_reel(
         frames = max(fps, int(round(dur * fps)))
         clip_path = work_dir / f"scene_clip_{idx + 1}.mp4"
         if ken_burns:
-            zoom_expr = "min(zoom+0.0005,1.06)" if idx % 2 == 0 else "if(lte(zoom,1.0),1.05,max(1.001,zoom-0.0004))"
+            # Vary dynamic camera choreography per scene so every clip feels alive & professionally edited!
+            mode_idx = idx % 4
+            if mode_idx == 0:
+                # Subtle punch-in zoom centered
+                zoom_expr = "min(zoom+0.00055,1.07)"
+                x_expr = "iw/2-(iw/zoom/2)"
+                y_expr = "ih/2-(ih/zoom/2)"
+            elif mode_idx == 1:
+                # Gentle smooth pan left -> right at slight zoom
+                zoom_expr = "1.06"
+                x_expr = f"min(iw-iw/zoom,(on/{max(1, frames)})*(iw-iw/zoom))"
+                y_expr = "ih/2-(ih/zoom/2)"
+            elif mode_idx == 2:
+                # Smooth zoom-out reveal
+                zoom_expr = "if(lte(zoom,1.0),1.07,max(1.002,zoom-0.0005))"
+                x_expr = "iw/2-(iw/zoom/2)"
+                y_expr = "ih/2-(ih/zoom/2)"
+            else:
+                # Gentle smooth pan right -> left
+                zoom_expr = "1.06"
+                x_expr = f"max(0,(1-on/{max(1, frames)})*(iw-iw/zoom))"
+                y_expr = "ih/2-(ih/zoom/2)"
             vf = (
                 f"scale={overscan_w}:{overscan_h}:force_original_aspect_ratio=increase,crop={overscan_w}:{overscan_h},"
-                f"zoompan=z='{zoom_expr}':d={frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s={out_w}x{out_h}:fps={fps},"
+                f"zoompan=z='{zoom_expr}':d={frames}:x='{x_expr}':y='{y_expr}':s={out_w}x{out_h}:fps={fps},"
                 f"format=yuv420p"
             )
         else:

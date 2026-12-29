@@ -13,11 +13,15 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     TZ=Asia/Dhaka
 
-# Install FFmpeg & full Latin + Bengali fonts for Pillow frames and libass captions
+# Install FFmpeg, Raqm/HarfBuzz (for proper Bengali conjunct shaping in Pillow) & Latin + Bengali fonts
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ffmpeg \
     fontconfig \
+    libraqm0 \
+    libharfbuzz0b \
+    libfribidi0 \
     fonts-dejavu-core \
+    fonts-lohit-beng-bengali \
     fonts-noto-core \
     fonts-noto-extra \
     curl \
