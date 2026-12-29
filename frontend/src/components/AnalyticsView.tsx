@@ -32,6 +32,7 @@ import {
 import { api } from '../api';
 import type { LessonItem, ReelItem } from '../types';
 import { ChartTooltip } from './ui/ChartTooltip';
+import { IntelligenceEvolutionHub } from './ui/IntelligenceEvolutionHub';
 import { Select2 } from './ui/Select2';
 import { PLATFORM_META, SocialBadgeIcon } from './ui/SocialIcons';
 import { useSwal } from './ui/SweetAlert';
@@ -229,48 +230,8 @@ export const AnalyticsView: React.FC<Props> = ({ reels, lessons, settingsMap, th
 
   return (
     <div className="space-y-6 animate-fade-up">
-      {/* Live Social Metrics Auto-Sync Banner */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-[#10141F] px-5 py-3.5">
-        <div className="flex items-center gap-2.5">
-          <span className="h-2.5 w-2.5 rounded-full bg-emerald-400 animate-pulse" />
-          <div>
-            <div className="text-xs font-extrabold text-white">
-              {langUI === 'bn' ? 'লাইভ সোশ্যাল অ্যানালিটিক্স সিঙ্ক (+3d Auto-Loop)' : 'Live Social Metrics Auto-Sync (+3d Smart Loop)'}
-            </div>
-            <div className="text-[11px] text-slate-400">
-              {langUI === 'bn'
-                ? 'কানেক্টেড Facebook, Instagram ও YouTube থেকে লাইভ ভিউ, শেয়ার ও লেসন টেনে আনে'
-                : 'Pulls live views & engagement from connected Facebook, Instagram & YouTube channels automatically'}
-            </div>
-          </div>
-        </div>
-        <button
-          type="button"
-          disabled={syncingLive}
-          onClick={async () => {
-            setSyncingLive(true);
-            try {
-              const res = await api.syncLiveMetrics();
-              swal.toast(res.message, res.connected_sources.length ? 'success' : 'info');
-              onRefreshAll();
-            } catch (err) {
-              swal.toast(err instanceof Error ? err.message : 'Sync failed', 'danger');
-            } finally {
-              setSyncingLive(false);
-            }
-          }}
-          className="glow-lime inline-flex items-center gap-1.5 rounded-xl bg-[#C8FF00] px-4 py-2 text-xs font-extrabold text-slate-950 hover:bg-[#d8ff40] disabled:opacity-60 cursor-pointer"
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${syncingLive ? 'animate-spin' : ''}`} />
-          {syncingLive
-            ? langUI === 'bn'
-              ? 'সিঙ্ক হচ্ছে...'
-              : 'Syncing...'
-            : langUI === 'bn'
-            ? 'লাইভ মেট্রিক্স সিঙ্ক করুন'
-            : 'Sync Live Metrics'}
-        </button>
-      </div>
+      {/* Graphical 5-Stage 3-Day Dual-Analytics & Hermes Auto-Skill Evolution Hub */}
+      <IntelligenceEvolutionHub theme={theme} langUI={langUI} onCompleted={onRefreshAll} />
 
       {/* Top 4 Visual Metric Pills */}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">

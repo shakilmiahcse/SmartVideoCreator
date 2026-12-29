@@ -381,15 +381,31 @@ async def _run_scheduler_tick(tick_count: int) -> None:
                 except Exception as exc:
                     _record_run(uid, "daily_autopilot", today_str, "failed", str(exc)[:200])
 
-        # 5. Daily Live Metrics Sync (runs at 21:00 if enabled)
+        # 5. Daily Live Metrics Sync + 3-Day Dual-Analytics & Hermes Auto-Skill Evolution (runs at 21:00)
         if (
             settings.get("live_metrics_auto_sync", "true").lower() == "true"
             and hhmm == "21:00"
             and not _has_run_today(uid, "daily_metrics_sync", today_str)
         ):
             try:
-                res = await sync_live_metrics_for_user(uid)
-                _record_run(uid, "daily_metrics_sync", today_str, "completed", res.get("message", "Synced"))
+                ws = ensure_user_default_workspace(uid)
+                from app.services.intelligence_service import create_intelligence_run, execute_three_day_intelligence
+
+                # Every 3rd day run full Dual-Analytics (Own + Growing Brands) + Hermes Auto-Skill Evolution in 1 batch call!
+                if now_dt.day % 3 == 0:
+                    irid = create_intelligence_run(uid, ws["id"])
+                    ires = await execute_three_day_intelligence(irid, uid, ws["id"], force=False)
+                    sum_d = ires.get("summary") or {}
+                    _record_run(
+                        uid,
+                        "daily_metrics_sync",
+                        today_str,
+                        "completed" if ires.get("status") == "completed" else "failed",
+                        f"3-Day Dual Loop + Hermes Skill Evolve: +{sum_d.get('added_hooks', 0)} hooks, +{sum_d.get('added_topics', 0)} topics",
+                    )
+                else:
+                    res = await sync_live_metrics_for_user(uid, ws["id"])
+                    _record_run(uid, "daily_metrics_sync", today_str, "completed", res.get("message", "Synced"))
             except Exception:
                 pass
 

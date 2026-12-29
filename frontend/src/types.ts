@@ -119,6 +119,63 @@ export interface AgentModelRoute {
   using_fallback: boolean;
 }
 
+export interface IntelligenceStage {
+  key: string;
+  num: string;
+  label: string;
+  bn: string;
+  status: 'pending' | 'running' | 'completed' | 'failed';
+  metric: string;
+  detail: string;
+}
+
+export interface CompetitorBrand {
+  id: string;
+  handle: string;
+  platform: string;
+  focus: string;
+  enabled: boolean;
+}
+
+export interface SkillEvolutionItem {
+  id: number;
+  skill_id: string;
+  skill_name: string;
+  action: 'create' | 'update' | 'rolled_back';
+  version_before: number;
+  version_after: number;
+  old_instruction: string;
+  new_instruction: string;
+  reason: string;
+  win_rate_pct: number;
+  applied: number | boolean;
+  created_at: string;
+}
+
+export interface IntelligenceRun {
+  id: number;
+  status: 'running' | 'completed' | 'failed';
+  current_stage: number;
+  progress: number;
+  steps: IntelligenceStage[];
+  summary: Record<string, any>;
+  tokens_in: number;
+  tokens_out: number;
+  tokens_saved_pct: number;
+  estimated_cost_usd: number;
+  engine_used: string;
+  skipped_unchanged: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface IntelligenceOverview {
+  latest_run: IntelligenceRun | null;
+  evolutions: SkillEvolutionItem[];
+  brands: CompetitorBrand[];
+  auto_evolve_mode: string;
+}
+
 export interface HealthData {
   status: string;
   ffmpeg_available: boolean;

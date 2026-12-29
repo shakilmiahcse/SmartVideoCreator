@@ -32,6 +32,10 @@ interface SkillEntry {
   name: string;
   enabled: boolean;
   instruction: string;
+  version?: number;
+  origin?: string;
+  win_rate_pct?: number;
+  previous_instruction?: string;
 }
 
 interface SourceEntry {
@@ -356,6 +360,16 @@ export const AgentBrainStudio: React.FC<Props> = ({
                         className="h-4 w-4 accent-[#C8FF00]"
                       />
                       <span className="truncate text-xs font-extrabold text-white">{sk.name}</span>
+                      {(sk.version || 1) > 1 && (
+                        <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[9px] font-extrabold text-emerald-400">
+                          v{sk.version}
+                        </span>
+                      )}
+                      {sk.origin === 'auto_evolved' && (
+                        <span className="rounded bg-[#C8FF00]/15 px-1.5 py-0.5 text-[9px] font-extrabold text-[#C8FF00]">
+                          Auto-Evolved
+                        </span>
+                      )}
                     </label>
                     <button
                       type="button"

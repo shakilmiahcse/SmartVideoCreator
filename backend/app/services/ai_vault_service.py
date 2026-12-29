@@ -45,10 +45,10 @@ PROVIDER_CATALOG: Dict[str, Dict[str, Any]] = {
         "docs_url": "https://openrouter.ai/keys",
         "models": {
             "text": [
-                {"id": "google/gemini-2.5-flash", "label": "Gemini 2.5 Flash via OpenRouter (Best Value)"},
-                {"id": "anthropic/claude-sonnet-4", "label": "Claude Sonnet 4 via OpenRouter (Best Scripts)"},
-                {"id": "openai/gpt-4o-mini", "label": "GPT-4o Mini via OpenRouter (Fast & Cheap)"},
-                {"id": "deepseek/deepseek-chat-v3-0324", "label": "DeepSeek V3 via OpenRouter (Ultra Low Cost)"},
+                {"id": "deepseek/deepseek-v4.1-flash-1214", "label": "DeepSeek V4.1 Flash-1214 ($0.02/1M · Lowest Cost)"},
+                {"id": "google/gemini-3.5-flash-lite", "label": "Gemini 3.5 Flash-Lite via OpenRouter (Fast Fallback)"},
+                {"id": "anthropic/claude-sonnet-4", "label": "Claude Sonnet via OpenRouter (Best Creative Hooks)"},
+                {"id": "openai/gpt-4o-mini", "label": "GPT-4o Mini via OpenRouter"},
                 {"id": "meta-llama/llama-3.3-70b-instruct", "label": "Llama 3.3 70B via OpenRouter"},
             ],
         },

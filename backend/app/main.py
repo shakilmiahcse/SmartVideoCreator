@@ -85,6 +85,12 @@ from app.services.ai_vault_service import (
     utc_iso,
     verify_dynamic_credential,
 )
+from app.services.intelligence_service import (
+    create_intelligence_run,
+    execute_three_day_intelligence,
+    get_intelligence_overview,
+    rollback_skill_evolution,
+)
 from app.services.llm_service import generate_analytics_feedback, resolve_active_llm, resolve_agent_model_map, test_llm_provider
 from app.services.pipeline_service import execute_reel_pipeline, rerender_reel_from_saved_script
 from app.services.publisher_service import (
@@ -770,6 +776,93 @@ async def api_sync_live_metrics(
     return await sync_live_metrics_for_user(user["id"], ws_id)
 
 
+# ---------------- 3-DAY DUAL-ANALYTICS & HERMES AUTO-SKILL EVOLUTION ---------------- #
+class BrandWatchlistInput(BaseModel):
+    brands: List[Dict[str, Any]]
+
+
+@app.get("/api/intelligence/overview")
+async def api_intelligence_overview(
+    request: Request,
+    user: Dict[str, Any] = Depends(require_approved_user),
+) -> Dict[str, Any]:
+    ws_id = _get_workspace_id(request, user)
+    return get_intelligence_overview(user["id"], ws_id)
+
+
+@app.post("/api/intelligence/run")
+async def api_intelligence_run(
+    request: Request,
+    background_tasks: BackgroundTasks,
+    user: Dict[str, Any] = Depends(require_approved_user),
+) -> Dict[str, Any]:
+    ws_id = _get_workspace_id(request, user)
+    run_id = create_intelligence_run(user["id"], ws_id)
+    background_tasks.add_task(execute_three_day_intelligence, run_id, user["id"], ws_id, True)
+    return {"run_id": run_id, "status": "running"}
+
+
+@app.get("/api/intelligence/runs/{run_id}")
+async def api_intelligence_run_status(
+    run_id: int,
+    user: Dict[str, Any] = Depends(require_approved_user),
+) -> Dict[str, Any]:
+    conn = get_connection()
+    row = conn.execute(
+        "SELECT * FROM intelligence_runs WHERE id = ? AND user_id = ?",
+        (run_id, user["id"]),
+    ).fetchone()
+    conn.close()
+    if not row:
+        raise HTTPException(status_code=404, detail="Intelligence run not found")
+    d = dict(row)
+    try:
+        d["steps"] = json.loads(d.pop("steps_json") or "[]")
+    except Exception:
+        d["steps"] = []
+    try:
+        d["summary"] = json.loads(d.pop("summary_json") or "{}")
+    except Exception:
+        d["summary"] = {}
+    return d
+
+
+@app.post("/api/intelligence/brands")
+async def api_intelligence_save_brands(
+    body: BrandWatchlistInput,
+    user: Dict[str, Any] = Depends(require_approved_user),
+) -> Dict[str, Any]:
+    clean = []
+    for idx, b in enumerate(body.brands[:12]):
+        handle = str(b.get("handle") or "").strip()
+        if not handle:
+            continue
+        if not handle.startswith("@") and " " not in handle:
+            handle = f"@{handle}"
+        clean.append(
+            {
+                "id": str(b.get("id") or f"brand_{idx + 1}_{uuid.uuid4().hex[:4]}"),
+                "handle": handle[:80],
+                "platform": str(b.get("platform") or "YouTube Shorts")[:40],
+                "focus": str(b.get("focus") or "Growing Niche Brand")[:80],
+                "enabled": bool(b.get("enabled", True)),
+            }
+        )
+    update_settings({"competitor_brands_json": json.dumps(clean, ensure_ascii=False)}, user_id=user["id"])
+    return {"ok": True, "brands": clean}
+
+
+@app.post("/api/intelligence/evolutions/{evo_id}/rollback")
+async def api_intelligence_rollback(
+    evo_id: int,
+    user: Dict[str, Any] = Depends(require_approved_user),
+) -> Dict[str, Any]:
+    res = rollback_skill_evolution(user["id"], evo_id)
+    if not res.get("ok"):
+        raise HTTPException(status_code=404, detail=res.get("message", "Rollback failed"))
+    return res
+
+
 # ---------------- N8N-STYLE EXECUTIONS & ERROR LOGS ---------------- #
 @app.get("/api/executions")
 async def list_executions(
@@ -1004,7 +1097,7 @@ async def save_ai_credential(
             updates["claude_model"] = body.default_model.strip()
         elif leg_ptype == "openai" and body.default_model.strip():
             updates["openai_model"] = body.default_model.strip()
-        upsert_settings(updates, user_id=user["id"])
+        update_settings(updates, user_id=user["id"])
     else:
         try:
             raw_list = json.loads(settings.get("ai_credentials_json") or "[]")
@@ -1034,7 +1127,7 @@ async def save_ai_credential(
                 break
         if not replaced:
             raw_list.append(record)
-        upsert_settings({"ai_credentials_json": json.dumps(raw_list, ensure_ascii=False)}, user_id=user["id"])
+        update_settings({"ai_credentials_json": json.dumps(raw_list, ensure_ascii=False)}, user_id=user["id"])
 
     fresh = get_all_settings(raw=True, user_id=user["id"])
     return {
@@ -1052,7 +1145,7 @@ async def delete_ai_credential(
     settings = get_all_settings(raw=True, user_id=user["id"])
     legacy_slot = next((row for row in LEGACY_KEY_MAP if row[0] == cred_id), None)
     if legacy_slot:
-        upsert_settings({legacy_slot[3]: ""}, user_id=user["id"])
+        update_settings({legacy_slot[3]: ""}, user_id=user["id"])
     else:
         try:
             raw_list = json.loads(settings.get("ai_credentials_json") or "[]")
@@ -1061,7 +1154,7 @@ async def delete_ai_credential(
         except Exception:
             raw_list = []
         raw_list = [c for c in raw_list if not (isinstance(c, dict) and c.get("id") == cred_id)]
-        upsert_settings({"ai_credentials_json": json.dumps(raw_list, ensure_ascii=False)}, user_id=user["id"])
+        update_settings({"ai_credentials_json": json.dumps(raw_list, ensure_ascii=False)}, user_id=user["id"])
 
     fresh = get_all_settings(raw=True, user_id=user["id"])
     return {

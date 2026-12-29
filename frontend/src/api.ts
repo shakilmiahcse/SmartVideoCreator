@@ -1,12 +1,15 @@
 import type {
   BackupItem,
+  AgentRoleRouting,
+  CompetitorBrand,
   DynamicAiCredential,
   HealthData,
   HookItem,
+  IntelligenceOverview,
+  IntelligenceRun,
   LessonItem,
   ProviderCatalogEntry,
   ReelItem,
-  AgentRoleRouting,
   ReelScene,
   ResearchOutlier,
   SchedulerRunItem,
@@ -166,6 +169,20 @@ export const api = {
       synced_at: string;
       message: string;
     }>('/api/analytics/sync-live', { method: 'POST' }),
+
+  // 3-Day Dual-Analytics & Hermes Skill Evolution
+  getIntelligenceOverview: () => request<IntelligenceOverview>('/api/intelligence/overview'),
+  startIntelligenceRun: () => request<{ run_id: number; status: string }>('/api/intelligence/run', { method: 'POST' }),
+  getIntelligenceRun: (runId: number) => request<IntelligenceRun>(`/api/intelligence/runs/${runId}`),
+  saveCompetitorBrands: (brands: CompetitorBrand[]) =>
+    request<{ ok: boolean; brands: CompetitorBrand[] }>('/api/intelligence/brands', {
+      method: 'POST',
+      body: JSON.stringify({ brands }),
+    }),
+  rollbackSkillEvolution: (evoId: number) =>
+    request<{ ok: boolean; message: string }>(`/api/intelligence/evolutions/${evoId}/rollback`, {
+      method: 'POST',
+    }),
 
   // Health
   getHealth: () => request<HealthData>('/api/health'),

@@ -280,6 +280,27 @@ DEFAULT_SETTINGS: Dict[str, Dict[str, Any]] = {
         "label": "Dynamic Knowledge Sources & Brand Facts",
         "recommended": "Injected into Writer & Fact-Check agents",
     },
+    "competitor_brands_json": {
+        "value": json.dumps(
+            [
+                {"id": "brand_1", "handle": "@LiamOttley", "platform": "YouTube Shorts", "focus": "AI Agents & Automation", "enabled": True},
+                {"id": "brand_2", "handle": "@MattWolfe", "platform": "YouTube Shorts", "focus": "AI Tools & Workflows", "enabled": True},
+                {"id": "brand_3", "handle": "@NickSaraev", "platform": "YouTube Shorts", "focus": "n8n & Business Systems", "enabled": True},
+            ],
+            ensure_ascii=False,
+        ),
+        "category": "strategy",
+        "secret": False,
+        "label": "Growing Brands & Competitor Watchlist",
+        "recommended": "Tracked every 3 days alongside own videos",
+    },
+    "skill_auto_evolve_mode": {
+        "value": "auto_apply",
+        "category": "strategy",
+        "secret": False,
+        "label": "Hermes Auto-Skill Evolution Mode",
+        "recommended": "auto_apply (Auto-updates & creates skills)",
+    },
     "enable_fact_check": {"value": "true", "category": "strategy", "secret": False, "label": "Auto Fact-Check & Claim Rewrite", "recommended": "Enabled"},
     "enable_frame_check": {"value": "true", "category": "strategy", "secret": False, "label": "AI Vision Frame QA Check", "recommended": "Enabled"},
 
@@ -563,6 +584,46 @@ MYSQL_TABLES_DDL = [
         INDEX idx_sruns_job (user_id, job_name, run_date)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     """,
+    """
+    CREATE TABLE IF NOT EXISTS skill_evolutions (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        user_id INT NOT NULL DEFAULT 1,
+        workspace_id INT NOT NULL DEFAULT 1,
+        skill_id VARCHAR(120) NOT NULL,
+        skill_name VARCHAR(191) NOT NULL,
+        action VARCHAR(32) NOT NULL DEFAULT 'updated',
+        version_before INT NOT NULL DEFAULT 1,
+        version_after INT NOT NULL DEFAULT 2,
+        old_instruction TEXT NULL,
+        new_instruction TEXT NOT NULL,
+        reason TEXT NULL,
+        win_rate_pct INT NOT NULL DEFAULT 0,
+        applied TINYINT(1) NOT NULL DEFAULT 1,
+        created_at VARCHAR(64) NOT NULL,
+        INDEX idx_skevo_ws (user_id, workspace_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS intelligence_runs (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        user_id INT NOT NULL DEFAULT 1,
+        workspace_id INT NOT NULL DEFAULT 1,
+        status VARCHAR(32) NOT NULL DEFAULT 'running',
+        current_stage INT NOT NULL DEFAULT 1,
+        progress INT NOT NULL DEFAULT 0,
+        steps_json LONGTEXT NULL,
+        summary_json LONGTEXT NULL,
+        tokens_in INT NOT NULL DEFAULT 0,
+        tokens_out INT NOT NULL DEFAULT 0,
+        tokens_saved_pct INT NOT NULL DEFAULT 0,
+        estimated_cost_usd DOUBLE NOT NULL DEFAULT 0,
+        engine_used VARCHAR(160) NOT NULL DEFAULT '',
+        skipped_unchanged TINYINT(1) NOT NULL DEFAULT 0,
+        created_at VARCHAR(64) NOT NULL,
+        updated_at VARCHAR(64) NOT NULL,
+        INDEX idx_intrun_ws (user_id, workspace_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    """,
 ]
 
 
@@ -737,6 +798,42 @@ def init_db() -> None:
                 used INTEGER NOT NULL DEFAULT 0,
                 created_at TEXT NOT NULL,
                 FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+            );
+
+            CREATE TABLE IF NOT EXISTS skill_evolutions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL DEFAULT 1,
+                workspace_id INTEGER NOT NULL DEFAULT 1,
+                skill_id TEXT NOT NULL,
+                skill_name TEXT NOT NULL,
+                action TEXT NOT NULL DEFAULT 'updated',
+                version_before INTEGER NOT NULL DEFAULT 1,
+                version_after INTEGER NOT NULL DEFAULT 2,
+                old_instruction TEXT NOT NULL DEFAULT '',
+                new_instruction TEXT NOT NULL,
+                reason TEXT NOT NULL DEFAULT '',
+                win_rate_pct INTEGER NOT NULL DEFAULT 0,
+                applied INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS intelligence_runs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL DEFAULT 1,
+                workspace_id INTEGER NOT NULL DEFAULT 1,
+                status TEXT NOT NULL DEFAULT 'running',
+                current_stage INTEGER NOT NULL DEFAULT 1,
+                progress INTEGER NOT NULL DEFAULT 0,
+                steps_json TEXT NOT NULL DEFAULT '[]',
+                summary_json TEXT NOT NULL DEFAULT '{}',
+                tokens_in INTEGER NOT NULL DEFAULT 0,
+                tokens_out INTEGER NOT NULL DEFAULT 0,
+                tokens_saved_pct INTEGER NOT NULL DEFAULT 0,
+                estimated_cost_usd REAL NOT NULL DEFAULT 0,
+                engine_used TEXT NOT NULL DEFAULT '',
+                skipped_unchanged INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
             );
 
             CREATE TABLE IF NOT EXISTS scheduler_runs (
