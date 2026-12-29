@@ -197,10 +197,18 @@ async def _call_single_text_credential(
                 except Exception as exc:
                     last_exc = exc
                     err_s = str(exc)
-                    # If response_schema caused a 400 on an older model, retry once without schema
-                    if response_schema is not None and attempt == 0 and ("schema" in err_s.lower() or "400" in err_s):
+                    err_low = err_s.lower()
+                    # If response_schema caused a 400 on a model, retry once without schema
+                    if response_schema is not None and attempt == 0 and ("schema" in err_low or "400" in err_s):
                         continue
-                    if "404" in err_s or "NOT_FOUND" in err_s or "no longer available" in err_s.lower():
+                    # On transient 503/high-demand/429/500 or 404/NOT_FOUND, seamlessly fail over to next Gemini model!
+                    if any(
+                        tok in err_low
+                        for tok in ("503", "unavailable", "high demand", "overloaded", "429", "resource_exhausted", "500", "404", "not_found", "no longer available")
+                    ):
+                        import asyncio
+
+                        await asyncio.sleep(0.6)
                         break
                     raise
         if last_exc:

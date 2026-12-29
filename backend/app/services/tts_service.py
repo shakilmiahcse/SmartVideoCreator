@@ -243,7 +243,7 @@ async def synthesize_scene_audio(
                 )
                 speech_rate = settings.get("tts_speech_rate") or "+4%"
                 dur, words = await _synthesize_edge_tts(text, voice, out_path, rate=speech_rate)
-                tag = f"edge_tts:{voice} ({speech_rate})" + (f" [fallback after {errors[0]}]" if errors else "")
+                tag = f"edge_tts:{voice} ({speech_rate})" + (f" [fallback after {' | '.join(errors[:2])[:180]}]" if errors else "")
                 return dur, words, tag
             except Exception as exc:
                 errors.append(f"edge_tts:{str(exc)[:40]}")

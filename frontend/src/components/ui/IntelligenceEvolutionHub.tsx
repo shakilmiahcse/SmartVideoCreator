@@ -2,8 +2,10 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Activity,
   ArrowUpRight,
+  Award,
   CheckCircle2,
   Cpu,
+  FileText,
   Filter,
   Globe,
   Layers,
@@ -95,7 +97,8 @@ export const IntelligenceEvolutionHub: React.FC<Props> = ({ theme, langUI, onCom
   const [overview, setOverview] = useState<IntelligenceOverview | null>(null);
   const [activeRun, setActiveRun] = useState<IntelligenceRun | null>(null);
   const [running, setRunning] = useState(false);
-  const [activeModal, setActiveModal] = useState<null | 'brands' | 'skills' | 'efficiency'>(null);
+  const [activeModal, setActiveModal] = useState<null | 'brands' | 'skills' | 'efficiency' | 'analysis_log'>(null);
+  const [selectedLogRunId, setSelectedLogRunId] = useState<number | null>(null);
   const [brandHandle, setBrandHandle] = useState('');
   const [brandFocus, setBrandFocus] = useState('');
   const [rollingBackId, setRollingBackId] = useState<number | null>(null);
@@ -276,21 +279,35 @@ export const IntelligenceEvolutionHub: React.FC<Props> = ({ theme, langUI, onCom
             </div>
           </div>
 
-          <button
-            type="button"
-            disabled={running}
-            onClick={handleRunNow}
-            className="glow-lime inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#C8FF00] px-4 text-xs font-extrabold whitespace-nowrap text-slate-950 hover:bg-[#d8ff40] disabled:opacity-60 cursor-pointer"
-          >
-            {running ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5 fill-slate-950" />}
-            <span>
-              {running
-                ? `${langUI === 'bn' ? 'বিশ্লেষণ চলছে' : 'Analyzing'} · ${activeRun?.progress || 12}%`
-                : langUI === 'bn'
-                ? 'এখনই অ্যানালাইসিস চালান'
-                : 'Run Smart Analysis'}
-            </span>
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedLogRunId(activeRun?.id || null);
+                setActiveModal('analysis_log');
+              }}
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-700 bg-[#0A0D14] px-3 text-xs font-bold whitespace-nowrap text-slate-200 hover:border-[#C8FF00]/60 hover:text-[#C8FF00] cursor-pointer"
+            >
+              <FileText className="h-3.5 w-3.5 text-[#C8FF00]" />
+              <span>{langUI === 'bn' ? 'বিশ্লেষণ লগ' : 'Analysis Log'}</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={running}
+              onClick={handleRunNow}
+              className="glow-lime inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#C8FF00] px-4 text-xs font-extrabold whitespace-nowrap text-slate-950 hover:bg-[#d8ff40] disabled:opacity-60 cursor-pointer"
+            >
+              {running ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5 fill-slate-950" />}
+              <span>
+                {running
+                  ? `${langUI === 'bn' ? 'বিশ্লেষণ চলছে' : 'Analyzing'} · ${activeRun?.progress || 12}%`
+                  : langUI === 'bn'
+                  ? 'এখনই অ্যানালাইসিস চালান'
+                  : 'Run Smart Analysis'}
+              </span>
+            </button>
+          </div>
         </div>
 
         {/* Animated Progress Ribbon */}
@@ -338,7 +355,18 @@ export const IntelligenceEvolutionHub: React.FC<Props> = ({ theme, langUI, onCom
                 return (
                   <div
                     key={st.key}
-                    className={`flex flex-col items-center rounded-2xl border px-2.5 py-3 text-center transition ${
+                    onClick={() => {
+                      if (idx === 0 || idx === 1) {
+                        setSelectedLogRunId(activeRun?.id || null);
+                        setActiveModal('analysis_log');
+                      } else if (idx === 4) {
+                        setActiveModal('skills');
+                      } else if (idx === 2 || idx === 3) {
+                        setActiveModal('efficiency');
+                      }
+                    }}
+                    title={langUI === 'bn' ? 'বিস্তারিত লগ দেখতে ক্লিক করুন' : 'Click to inspect details'}
+                    className={`flex flex-col items-center rounded-2xl border px-2.5 py-3 text-center transition cursor-pointer hover:border-[#C8FF00]/60 ${
                       isRun
                         ? 'border-[#C8FF00] bg-[#C8FF00]/12 animate-node-blink shadow-lg'
                         : isDone
@@ -663,6 +691,254 @@ export const IntelligenceEvolutionHub: React.FC<Props> = ({ theme, langUI, onCom
           )}
         </div>
       </DetailModal>
+
+      {/* ================= MODAL 4: TRANSPARENT ANALYSIS EVIDENCE LOG (OWN PRIORITIES + GROWING BRANDS) ================= */}
+      {(() => {
+        const recentRuns = overview?.recent_runs || (activeRun ? [activeRun] : []);
+        const logRun =
+          recentRuns.find((r) => r.id === selectedLogRunId) || activeRun || recentRuns[0] || null;
+        const logSum = (logRun?.summary || {}) as Record<string, any>;
+        const ownAnalyzed: Array<Record<string, any>> = Array.isArray(logSum.analyzed_own_reels)
+          ? logSum.analyzed_own_reels
+          : Array.isArray(logSum.own_top_hits)
+          ? logSum.own_top_hits.map((h: any, idx: number) => ({
+              id: idx + 1,
+              title: h.t || 'Own Video',
+              hook: h.h || '',
+              style: h.s || '',
+              views: h.v || 0,
+              eng_pct: h.eng || 0,
+              priority: 'top_performer',
+              reason: 'Selected top-performing video',
+            }))
+          : [];
+        const brandPostsAnalyzed: Array<Record<string, any>> = Array.isArray(logSum.analyzed_brand_posts)
+          ? logSum.analyzed_brand_posts
+          : Array.isArray(logSum.top_brand_outliers)
+          ? logSum.top_brand_outliers.map((b: any) => ({
+              channel: b.ch || '@creator',
+              title: b.t || '',
+              views: b.v || 0,
+              multiplier: b.x || 1,
+              platform: 'YouTube Shorts',
+              extracted_hook: '',
+            }))
+          : [];
+        const trackedList: Array<Record<string, any>> = Array.isArray(logSum.analyzed_brands_list)
+          ? logSum.analyzed_brands_list
+          : brands;
+
+        return (
+          <DetailModal
+            open={activeModal === 'analysis_log'}
+            onClose={() => setActiveModal(null)}
+            maxWidthClass="max-w-4xl"
+            badge="TRANSPARENT ANALYSIS LOG"
+            title={
+              langUI === 'bn'
+                ? 'গ্রোথ অ্যানালাইসিস লগ (নিজের প্রায়োরিটি ও গ্রোয়িং ব্র্যান্ড কন্টেন্ট)'
+                : 'Growth Analysis Log (Prioritized Own Videos & Growing Brand Content)'
+            }
+            subtitle={
+              langUI === 'bn'
+                ? 'প্রতিটি অ্যানালাইসিস রানে আপনার কোন ভিডিওকে গুরুত্ব দেওয়া হয়েছে এবং কোন কোন গ্রোয়িং ব্র্যান্ডের কন্টেন্ট পড়া হয়েছে তা এখানে দেখুন।'
+                : 'Exact audit trail of which own videos were prioritized and which growing brand videos were analyzed.'
+            }
+          >
+            <div className="space-y-4">
+              {/* Recent Runs Switcher */}
+              {recentRuns.length > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-[#0A0D14] px-3.5 py-2.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {recentRuns.slice(0, 5).map((r) => {
+                      const sel = logRun?.id === r.id;
+                      return (
+                        <button
+                          key={r.id}
+                          type="button"
+                          onClick={() => setSelectedLogRunId(r.id)}
+                          className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition cursor-pointer ${
+                            sel
+                              ? 'border-[#C8FF00] bg-[#C8FF00]/15 text-[#C8FF00]'
+                              : 'border-slate-800 bg-[#10141F] text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          Run #{r.id} · {(r.created_at || '').slice(0, 10)}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {logRun?.engine_used && (
+                    <span className="font-mono text-[10.5px] font-bold text-sky-400">
+                      Engine: {logRun.engine_used}
+                    </span>
+                  )}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                {/* BLOCK 1: OWN PRIORITIZED CONTENT */}
+                <div className="rounded-2xl border border-slate-800 bg-[#0A0D14] p-4 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs font-extrabold text-white">
+                      <Award className="h-4 w-4 text-[#C8FF00]" />
+                      <span>
+                        {langUI === 'bn'
+                          ? `নিজের যে কন্টেন্টগুলোতে গুরুত্ব দেওয়া হয়েছে (${ownAnalyzed.length})`
+                          : `Your Prioritized Videos (${ownAnalyzed.length})`}
+                      </span>
+                    </div>
+                    <span className="rounded-full bg-[#10141F] px-2 py-0.5 font-mono text-[10px] font-bold text-slate-300">
+                      Avg {fmtCompact(Number(logSum.own_avg_views || 0))} views
+                    </span>
+                  </div>
+
+                  {ownAnalyzed.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-slate-800 p-4 text-center text-xs text-slate-400">
+                      {langUI === 'bn'
+                        ? 'নতুন অ্যানালাইসিস চালালে আপনার প্রায়োরিটি ভিডিওর তালিকা এখানে জমা হবে।'
+                        : 'Run Smart Analysis to log prioritized own videos here.'}
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5 max-h-80 overflow-y-auto pr-1">
+                      {ownAnalyzed.map((item, idx) => {
+                        const isTop = item.priority === 'top_performer';
+                        const isLow = item.priority === 'needs_improvement';
+                        return (
+                          <div
+                            key={`${item.id}-${idx}`}
+                            className="rounded-xl border border-slate-800 bg-[#10141F] p-3 space-y-1.5"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span
+                                className={`rounded-md px-2 py-0.5 text-[10px] font-extrabold uppercase ${
+                                  isTop
+                                    ? 'bg-emerald-500/15 text-emerald-400'
+                                    : isLow
+                                    ? 'bg-amber-500/15 text-amber-300'
+                                    : 'bg-sky-500/15 text-sky-400'
+                                }`}
+                              >
+                                {isTop
+                                  ? langUI === 'bn'
+                                    ? 'সেরা পারফর্মার'
+                                    : 'TOP PRIORITY'
+                                  : isLow
+                                  ? langUI === 'bn'
+                                    ? 'উন্নতির সুযোগ'
+                                    : 'IMPROVE NEXT'
+                                  : langUI === 'bn'
+                                  ? 'বেসলাইন রিল'
+                                  : 'BASELINE'}
+                              </span>
+                              <span className="font-mono text-[11px] font-bold text-[#C8FF00]">
+                                {fmtCompact(Number(item.views || 0))} views · {item.eng_pct || 0}% eng
+                              </span>
+                            </div>
+                            <div className="text-xs font-extrabold text-white">
+                              #{item.id} · {item.title}
+                            </div>
+                            {item.hook && (
+                              <div className="text-[11px] text-slate-300 line-clamp-2">
+                                Hook: “{item.hook}”
+                              </div>
+                            )}
+                            {item.reason && (
+                              <div className="text-[10.5px] text-slate-400">{item.reason}</div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* BLOCK 2: GROWING BRANDS CONTENT ANALYZED */}
+                <div className="rounded-2xl border border-slate-800 bg-[#0A0D14] p-4 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs font-extrabold text-white">
+                      <Globe className="h-4 w-4 text-sky-400" />
+                      <span>
+                        {langUI === 'bn'
+                          ? `যে গ্রোয়িং ব্র্যান্ডের কন্টেন্ট বিশ্লেষণ হয়েছে (${brandPostsAnalyzed.length})`
+                          : `Growing Brand Content Analyzed (${brandPostsAnalyzed.length})`}
+                      </span>
+                    </div>
+                    <span className="rounded-full bg-[#10141F] px-2 py-0.5 font-mono text-[10px] font-bold text-sky-400">
+                      {trackedList.length} brands
+                    </span>
+                  </div>
+
+                  {trackedList.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {trackedList.map((b: any, i: number) => (
+                        <span
+                          key={i}
+                          className="rounded-full border border-sky-500/30 bg-sky-500/10 px-2.5 py-0.5 text-[10px] font-bold text-sky-300"
+                        >
+                          {b.handle} {b.focus ? `· ${b.focus}` : ''}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  {brandPostsAnalyzed.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-slate-800 p-4 text-center text-xs text-slate-400">
+                      {langUI === 'bn'
+                        ? 'এই রানে কোনো গ্রোয়িং ব্র্যান্ডের ব্রেকআউট পোস্ট ছিল না — নতুন অ্যানালাইসিস চালান।'
+                        : 'No growing brand posts logged for this run yet — click Run Smart Analysis.'}
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5 max-h-72 overflow-y-auto pr-1">
+                      {brandPostsAnalyzed.map((bp, idx) => (
+                        <div
+                          key={idx}
+                          className="rounded-xl border border-slate-800 bg-[#10141F] p-3 space-y-1.5"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-mono text-[11px] font-extrabold text-sky-400 truncate">
+                              {bp.channel}
+                            </span>
+                            <span className="shrink-0 rounded-md bg-[#C8FF00]/15 px-2 py-0.5 font-mono text-[10px] font-black text-[#C8FF00]">
+                              {bp.multiplier}× · {fmtCompact(Number(bp.views || 0))} views
+                            </span>
+                          </div>
+                          <div className="text-xs font-bold text-white">{bp.title}</div>
+                          {bp.extracted_hook && (
+                            <div className="text-[11px] text-slate-300 line-clamp-2">
+                              Hook: “{bp.extracted_hook}”
+                            </div>
+                          )}
+                          <div className="flex items-center justify-between text-[10px] text-slate-400">
+                            <span>{bp.platform || 'YouTube Shorts'}</span>
+                            {bp.live_scanned && (
+                              <span className="font-bold text-emerald-400">Live Scanned ✓</span>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Generated Insight & Lesson Summary */}
+              {(logSum.own_vs_brand_insight || logSum.lesson) && (
+                <div className="rounded-2xl border border-[#C8FF00]/25 bg-[#C8FF00]/8 p-3.5 space-y-1.5 text-xs">
+                  {logSum.own_vs_brand_insight && (
+                    <div className="font-bold text-white">{logSum.own_vs_brand_insight}</div>
+                  )}
+                  {logSum.lesson && (
+                    <div className="text-[11px] text-slate-300">
+                      <strong className="text-emerald-400">Saved Lesson:</strong> {logSum.lesson}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </DetailModal>
+        );
+      })()}
     </>
   );
 };

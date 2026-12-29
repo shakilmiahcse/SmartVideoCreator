@@ -200,6 +200,7 @@ export interface IntelligenceRun {
 
 export interface IntelligenceOverview {
   latest_run: IntelligenceRun | null;
+  recent_runs?: IntelligenceRun[];
   evolutions: SkillEvolutionItem[];
   brands: CompetitorBrand[];
   auto_evolve_mode: string;

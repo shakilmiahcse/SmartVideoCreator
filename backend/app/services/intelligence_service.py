@@ -912,6 +912,70 @@ async def execute_three_day_intelligence(
             100,
         )
 
+        # Detailed human-readable audit log of WHICH own videos were prioritized & WHICH growing brand posts were analyzed!
+        live_titles_set = {(it.get("title") or "").strip().lower() for it in live_outliers}
+        analyzed_own_reels: List[Dict[str, Any]] = []
+        seen_own_ids = set()
+
+        def _fmt_own_entry(r: Dict[str, Any], priority: str, reason: str) -> Dict[str, Any]:
+            v = int(r.get("views") or 0)
+            sv = int(r.get("saves") or 0)
+            sh = int(r.get("shares") or 0)
+            eng = round(((sv + sh) / max(1, v)) * 100, 1) if v > 0 else 0.0
+            return {
+                "id": int(r.get("id") or 0),
+                "title": (r.get("title") or "Untitled Reel")[:85],
+                "hook": (r.get("hook_used") or "")[:110],
+                "style": r.get("style", "motion_cards"),
+                "views": v,
+                "saves": sv,
+                "shares": sh,
+                "eng_pct": eng,
+                "verdict": r.get("verdict") or "pending",
+                "priority": priority,
+                "reason": reason,
+            }
+
+        for r in top_hits:
+            rid = int(r.get("id") or 0)
+            if rid not in seen_own_ids:
+                seen_own_ids.add(rid)
+                analyzed_own_reels.append(
+                    _fmt_own_entry(r, "top_performer", "Top reach/engagement — patterns replicated into new hooks & skills")
+                )
+        for r in bottom_lows:
+            rid = int(r.get("id") or 0)
+            if rid not in seen_own_ids:
+                seen_own_ids.add(rid)
+                analyzed_own_reels.append(
+                    _fmt_own_entry(r, "needs_improvement", "Lower reach — studied for hook/pacing gap lessons")
+                )
+        if not analyzed_own_reels:
+            for r in own_reels[:4]:
+                rid = int(r.get("id") or 0)
+                if rid not in seen_own_ids:
+                    seen_own_ids.add(rid)
+                    analyzed_own_reels.append(
+                        _fmt_own_entry(r, "recent_baseline", "Latest studio reel included as active brand baseline")
+                    )
+
+        analyzed_brand_posts: List[Dict[str, Any]] = [
+            {
+                "channel": o.get("account_handle") or "@creator",
+                "title": (o.get("title") or "")[:100],
+                "platform": o.get("platform") or "YouTube Shorts",
+                "views": int(o.get("views") or 0),
+                "avg_views": int(o.get("avg_views") or 0),
+                "multiplier": round(float(o.get("multiplier") or 1.0), 1),
+                "extracted_hook": (o.get("extracted_hook") or "")[:120],
+                "live_scanned": (o.get("title") or "").strip().lower() in live_titles_set,
+            }
+            for o in top_brand_outliers
+        ]
+
+        generated_topics_log = [tp for tp, _ in pairs if tp]
+        generated_hooks_log = [hk for _, hk in pairs if hk]
+
         summary = {
             "connected_sources": connected_sources,
             "updated_reels": updated_reels,
@@ -930,6 +994,14 @@ async def execute_three_day_intelligence(
             "skill_evolution": evo_record,
             "top_brand_outliers": compact_brands,
             "own_top_hits": compact_own_hits,
+            "analyzed_own_reels": analyzed_own_reels,
+            "analyzed_brand_posts": analyzed_brand_posts,
+            "analyzed_brands_list": [
+                {"handle": b.get("handle", ""), "platform": b.get("platform", ""), "focus": b.get("focus", "")}
+                for b in brands[:6]
+            ],
+            "generated_topics": generated_topics_log,
+            "generated_hooks": generated_hooks_log,
         }
 
         _update_run(
@@ -963,22 +1035,22 @@ async def execute_three_day_intelligence(
 
 
 def get_intelligence_overview(user_id: int, workspace_id: int) -> Dict[str, Any]:
-    """Returns latest 3-day intelligence run, Hermes skill evolution history, and tracked growing brands."""
+    """Returns latest + recent intelligence runs, skill evolution history, and tracked growing brands."""
     settings = get_all_settings(raw=True, user_id=user_id)
     conn = get_connection()
-    latest_row = conn.execute(
-        "SELECT * FROM intelligence_runs WHERE user_id = ? AND workspace_id = ? ORDER BY id DESC LIMIT 1",
+    run_rows = conn.execute(
+        "SELECT * FROM intelligence_runs WHERE user_id = ? AND workspace_id = ? ORDER BY id DESC LIMIT 8",
         (user_id, workspace_id),
-    ).fetchone()
+    ).fetchall()
     evo_rows = conn.execute(
         "SELECT * FROM skill_evolutions WHERE user_id = ? AND workspace_id = ? ORDER BY id DESC LIMIT 12",
         (user_id, workspace_id),
     ).fetchall()
     conn.close()
 
-    latest = None
-    if latest_row:
-        d = dict(latest_row)
+    recent_runs: List[Dict[str, Any]] = []
+    for row in run_rows:
+        d = dict(row)
         try:
             d["steps"] = json.loads(d.pop("steps_json") or "[]")
         except Exception:
@@ -987,10 +1059,13 @@ def get_intelligence_overview(user_id: int, workspace_id: int) -> Dict[str, Any]
             d["summary"] = json.loads(d.pop("summary_json") or "{}")
         except Exception:
             d["summary"] = {}
-        latest = d
+        recent_runs.append(d)
+
+    latest = recent_runs[0] if recent_runs else None
 
     return {
         "latest_run": latest,
+        "recent_runs": recent_runs,
         "evolutions": [dict(r) for r in evo_rows],
         "brands": _parse_competitor_brands(settings),
         "auto_evolve_mode": settings.get("skill_auto_evolve_mode") or "auto_apply",

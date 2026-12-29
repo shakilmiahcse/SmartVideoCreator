@@ -566,12 +566,12 @@ async def _try_generate_ai_image(
     comp_hint = _SCENE_COMPOSITION_DIRECTIVES[scene_idx % len(_SCENE_COMPOSITION_DIRECTIVES)]
     full_prompt = f"{style_hint}. {comp_hint}. {art_dir} Scene concept: {prompt}".strip()
     chain = resolve_capability_chain(settings, "visual")
-    last_err = ""
+    errs: List[str] = []
 
     for idx, step in enumerate(chain):
         if step["kind"] == "local":
-            if last_err:
-                return None, f"procedural_vector (AI fallback: {last_err[:85]})"
+            if errs:
+                return None, f"procedural_vector (AI fallback: {' | '.join(errs[:2])[:220]})"
             return None, "procedural_vector (fallback)" if idx > 0 else "procedural_vector"
 
         cred = step["credential"]
@@ -586,68 +586,59 @@ async def _try_generate_ai_image(
 
                 client = genai.Client(api_key=api_key)
                 cand_models: List[str] = []
-                # Skip deprecated/Enterprise-only imagen-3.0-generate-002 so standard & express Gemini keys use native generate_content!
-                if img_model and not img_model.startswith("imagen-3.0"):
+                # Skip Enterprise-only imagen-* models during automatic native Gemini image generation
+                if img_model and not img_model.startswith("imagen-"):
                     cand_models.append(img_model)
                 for m_def in (
                     "gemini-2.5-flash-image",
                     "gemini-3.1-flash-lite-image",
                     "gemini-3.1-flash-image",
-                    "imagen-4.0-fast-generate-001",
+                    "gemini-3-pro-image",
                 ):
                     if m_def not in cand_models:
                         cand_models.append(m_def)
 
                 for m in cand_models:
                     try:
-                        if m.startswith("imagen-"):
-                            res = client.models.generate_images(
-                                model=m,
-                                prompt=full_prompt,
-                                config=types.GenerateImagesConfig(number_of_images=1, aspect_ratio="9:16"),
-                            )
-                            if res.generated_images:
-                                img_bytes = res.generated_images[0].image.image_bytes
-                                tag = f"gemini_image:{m}" + (" [fallback]" if idx > 0 else "")
-                                return Image.open(BytesIO(img_bytes)).convert("RGBA"), tag
-                        else:
-                            # Try with ImageConfig(9:16) first; gracefully retry with ["TEXT", "IMAGE"] if needed
-                            res = None
-                            for cfg_try in (
-                                lambda: types.GenerateContentConfig(
-                                    response_modalities=["IMAGE"],
-                                    image_config=types.ImageConfig(aspect_ratio="9:16"),
-                                ),
-                                lambda: types.GenerateContentConfig(response_modalities=["TEXT", "IMAGE"]),
-                            ):
-                                try:
-                                    res = client.models.generate_content(
-                                        model=m,
-                                        contents=full_prompt,
-                                        config=cfg_try(),
-                                    )
-                                    break
-                                except Exception as c_exc:
-                                    last_err = f"{m}: {str(c_exc)[:75]}"
-                                    continue
-                            if res is None:
+                        res = None
+                        model_err = ""
+                        for cfg_try in (
+                            lambda: types.GenerateContentConfig(
+                                response_modalities=["IMAGE"],
+                                image_config=types.ImageConfig(aspect_ratio="9:16"),
+                            ),
+                            lambda: types.GenerateContentConfig(response_modalities=["TEXT", "IMAGE"]),
+                        ):
+                            try:
+                                res = client.models.generate_content(
+                                    model=m,
+                                    contents=full_prompt,
+                                    config=cfg_try(),
+                                )
+                                break
+                            except Exception as c_exc:
+                                model_err = f"{m}: {str(c_exc)[:110]}"
                                 continue
-                            # Support BOTH newer `res.parts` AND canonical `res.candidates[0].content.parts`!
-                            parts_list = list(getattr(res, "parts", None) or [])
-                            if not parts_list and getattr(res, "candidates", None):
-                                cand0 = res.candidates[0]
-                                content0 = getattr(cand0, "content", None)
-                                parts_list = list(getattr(content0, "parts", None) or [])
-                            for part in parts_list:
-                                inline = getattr(part, "inline_data", None)
-                                if inline and getattr(inline, "data", None):
-                                    raw_bytes = inline.data
-                                    if isinstance(raw_bytes, str):
-                                        raw_bytes = base64.b64decode(raw_bytes)
-                                    tag = f"gemini_image:{m}" + (" [fallback]" if idx > 0 else "")
-                                    return Image.open(BytesIO(raw_bytes)).convert("RGBA"), tag
+                        if res is None:
+                            if model_err:
+                                errs.append(model_err)
+                            continue
+                        parts_list = list(getattr(res, "parts", None) or [])
+                        if not parts_list and getattr(res, "candidates", None):
+                            cand0 = res.candidates[0]
+                            content0 = getattr(cand0, "content", None)
+                            parts_list = list(getattr(content0, "parts", None) or [])
+                        for part in parts_list:
+                            inline = getattr(part, "inline_data", None)
+                            if inline and getattr(inline, "data", None):
+                                raw_bytes = inline.data
+                                if isinstance(raw_bytes, str):
+                                    raw_bytes = base64.b64decode(raw_bytes)
+                                tag = f"gemini_image:{m}" + (" [fallback]" if idx > 0 else "")
+                                return Image.open(BytesIO(raw_bytes)).convert("RGBA"), tag
+                        errs.append(f"{m}: returned no image part")
                     except Exception as m_exc:
-                        last_err = f"{m}: {str(m_exc)[:75]}"
+                        errs.append(f"{m}: {str(m_exc)[:110]}")
                         continue
 
             if ptype == "openai" and api_key:
@@ -665,11 +656,11 @@ async def _try_generate_ai_image(
                     tag = f"openai_image:{m}" + (" [fallback]" if idx > 0 else "")
                     return Image.open(BytesIO(base64.b64decode(b64))).convert("RGBA"), tag
         except Exception as exc:
-            last_err = f"{ptype}: {str(exc)[:70]}"
+            errs.append(f"{ptype}: {str(exc)[:110]}")
             continue
 
-    if last_err:
-        return None, f"procedural_vector (AI fallback: {last_err[:85]})"
+    if errs:
+        return None, f"procedural_vector (AI fallback: {' | '.join(errs[:2])[:220]})"
     return None, "procedural_vector"
 
 
