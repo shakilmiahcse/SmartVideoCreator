@@ -420,17 +420,38 @@ export const ReelStudioView: React.FC<Props> = ({
     }
   };
 
-  // Dynamically prioritize unused brand-aligned topics matching selected language (newest first)
-  const langMatchedTopics = topics.filter((t) => (t.language || 'en') === language);
-  const effectiveTopics = (langMatchedTopics.length > 0 ? langMatchedTopics : topics)
-    .slice()
-    .sort((a, b) => {
+  // Show ALL workspace topics (never hide newly scanned EN/BN brand topics when toggling language!).
+  // Sort priority: Brand/Analysis NEW topics first -> matching video language -> highest score -> newest ID.
+  const effectiveTopics = useMemo(() => {
+    const brandNicheL = (settingsMap.default_niche || '').trim().toLowerCase();
+    return topics.slice().sort((a, b) => {
       const aNew = a.status === 'not_yet' ? 1 : 0;
       const bNew = b.status === 'not_yet' ? 1 : 0;
       if (aNew !== bNew) return bNew - aNew;
+
+      const aBrand =
+        (a.notes || '').toLowerCase().includes('brand scan') ||
+        (a.notes || '').toLowerCase().includes('dual analytics') ||
+        (brandNicheL && (a.niche || '').toLowerCase() === brandNicheL)
+          ? 1
+          : 0;
+      const bBrand =
+        (b.notes || '').toLowerCase().includes('brand scan') ||
+        (b.notes || '').toLowerCase().includes('dual analytics') ||
+        (brandNicheL && (b.niche || '').toLowerCase() === brandNicheL)
+          ? 1
+          : 0;
+      if (aBrand !== bBrand) return bBrand - aBrand;
+
+      const aLang = (a.language || 'en') === language ? 1 : 0;
+      const bLang = (b.language || 'en') === language ? 1 : 0;
+      if (aLang !== bLang) return bLang - aLang;
+
       if ((b.outlier_score || 0) !== (a.outlier_score || 0)) return (b.outlier_score || 0) - (a.outlier_score || 0);
       return (b.id || 0) - (a.id || 0);
     });
+  }, [topics, language, settingsMap.default_niche]);
+
   const topicOptions = effectiveTopics.map((t) => ({
     value: t.topic,
     label: t.topic,
@@ -438,7 +459,7 @@ export const ReelStudioView: React.FC<Props> = ({
     sublabel: `${t.niche} · ${t.language === 'bn' ? 'বাংলা' : 'EN'} · ${t.outlier_score}×`,
   }));
 
-  // Dynamic Topic -> Relevant Hook ranking (paired hooks & keyword matches rise to the top!)
+  // Dynamic Topic -> Relevant Hook ranking (shows ALL brand hooks, ranking topic matches & active language first!)
   const { hookOptions, bestMatchedHook } = useMemo(() => {
     const tokenize = (txt: string) =>
       new Set(
@@ -447,8 +468,7 @@ export const ReelStudioView: React.FC<Props> = ({
           .match(/[\w\u0980-\u09FF]{2,}/g) || []
       );
     const topicTokens = tokenize(topic);
-    const langMatchedHooks = hooks.filter((h) => (h.language || 'en') === language);
-    const pool = langMatchedHooks.length > 0 ? langMatchedHooks : hooks;
+    const pool = hooks;
 
     const scored = pool.map((h) => {
       const cat = (h.category || '').trim();
@@ -464,10 +484,14 @@ export const ReelStudioView: React.FC<Props> = ({
       });
 
       const isMatched = topic.trim().length > 0 && (pairShared >= 2 || shared >= 2 || (isPair && pairShared >= 1));
+      const langBonus = (h.language || 'en') === language ? 12 : 0;
+      const brandBonus = isPair || cat.toLowerCase().includes('brand') || cat.toLowerCase().includes('dual') ? 16 : 0;
       const score =
-        (isMatched ? 100 : 0) +
+        (isMatched ? 120 : 0) +
         pairShared * 35 +
         shared * 18 +
+        brandBonus +
+        langBonus +
         (h.outlier_multiplier || 0) -
         Math.min(10, (h.times_used || 0) * 2);
       return { h, score, isMatched };

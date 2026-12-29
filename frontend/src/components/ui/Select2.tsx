@@ -176,7 +176,7 @@ export const Select2: React.FC<Props> = ({
               width: pos.width,
               transform: pos.flipUp ? 'translateY(-100%)' : undefined,
             }}
-            className="z-[9999] overflow-hidden rounded-xl border border-slate-300 dark:border-slate-700 bg-[#10141F] shadow-[0_20px_50px_-12px_rgba(15,23,42,0.35)]"
+            className="select2-solid-menu z-[9999] overflow-hidden rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#121827] shadow-[0_22px_55px_-12px_rgba(15,23,42,0.42)]"
           >
             <div className="flex items-center gap-2 border-b border-slate-800 px-2.5 py-2">
               <Search className="h-3.5 w-3.5 shrink-0 text-slate-400" />

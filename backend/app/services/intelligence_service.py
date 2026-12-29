@@ -792,11 +792,26 @@ async def execute_three_day_intelligence(
         tokens_out = _estimate_tokens(json.dumps(parsed, ensure_ascii=False))
         est_cost = _estimate_cost_usd(engine_used, tokens_in, tokens_out)
 
-        # Persist paired topic_hooks (plus backward-compatible new_topics/new_hooks) with high priority!
+        # Persist paired topic_hooks (plus backward-compatible new_topics/new_hooks) with top priority!
         conn = get_connection()
+        # If user switched to a real configured brand/niche, prune stale unused generic AI-demo starter rows
+        if brand_name or niche.lower() != "ai automation & tech":
+            conn.execute(
+                "DELETE FROM content_map WHERE user_id = ? AND workspace_id = ? AND status = 'not_yet' AND LOWER(niche) = 'ai automation & tech'",
+                (user_id, workspace_id),
+            )
+            conn.execute(
+                """
+                DELETE FROM hook_bank
+                WHERE user_id = ? AND workspace_id = ? AND times_used = 0
+                  AND category NOT LIKE 'Pair:%' AND category NOT IN ('Brand Scan', 'Dual-Loop A/B')
+                """,
+                (user_id, workspace_id),
+            )
+
         added_hooks = 0
         added_topics = 0
-        pair_score = round(max(14.5, top_mult or 14.5), 1)
+        pair_score = round(max(16.0, top_mult or 16.0), 1)
 
         raw_pairs = parsed.get("topic_hooks") or []
         pairs: List[Tuple[str, str]] = []
