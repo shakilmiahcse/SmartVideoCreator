@@ -53,29 +53,108 @@ def _estimate_word_timings(text: str, duration: float, offset: float = 0.0) -> L
 async def _synthesize_edge_tts(text: str, voice: str, out_path: Path, rate: str = "+4%") -> Tuple[float, List[Dict[str, Any]]]:
     import edge_tts
 
-    communicate = edge_tts.Communicate(text, voice=voice, rate=rate or "+4%")
-    word_timings: List[Dict[str, Any]] = []
-    with open(out_path, "wb") as f:
-        async for chunk in communicate.stream():
-            ctype = chunk.get("type")
-            if ctype == "audio":
-                f.write(chunk["data"])
-            elif ctype == "WordBoundary":
-                start_s = chunk.get("offset", 0) / 10_000_000.0
-                dur_s = chunk.get("duration", 0) / 10_000_000.0
-                word = chunk.get("text", "").strip()
-                if word:
-                    word_timings.append(
-                        {
-                            "word": word,
-                            "start": round(start_s, 3),
-                            "end": round(start_s + max(0.08, dur_s), 3),
-                        }
-                    )
-    duration = _probe_duration(out_path)
-    if not word_timings:
-        word_timings = _estimate_word_timings(text, duration)
-    return duration, word_timings
+    last_exc: Exception | None = None
+    for attempt in range(2):
+        try:
+            communicate = edge_tts.Communicate(text, voice=voice, rate=rate or "+4%")
+            word_timings: List[Dict[str, Any]] = []
+            with open(out_path, "wb") as f:
+                async for chunk in communicate.stream():
+                    ctype = chunk.get("type")
+                    if ctype == "audio":
+                        f.write(chunk["data"])
+                    elif ctype == "WordBoundary":
+                        start_s = chunk.get("offset", 0) / 10_000_000.0
+                        dur_s = chunk.get("duration", 0) / 10_000_000.0
+                        word = chunk.get("text", "").strip()
+                        if word:
+                            word_timings.append(
+                                {
+                                    "word": word,
+                                    "start": round(start_s, 3),
+                                    "end": round(start_s + max(0.08, dur_s), 3),
+                                }
+                            )
+            if out_path.is_file() and out_path.stat().st_size > 200:
+                duration = _probe_duration(out_path)
+                if not word_timings:
+                    word_timings = _estimate_word_timings(text, duration)
+                return duration, word_timings
+            raise RuntimeError("Empty audio received from Edge-TTS")
+        except Exception as exc:
+            last_exc = exc
+            if attempt == 0:
+                await asyncio.sleep(0.6)
+                continue
+            raise
+    if last_exc:
+        raise last_exc
+    raise RuntimeError("Edge-TTS failed")
+
+
+async def _synthesize_gemini_tts(
+    text: str,
+    api_key: str,
+    out_path: Path,
+    model: str = "gemini-3.8-flash-lite-tts",
+    language: str = "en",
+) -> Tuple[float, List[Dict[str, Any]]]:
+    import base64
+    from google import genai
+    from google.genai import types
+
+    client = genai.Client(api_key=api_key)
+    voice_name = "Kore" if language == "bn" else "Puck"
+    candidates = [model] if model else []
+    for m_def in ("gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts", "gemini-2.5-flash-preview-tts"):
+        if m_def not in candidates:
+            candidates.append(m_def)
+
+    last_exc: Exception | None = None
+    for cand in candidates:
+        try:
+            resp = client.models.generate_content(
+                model=cand,
+                contents=text,
+                config=types.GenerateContentConfig(
+                    response_modalities=["AUDIO"],
+                    speech_config=types.SpeechConfig(
+                        voice_config=types.VoiceConfig(
+                            prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=voice_name)
+                        )
+                    ),
+                ),
+            )
+            parts = list(getattr(resp, "parts", None) or [])
+            if not parts and getattr(resp, "candidates", None):
+                parts = list(getattr(getattr(resp.candidates[0], "content", None), "parts", None) or [])
+            for part in parts:
+                inline = getattr(part, "inline_data", None)
+                if inline and getattr(inline, "data", None):
+                    raw = inline.data
+                    if isinstance(raw, str):
+                        raw = base64.b64decode(raw)
+                    mime = (getattr(inline, "mime_type", "") or "").lower()
+                    raw_tmp = out_path.with_suffix(".raw_tts")
+                    raw_tmp.write_bytes(raw)
+                    # Transcode raw L16 PCM or WAV cleanly to MP3
+                    if "pcm" in mime or "l16" in mime or not raw.startswith((b"RIFF", b"ID3", b"\xff\xfb")):
+                        cmd = [
+                            "ffmpeg", "-y", "-f", "s16le", "-ar", "24000", "-ac", "1",
+                            "-i", str(raw_tmp), "-c:a", "libmp3lame", "-b:a", "160k", str(out_path),
+                        ]
+                    else:
+                        cmd = [
+                            "ffmpeg", "-y", "-i", str(raw_tmp), "-c:a", "libmp3lame", "-b:a", "160k", str(out_path),
+                        ]
+                    subprocess.run(cmd, capture_output=True, check=True)
+                    raw_tmp.unlink(missing_ok=True)
+                    duration = _probe_duration(out_path)
+                    return duration, _estimate_word_timings(text, duration)
+        except Exception as exc:
+            last_exc = exc
+            continue
+    raise last_exc or RuntimeError("Gemini TTS returned no audio")
 
 
 async def _synthesize_elevenlabs(
@@ -185,6 +264,12 @@ async def synthesize_scene_audio(
                 model_id = model_spec or settings.get("elevenlabs_model") or "eleven_multilingual_v2"
                 dur, words = await _synthesize_elevenlabs(text, api_key, voice_id, out_path, model_id=model_id)
                 tag = f"elevenlabs:{model_id}" + (" [fallback]" if idx > 0 else "")
+                return dur, words, tag
+
+            if ptype == "gemini" and api_key:
+                g_model = model_spec or "gemini-3.8-flash-lite-tts"
+                dur, words = await _synthesize_gemini_tts(text, api_key, out_path, model=g_model, language=language)
+                tag = f"gemini_tts:{g_model}" + (" [fallback]" if idx > 0 else "")
                 return dur, words, tag
 
             if ptype == "openai" and api_key:

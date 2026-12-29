@@ -586,14 +586,14 @@ async def _try_generate_ai_image(
 
                 client = genai.Client(api_key=api_key)
                 cand_models: List[str] = []
-                if img_model:
+                # Skip deprecated/Enterprise-only imagen-3.0-generate-002 so standard & express Gemini keys use native generate_content!
+                if img_model and not img_model.startswith("imagen-3.0"):
                     cand_models.append(img_model)
                 for m_def in (
                     "gemini-2.5-flash-image",
                     "gemini-3.1-flash-lite-image",
                     "gemini-3.1-flash-image",
                     "imagen-4.0-fast-generate-001",
-                    "imagen-3.0-generate-002",
                 ):
                     if m_def not in cand_models:
                         cand_models.append(m_def)

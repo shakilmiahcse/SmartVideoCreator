@@ -223,6 +223,8 @@ export const ReelChannelPreview: React.FC<Props> = ({ reel, langUI, onUpdated, c
         label = 'OpenAI AI Art';
       } else if (low.includes('elevenlabs')) {
         label = 'ElevenLabs';
+      } else if (low.includes('gemini_tts')) {
+        label = 'Gemini Voice';
       } else if (low.includes('edge_tts')) {
         label = langUI === 'bn' ? 'ফ্রি ভয়েস' : 'Free Voice';
       } else if (low.includes('procedural_vector')) {

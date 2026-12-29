@@ -6,7 +6,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 
 def _extract_json(text: str) -> Any:
-    text = text.strip()
+    text = (text or "").strip()
     fence = re.search(r"```(?:json)?\s*([\s\S]*?)```", text)
     if fence:
         text = fence.group(1).strip()
@@ -21,7 +21,13 @@ def _extract_json(text: str) -> Any:
         end = max(end_obj, end_arr)
         if end != -1:
             text = text[: end + 1]
-    return json.loads(text)
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        # Repair common LLM JSON glitches: trailing commas & stray raw control chars inside strings
+        repaired = re.sub(r",\s*([}\]])", r"\1", text)
+        repaired = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", " ", repaired)
+        return json.loads(repaired)
 
 
 GEMINI_DEFAULT_MODEL = "gemini-3.5-flash-lite"
@@ -140,23 +146,31 @@ async def _call_single_text_credential(
 
         client = genai.Client(api_key=api_key)
         last_exc: Optional[Exception] = None
+        out_toks = max(4096, int(max_tokens or 2000))
         for cand_model in _gemini_candidate_models(model):
-            try:
-                resp = client.models.generate_content(
-                    model=cand_model,
-                    contents=user_prompt,
-                    config=types.GenerateContentConfig(
-                        system_instruction=system_prompt,
-                        response_mime_type="application/json",
-                    ),
-                )
-                return _extract_json(resp.text or "{}"), f"gemini:{cand_model}"
-            except Exception as exc:
-                last_exc = exc
-                err_s = str(exc)
-                if "404" in err_s or "NOT_FOUND" in err_s or "no longer available" in err_s.lower():
-                    continue
-                raise
+            for attempt in range(2):
+                try:
+                    resp = client.models.generate_content(
+                        model=cand_model,
+                        contents=user_prompt,
+                        config=types.GenerateContentConfig(
+                            system_instruction=system_prompt,
+                            response_mime_type="application/json",
+                            max_output_tokens=out_toks,
+                        ),
+                    )
+                    return _extract_json(resp.text or "{}"), f"gemini:{cand_model}"
+                except json.JSONDecodeError as j_exc:
+                    last_exc = j_exc
+                    if attempt == 0:
+                        continue
+                    break
+                except Exception as exc:
+                    last_exc = exc
+                    err_s = str(exc)
+                    if "404" in err_s or "NOT_FOUND" in err_s or "no longer available" in err_s.lower():
+                        break
+                    raise
         if last_exc:
             raise last_exc
 

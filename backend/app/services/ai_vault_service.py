@@ -14,8 +14,8 @@ PROVIDER_CATALOG: Dict[str, Dict[str, Any]] = {
     "gemini": {
         "id": "gemini",
         "name": "Google Gemini",
-        "tagline": "All-in-one text + Imagen 3 artwork with generous free tier",
-        "capabilities": ["text", "image"],
+        "tagline": "All-in-one text, native 9:16 image art & neural voice TTS",
+        "capabilities": ["text", "image", "voice"],
         "requires_key": True,
         "supports_base_url": False,
         "default_base_url": "",
@@ -34,6 +34,10 @@ PROVIDER_CATALOG: Dict[str, Dict[str, Any]] = {
                 {"id": "gemini-3.1-flash-lite-image", "label": "Gemini 3.1 Flash-Lite Image (Next-Gen 9:16 Art)"},
                 {"id": "gemini-3.1-flash-image", "label": "Gemini 3.1 Flash Image (Studio 9:16 Art)"},
                 {"id": "imagen-4.0-fast-generate-001", "label": "Google Imagen 4 Fast (Photo/Editorial Art)"},
+            ],
+            "voice": [
+                {"id": "gemini-3.8-flash-lite-tts", "label": "Gemini 3.8 Flash-Lite TTS (Fast EN + বাংলা)"},
+                {"id": "gemini-3.8-flash-tts", "label": "Gemini 3.8 Flash TTS (Expressive Studio)"},
             ],
         },
     },
@@ -395,8 +399,12 @@ def resolve_capability_chain(
                 return chain
         elif capability == "voice":
             tts_pref = (settings.get("tts_provider") or "auto").strip().lower()
-            # In Auto mode, honor connected Studio Voice credentials (ElevenLabs / OpenAI) with Free Edge-TTS safety net!
-            pref_order = ["openai", "elevenlabs"] if tts_pref == "openai_tts" else ["elevenlabs", "openai"]
+            # In Auto mode, honor connected Studio Voice credentials (ElevenLabs -> OpenAI -> Gemini TTS) with Edge-TTS safety net!
+            pref_order = (
+                ["openai", "elevenlabs", "gemini"]
+                if tts_pref == "openai_tts"
+                else ["elevenlabs", "gemini", "openai"]
+            )
             for pt in pref_order:
                 for c in creds:
                     if c["provider_type"] == pt:
