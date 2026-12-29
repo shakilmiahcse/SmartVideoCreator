@@ -24,12 +24,15 @@ PROVIDER_CATALOG: Dict[str, Dict[str, Any]] = {
         "models": {
             "text": [
                 {"id": "gemini-3.5-flash-lite", "label": "Gemini 3.5 Flash-Lite (Fastest · Free Tier)"},
+                {"id": "gemini-3.8-flash", "label": "Gemini 3.8 Flash (Most Intelligent Flash)"},
                 {"id": "gemini-3.5-flash", "label": "Gemini 3.5 Flash (Balanced EN + বাংলা)"},
-                {"id": "gemini-3.6-flash", "label": "Gemini 3.6 Flash (Next-Gen)"},
-                {"id": "gemini-3.1-flash-lite", "label": "Gemini 3.1 Flash-Lite"},
+                {"id": "gemini-2.5-flash-lite", "label": "Gemini 2.5 Flash-Lite (Reliable Free Tier)"},
+                {"id": "gemini-flash-latest", "label": "Gemini Flash Latest (Auto-Updated)"},
             ],
             "image": [
-                {"id": "imagen-3.0-generate-002", "label": "Google Imagen 3 (HD Scene Artwork)"},
+                {"id": "gemini-3.1-flash-lite-image", "label": "Gemini 3.1 Flash-Lite Image (Fast · 9:16 Native Art)"},
+                {"id": "gemini-3.1-flash-image", "label": "Gemini 3.1 Flash Image (Studio 9:16 Art)"},
+                {"id": "gemini-2.5-flash-image", "label": "Gemini 2.5 Flash Image (Reliable Native Art)"},
             ],
         },
     },
@@ -374,17 +377,28 @@ def resolve_capability_chain(
                     if c["provider_type"] == pt:
                         push_cred(c, "", "auto")
         elif capability == "image":
-            img_pref = (settings.get("image_provider") or "motion_cards").strip().lower()
-            if img_pref == "motion_cards":
+            img_pref = (settings.get("image_provider") or "auto").strip().lower()
+            # In Auto mode, ALWAYS leverage connected image-capable cloud credentials (Gemini / OpenAI) first!
+            # Users who explicitly want local vector cards can pick "Local Built-in HD Motion Cards" in Visual Agent routing.
+            pref_order = (
+                ["openai", "gemini"]
+                if img_pref == "openai_image"
+                else ["gemini", "openai"]
+            )
+            for pt in pref_order:
+                for c in creds:
+                    if c["provider_type"] == pt:
+                        push_cred(c, "", "auto")
+            if not chain:
                 chain.append({"kind": "local", "tier": "auto"})
                 return chain
-            target_pt = "gemini" if img_pref == "gemini_imagen" else "openai" if img_pref == "openai_image" else ""
-            for c in creds:
-                if c["provider_type"] == target_pt:
-                    push_cred(c, "", "auto")
         elif capability == "voice":
             tts_pref = (settings.get("tts_provider") or "edge_tts").strip().lower()
+            if tts_pref == "edge_tts" and not creds:
+                chain.append({"kind": "local", "tier": "auto"})
+                return chain
             if tts_pref == "edge_tts":
+                # Respect explicit Free Voice choice unless an explicit ElevenLabs/OpenAI credential was promoted
                 chain.append({"kind": "local", "tier": "auto"})
                 return chain
             target_pt = "elevenlabs" if tts_pref == "elevenlabs" else "openai" if tts_pref == "openai_tts" else ""
@@ -441,7 +455,7 @@ async def verify_dynamic_credential(cred: Dict[str, Any]) -> Dict[str, Any]:
 
             client = genai.Client(api_key=api_key)
             candidates = [model] if model else []
-            for m in ("gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.6-flash", "gemini-3.1-flash-lite"):
+            for m in ("gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.5-flash", "gemini-2.5-flash-lite", "gemini-flash-latest"):
                 if m not in candidates:
                     candidates.append(m)
             last_err = ""

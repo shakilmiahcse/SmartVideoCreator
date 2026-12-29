@@ -1415,7 +1415,15 @@ async def save_ai_credential(
                 break
         if not replaced:
             raw_list.append(record)
-        update_settings({"ai_credentials_json": json.dumps(raw_list, ensure_ascii=False)}, user_id=user["id"])
+        save_patch: Dict[str, str] = {"ai_credentials_json": json.dumps(raw_list, ensure_ascii=False)}
+        # Auto-promote legacy engine switches when a user connects Gemini/OpenAI/ElevenLabs so it works immediately!
+        if ptype == "gemini" and (settings.get("image_provider") or "motion_cards") == "motion_cards":
+            save_patch["image_provider"] = "gemini_imagen"
+        elif ptype == "openai" and (settings.get("image_provider") or "motion_cards") == "motion_cards":
+            save_patch["image_provider"] = "openai_image"
+        if ptype == "elevenlabs" and (settings.get("tts_provider") or "edge_tts") == "edge_tts":
+            save_patch["tts_provider"] = "elevenlabs"
+        update_settings(save_patch, user_id=user["id"])
 
     fresh = get_all_settings(raw=True, user_id=user["id"])
     return {

@@ -196,6 +196,58 @@ export const ReelChannelPreview: React.FC<Props> = ({ reel, langUI, onUpdated, c
   const activeChannelStatus = channelsState[channelTab];
   const isTargetChannel = (reel.platforms || []).includes(channelTab);
 
+  // Extract real executed engines from pipeline logs / nodes so user ALWAYS knows if Gemini / ElevenLabs ran!
+  const executedEngines = (() => {
+    const logs = reel.logs || [];
+    const nodes = reel.execution_nodes || [];
+    const findEngine = (agentName: string, nodeKey: string) => {
+      const nodeHit = nodes.find((n) => n.key === nodeKey && n.engine);
+      if (nodeHit?.engine) return String(nodeHit.engine);
+      const hit = [...logs].reverse().find((l) => l.agent_name === agentName && l.meta?.engine);
+      return hit ? String(hit.meta.engine) : '';
+    };
+    const scriptEng = findEngine('Script Agent', 'script_agent');
+    const visualEng = findEngine('Visual Agent', 'visual_agent');
+    const voiceEng = findEngine('Voiceover Agent', 'voiceover_agent');
+    const fmt = (raw: string, kind: 'script' | 'visual' | 'voice') => {
+      if (!raw) return null;
+      const low = raw.toLowerCase();
+      const isFallback = low.includes('local') || low.includes('procedural') || low.includes('fallback') || low.includes('edge_tts');
+      let label = raw;
+      if (low.startsWith('gemini_image:') || low.startsWith('gemini_imagen:')) {
+        label = `Gemini AI Art`;
+      } else if (low.startsWith('gemini:')) {
+        label = raw.replace(/^gemini:/i, '').slice(0, 22);
+      } else if (low.startsWith('openai_image:')) {
+        label = 'OpenAI AI Art';
+      } else if (low.includes('elevenlabs')) {
+        label = 'ElevenLabs';
+      } else if (low.includes('edge_tts')) {
+        label = langUI === 'bn' ? 'ফ্রি ভয়েস' : 'Free Voice';
+      } else if (low.includes('procedural_vector')) {
+        label = langUI === 'bn' ? 'লোকাল কার্ড' : 'Local Cards';
+      } else if (low.includes('local_smart_demo')) {
+        label = langUI === 'bn' ? 'লোকাল ইঞ্জিন' : 'Local Engine';
+      }
+      const prefix =
+        kind === 'script'
+          ? langUI === 'bn'
+            ? 'স্ক্রিপ্ট'
+            : 'Script'
+          : kind === 'visual'
+          ? langUI === 'bn'
+            ? 'ভিজ্যুয়াল'
+            : 'Visual'
+          : langUI === 'bn'
+          ? 'ভয়েস'
+          : 'Voice';
+      return { prefix, label, raw, isCloud: !isFallback };
+    };
+    return [fmt(scriptEng, 'script'), fmt(visualEng, 'visual'), fmt(voiceEng, 'voice')].filter(
+      (x): x is { prefix: string; label: string; raw: string; isCloud: boolean } => !!x
+    );
+  })();
+
   return (
     <div className="space-y-4">
       <div className={`grid grid-cols-1 gap-5 ${compact ? 'md:grid-cols-12' : 'lg:grid-cols-12'}`}>
@@ -324,6 +376,27 @@ export const ReelChannelPreview: React.FC<Props> = ({ reel, langUI, onUpdated, c
               <span className="font-bold text-white capitalize">{(reel.bgm_mood || 'tech_pulse').replace('_', ' ')}</span>
             </div>
           </div>
+
+          {/* Real Executed AI Engines Strip (Instant Proof of Gemini / ElevenLabs / Fallback!) */}
+          {executedEngines.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {executedEngines.map((eng) => (
+                <span
+                  key={eng.prefix}
+                  title={eng.raw}
+                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${
+                    eng.isCloud
+                      ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-400'
+                      : 'border-amber-500/35 bg-amber-500/10 text-amber-300'
+                  }`}
+                >
+                  <span className="opacity-75">{eng.prefix}:</span>
+                  <span>{eng.label}</span>
+                  <span>{eng.isCloud ? '✓' : '·'}</span>
+                </span>
+              ))}
+            </div>
+          )}
 
           {/* Per-Channel Preview Selector Tabs */}
           <div className="rounded-2xl border border-slate-800 bg-[#0A0D14] p-3.5 space-y-3">

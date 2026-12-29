@@ -7,7 +7,7 @@ from io import BytesIO
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 
 from app.database import MEDIA_DIR
 
@@ -205,42 +205,102 @@ def _draw_style_artwork(
         draw.line([(start_x - 20, base_y - 68), (start_x + 410, base_y - 68)], fill=(100, 116, 139), width=3)
 
 
+_STYLE_ART_PROMPTS: Dict[str, str] = {
+    "motion_cards": "Ultra-clean modern dark editorial 3D SaaS visual, sleek glassmorphism light rays, crisp studio lighting, cinematic vertical 9:16 composition, strictly NO text, NO words, NO letters, NO watermarks",
+    "blocky_3d": "Playful vibrant isometric 3D Blender / Pixar-style chunky stylized illustration, soft studio volumetric lighting, rich depth, vertical 9:16 composition, strictly NO text, NO words, NO letters",
+    "stick_figures": "Modern minimalist dark-canvas editorial vector illustration with glowing neon accent strokes and clean geometric storytelling shapes, vertical 9:16 composition, strictly NO text, NO words, NO letters",
+    "linocut": "Bold high-contrast modern linocut printmaking poster art, dramatic chiaroscuro lighting with vibrant lime accent highlights, vertical 9:16 composition, strictly NO text, NO words, NO letters",
+    "cats": "Charming stylized cinematic 3D animated cat character illustrating the business scene with expressive pose and warm studio rim lighting, vertical 9:16 composition, strictly NO text, NO words, NO letters",
+}
+
+
+def _apply_vertical_vignette(base_img: Image.Image) -> Image.Image:
+    """Adds smooth cinematic dark top & bottom gradient bands so headlines & karaoke captions pop cleanly."""
+    overlay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    od = ImageDraw.Draw(overlay)
+    # Top vignette (0..380px)
+    for y in range(0, 380, 4):
+        alpha = int(195 * (1.0 - (y / 380.0)) ** 1.35)
+        od.rectangle((0, y, W, y + 4), fill=(6, 10, 18, alpha))
+    # Bottom vignette (1040..1920px) for clean lower-third card & caption safe zone
+    for y in range(1040, H, 4):
+        progress = (y - 1040) / float(H - 1040)
+        alpha = int(225 * (progress ** 1.15))
+        od.rectangle((0, y, W, y + 4), fill=(6, 10, 18, alpha))
+    return Image.alpha_composite(base_img.convert("RGBA"), overlay)
+
+
 async def _try_generate_ai_image(
     prompt: str,
     settings: Dict[str, str],
+    style: str = "motion_cards",
 ) -> Tuple[Optional[Image.Image], str]:
-    """Executes the Visual & Cover Agent failover chain (Primary Image Model -> Fallback -> Local HD Vector)."""
+    """Executes the Visual & Cover Agent failover chain (Gemini Native 9:16 Image -> OpenAI Image -> Local HD Vector)."""
     from app.services.ai_vault_service import resolve_capability_chain
 
     art_dir = (settings.get("agent_prompt_visual") or "").strip()
-    full_prompt = f"{art_dir} {prompt}".strip() if art_dir else prompt
+    style_hint = _STYLE_ART_PROMPTS.get(style, _STYLE_ART_PROMPTS["motion_cards"])
+    full_prompt = f"{style_hint}. {art_dir} Scene concept: {prompt}".strip()
     chain = resolve_capability_chain(settings, "visual")
+    last_err = ""
 
     for idx, step in enumerate(chain):
         if step["kind"] == "local":
+            if last_err:
+                return None, f"procedural_vector (AI fallback: {last_err[:85]})"
             return None, "procedural_vector (fallback)" if idx > 0 else "procedural_vector"
 
         cred = step["credential"]
         ptype = cred["provider_type"]
         api_key = cred["api_key"]
-        img_model = step["model"]
+        img_model = (step["model"] or "").strip()
 
         try:
             if ptype == "gemini" and api_key:
                 from google import genai
                 from google.genai import types
 
-                m = img_model or "imagen-3.0-generate-002"
                 client = genai.Client(api_key=api_key)
-                res = client.models.generate_images(
-                    model=m,
-                    prompt=f"Vertical 9:16 modern minimal editorial graphic, dark obsidian background, crisp lighting: {full_prompt}",
-                    config=types.GenerateImagesConfig(number_of_images=1, aspect_ratio="1:1"),
-                )
-                if res.generated_images:
-                    img_bytes = res.generated_images[0].image.image_bytes
-                    tag = f"gemini_imagen:{m}" + (" [fallback]" if idx > 0 else "")
-                    return Image.open(BytesIO(img_bytes)).convert("RGBA"), tag
+                # Try current official Gemini native image models (avoid deprecated imagen-3.0-generate-002!)
+                cand_models: List[str] = []
+                if img_model and not img_model.startswith("imagen-3.0"):
+                    cand_models.append(img_model)
+                for m_def in ("gemini-3.1-flash-lite-image", "gemini-2.5-flash-image", "gemini-3.1-flash-image"):
+                    if m_def not in cand_models:
+                        cand_models.append(m_def)
+
+                for m in cand_models:
+                    try:
+                        if m.startswith("imagen-"):
+                            res = client.models.generate_images(
+                                model=m,
+                                prompt=full_prompt,
+                                config=types.GenerateImagesConfig(number_of_images=1, aspect_ratio="9:16"),
+                            )
+                            if res.generated_images:
+                                img_bytes = res.generated_images[0].image.image_bytes
+                                tag = f"gemini_image:{m}" + (" [fallback]" if idx > 0 else "")
+                                return Image.open(BytesIO(img_bytes)).convert("RGBA"), tag
+                        else:
+                            res = client.models.generate_content(
+                                model=m,
+                                contents=full_prompt,
+                                config=types.GenerateContentConfig(
+                                    response_modalities=["IMAGE"],
+                                    image_config=types.ImageConfig(aspect_ratio="9:16"),
+                                ),
+                            )
+                            for part in (getattr(res, "parts", None) or []):
+                                inline = getattr(part, "inline_data", None)
+                                if inline and getattr(inline, "data", None):
+                                    raw_bytes = inline.data
+                                    if isinstance(raw_bytes, str):
+                                        raw_bytes = base64.b64decode(raw_bytes)
+                                    tag = f"gemini_image:{m}" + (" [fallback]" if idx > 0 else "")
+                                    return Image.open(BytesIO(raw_bytes)).convert("RGBA"), tag
+                    except Exception as m_exc:
+                        last_err = f"{m}: {str(m_exc)[:70]}"
+                        continue
 
             if ptype == "openai" and api_key:
                 from openai import AsyncOpenAI
@@ -249,16 +309,19 @@ async def _try_generate_ai_image(
                 client = AsyncOpenAI(api_key=api_key, base_url=cred.get("base_url") or None)
                 res = await client.images.generate(
                     model=m,
-                    prompt=f"Clean modern dark-mode tech illustration, high contrast, no garbled text: {full_prompt}",
-                    size="1024x1024",
+                    prompt=full_prompt,
+                    size="1024x1536" if m == "gpt-image-1" else "1024x1792",
                 )
                 b64 = res.data[0].b64_json
                 if b64:
                     tag = f"openai_image:{m}" + (" [fallback]" if idx > 0 else "")
                     return Image.open(BytesIO(base64.b64decode(b64))).convert("RGBA"), tag
-        except Exception:
+        except Exception as exc:
+            last_err = f"{ptype}: {str(exc)[:70]}"
             continue
 
+    if last_err:
+        return None, f"procedural_vector (AI fallback: {last_err[:85]})"
     return None, "procedural_vector"
 
 
@@ -274,8 +337,83 @@ async def render_scene_frame(
 ) -> Dict[str, Any]:
     accent = _hex_to_rgb(settings.get("accent_color", "#C8FF00"))
     handle = settings.get("brand_handle", "@REELFORGE.AI")
+    step_label = scene.get("step_label", f"0{scene_idx + 1} · SCENE")
+    metric_badge = scene.get("metric_badge", "KEY INSIGHT")
+    headline = scene.get("headline", "Key Insight")
 
-    # Background obsidian gradient + subtle grid
+    font_small = _load_font(28, bold=True, language="en")
+    font_title = _load_font(44, bold=True, language=language)
+    font_card_head = _load_font(54, bold=True, language=language)
+    font_bullet = _load_font(34, bold=False, language=language)
+    font_badge = _load_font(28, bold=True, language=language)
+
+    # First attempt full-bleed 9:16 AI Artwork via Gemini / OpenAI if connected!
+    ai_img, rendered_source = await _try_generate_ai_image(scene.get("visual_prompt", headline), settings, style=style)
+
+    if ai_img is not None:
+        # CINEMATIC FULL-BLEED 9:16 AI EDITORIAL FRAME (Zero bulky legacy card box!)
+        img = ImageOps.fit(ai_img.convert("RGBA"), (W, H), method=Image.Resampling.LANCZOS)
+        # Save clean AI background on scene 0 so cover thumbnail can reuse it at 0 extra cost!
+        if scene_idx == 0:
+            try:
+                img.convert("RGB").save(out_path.parent / "hero_ai_bg.png", "PNG", optimize=True)
+            except Exception:
+                pass
+
+        img = _apply_vertical_vignette(img)
+        draw = ImageDraw.Draw(img, "RGBA")
+
+        # Top right handle pill
+        draw.ellipse((W - 350, 92, W - 334, 108), fill=(*accent, 255))
+        draw.text((W - 320, 82), handle.upper(), font=font_small, fill=(240, 245, 255, 240))
+
+        # Sleek floating top step + metric pills
+        _draw_rounded_rect(draw, (72, 185, 450, 245), radius=24, fill=(10, 14, 24, 195), outline=(*accent, 210), width=2)
+        draw.text((96, 199), step_label[:22], font=font_badge, fill=(*accent, 255))
+
+        mb_bbox = draw.textbbox((0, 0), metric_badge[:18], font=font_badge)
+        mb_w = mb_bbox[2] - mb_bbox[0] + 44
+        _draw_rounded_rect(draw, (W - 72 - mb_w, 185, W - 72, 245), radius=24, fill=(*accent, 245))
+        draw.text((W - 72 - mb_w + 22, 199), metric_badge[:18], font=font_badge, fill=(10, 14, 20, 255))
+
+        # Lower-third glass editorial overlay (sits cleanly above bottom animated captions!)
+        _draw_rounded_rect(
+            draw,
+            (64, 1130, W - 64, 1485),
+            radius=34,
+            fill=(10, 14, 24, 195),
+            outline=(*accent, 175),
+            width=3,
+        )
+        h_lines = textwrap.wrap(headline, width=24)[:2]
+        hy = 1160
+        for line in h_lines:
+            draw.text((104, hy), line, font=font_card_head, fill=(255, 255, 255, 255))
+            hy += 66
+
+        bullets = scene.get("bullet_points", [])[:2]
+        by = max(1300, hy + 14)
+        for b in bullets:
+            draw.ellipse((104, by + 10, 128, by + 34), fill=(*accent, 255))
+            draw.text((146, by), str(b)[:40], font=font_bullet, fill=(235, 242, 252, 245))
+            by += 54
+
+        # Progress dots above bottom caption safe area
+        dot_y = 1520
+        total_w = total_scenes * 46
+        dx_start = (W - total_w) // 2
+        for i in range(total_scenes):
+            dx = dx_start + i * 46
+            if i == scene_idx:
+                draw.rounded_rectangle((dx - 6, dot_y, dx + 34, dot_y + 12), radius=6, fill=(*accent, 255))
+            else:
+                draw.ellipse((dx + 6, dot_y, dx + 18, dot_y + 12), fill=(255, 255, 255, 110))
+
+        img = _composite_brand_logo(img, settings, is_cover=False)
+        img.convert("RGB").save(out_path, "PNG", optimize=True)
+        return {"path": str(out_path), "source": rendered_source, "width": W, "height": H}
+
+    # LOCAL BUILT-IN STYLE MODE (Motion Cards / Blocky 3D / Stick Figures / Linocut / Mascot Cats)
     img = Image.new("RGBA", (W, H), (10, 12, 18, 255))
     draw = ImageDraw.Draw(img, "RGBA")
 
@@ -292,13 +430,6 @@ async def render_scene_frame(
         draw.line([(gx, 0), (gx, H)], fill=(255, 255, 255, 8), width=1)
     for gy in range(0, H, 90):
         draw.line([(0, gy), (W, gy)], fill=(255, 255, 255, 8), width=1)
-
-    # Top brand header
-    font_small = _load_font(28, bold=True, language="en")
-    font_title = _load_font(44, bold=True, language=language)
-    font_card_head = _load_font(52, bold=True, language=language)
-    font_bullet = _load_font(34, bold=False, language=language)
-    font_badge = _load_font(28, bold=True, language=language)
 
     # Top pill handle
     draw.ellipse((W - 350, 92, W - 334, 108), fill=(*accent, 255))
@@ -324,13 +455,11 @@ async def render_scene_frame(
         width=4,
     )
 
-    # Connector node pins left/right (nod to flowchart aesthetic)
+    # Connector node pins left/right
     draw.ellipse((56, 785, 88, 817), fill=(*accent, 255))
     draw.ellipse((W - 88, 785, W - 56, 817), fill=(*accent, 255))
 
     # Step pill + metric badge at top of card
-    step_label = scene.get("step_label", f"0{scene_idx + 1} · AGENT")
-    metric_badge = scene.get("metric_badge", "AI ACTIVE")
     _draw_rounded_rect(draw, (116, 360, 480, 422), radius=18, fill=(28, 35, 48, 255), outline=(70, 85, 110, 200), width=2)
     draw.text((140, 374), step_label, font=font_badge, fill=(*accent, 255))
 
@@ -340,7 +469,6 @@ async def render_scene_frame(
     draw.text((W - 116 - mb_w + 22, 374), metric_badge, font=font_badge, fill=(10, 14, 20, 255))
 
     # Card headline
-    headline = scene.get("headline", "Autonomous Step")
     h_lines = textwrap.wrap(headline, width=24)[:2]
     hy = 458
     for line in h_lines:
@@ -350,17 +478,7 @@ async def render_scene_frame(
     # Visual stage area inside card
     stage_box = (116, 610, W - 116, 985)
     _draw_rounded_rect(draw, stage_box, radius=26, fill=(12, 16, 24, 255), outline=(45, 56, 76, 220), width=2)
-
-    ai_img, rendered_source = await _try_generate_ai_image(scene.get("visual_prompt", headline), settings)
-    if ai_img is not None:
-        ai_resized = ai_img.resize((stage_box[2] - stage_box[0] - 8, stage_box[3] - stage_box[1] - 8))
-        # Rounded mask
-        mask = Image.new("L", ai_resized.size, 0)
-        ImageDraw.Draw(mask).rounded_rectangle((0, 0, ai_resized.size[0], ai_resized.size[1]), radius=22, fill=255)
-        img.paste(ai_resized, (stage_box[0] + 4, stage_box[1] + 4), mask)
-        draw = ImageDraw.Draw(img, "RGBA")
-    else:
-        _draw_style_artwork(draw, style, scene_idx, accent, W // 2, (stage_box[1] + stage_box[3]) // 2)
+    _draw_style_artwork(draw, style, scene_idx, accent, W // 2, (stage_box[1] + stage_box[3]) // 2)
 
     # Bullet rows inside bottom of card
     bullets = scene.get("bullet_points", [])[:2]
@@ -422,14 +540,24 @@ def render_cover_thumbnail(
     accent = _hex_to_rgb(settings.get("accent_color", "#C8FF00"))
     handle = settings.get("brand_handle", "@REELFORGE.AI")
 
-    img = Image.new("RGBA", (W, H), (10, 12, 18, 255))
-    glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    ImageDraw.Draw(glow, "RGBA").ellipse((80, 420, W - 80, 1480), fill=(accent[0], accent[1], accent[2], 45))
-    glow = glow.filter(ImageFilter.GaussianBlur(radius=110))
-    img = Image.alpha_composite(img, glow)
-    draw = ImageDraw.Draw(img, "RGBA")
+    hero_bg = out_path.parent / "hero_ai_bg.png"
+    if hero_bg.is_file():
+        with Image.open(hero_bg) as h_im:
+            img = ImageOps.fit(h_im.convert("RGBA"), (W, H), method=Image.Resampling.LANCZOS)
+        # Rich dark cinema scrim so cover headline is super legible
+        scrim = Image.new("RGBA", (W, H), (8, 12, 22, 125))
+        img = Image.alpha_composite(img, scrim)
+        img = _apply_vertical_vignette(img)
+        draw = ImageDraw.Draw(img, "RGBA")
+    else:
+        img = Image.new("RGBA", (W, H), (10, 12, 18, 255))
+        glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        ImageDraw.Draw(glow, "RGBA").ellipse((80, 420, W - 80, 1480), fill=(accent[0], accent[1], accent[2], 45))
+        glow = glow.filter(ImageFilter.GaussianBlur(radius=110))
+        img = Image.alpha_composite(img, glow)
+        draw = ImageDraw.Draw(img, "RGBA")
 
-    _draw_rounded_rect(draw, (64, 240, W - 64, H - 260), radius=46, fill=(16, 20, 30, 235), outline=(*accent, 220), width=5)
+        _draw_rounded_rect(draw, (64, 240, W - 64, H - 260), radius=46, fill=(16, 20, 30, 235), outline=(*accent, 220), width=5)
 
     font_tag = _load_font(32, bold=True, language="en")
     font_big = _load_font(84, bold=True, language=language)
@@ -439,7 +567,8 @@ def render_cover_thumbnail(
     tb = draw.textbbox((0, 0), handle.upper(), font=font_tag)
     draw.text(((W - (tb[2] - tb[0])) // 2, 334), handle.upper(), font=font_tag, fill=(10, 14, 20, 255))
 
-    _draw_style_artwork(draw, style, 0, accent, W // 2, 650)
+    if not hero_bg.is_file():
+        _draw_style_artwork(draw, style, 0, accent, W // 2, 650)
 
     lines = textwrap.wrap(cover_headline, width=15)[:3]
     cy = 910
