@@ -399,6 +399,15 @@ export const api = {
       `/api/hooks${q ? `?${q}` : ''}`
     );
   },
+  suggestHooksForTopic: (topic: string, language: string) => {
+    const qs = new URLSearchParams({ topic, language });
+    return request<{
+      mode: 'matched_bank' | 'ai_tailor';
+      recommended_hook: { id: number; hook_text: string; category: string; matched_keywords: string[] } | null;
+      matched_count: number;
+      items: Array<HookItem & { match_score: number; is_matched: boolean; matched_keywords: string[] }>;
+    }>(`/api/hooks/suggest?${qs.toString()}`);
+  },
   createHook: (data: {
     hook_text: string;
     category: string;

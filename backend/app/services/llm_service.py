@@ -379,10 +379,19 @@ async def generate_reel_script(
         + (f"Additional Brand Rules: {custom_rules}\n" if custom_rules else "")
         + "Return ONLY valid JSON with no markdown commentary."
     )
+    is_auto_tailor = (not (hook or "").strip()) or str(hook).startswith("AUTO_TAILOR::")
+    style_patterns = str(hook).split("AUTO_TAILOR::", 1)[1].strip() if str(hook).startswith("AUTO_TAILOR::") else ""
+    hook_directive = (
+        f"Opening Hook Strategy (AUTO-TAILOR TO TOPIC): Craft a brand-new, punchy 2-second opening hook specifically tailored to the exact Topic ('{topic}'), Brand, and Caption so the hook, script, and caption are 100% cohesive."
+        + (f" Use these past winning hooks ONLY for rhythm/structure inspiration (do NOT copy unrelated subjects): {style_patterns}" if style_patterns else "")
+        if is_auto_tailor
+        else f"Opening Hook to use (keep cohesive with Topic & Caption): {hook}"
+    )
+
     user_prompt = f"""Create a high-retention vertical reel script ({scene_count} scenes).
 Topic: {topic}
 Niche: {niche}
-Opening Hook to use: {hook}
+{hook_directive}
 Language: {lang_label}
 Visual Style: {style}
 CTA Keyword: {cta_keyword}
@@ -428,57 +437,72 @@ Generate exactly {scene_count} scenes flowing from Hook -> Problem/Discovery -> 
         parsed["caption"] = _enrich_caption_with_brand_kit(parsed.get("caption", ""), settings)
         return parsed, provider_used
 
-    # High-quality structured fallback when API key isn't configured yet
+    # Brand-Kit & Topic-Aware structured fallback when cloud AI key isn't active
+    brand_name = (settings.get("brand_name") or "").strip() or niche
+    brand_slogan = (settings.get("brand_slogan") or "").strip()
+    pain_pts = (settings.get("customer_pain_points") or "").strip()
+    val_promise = (settings.get("brand_value_promise") or "").strip()
+    clean_hook = (
+        (f"{topic} — আপনিও কি প্রতিদিন এই ভুলটা করছেন?" if language == "bn" else f"Most teams overlook this one truth about {topic}.")
+        if is_auto_tailor
+        else hook
+    )
+    default_tags = (settings.get("brand_hashtags") or "").strip() or (
+        "#ValueFirst #GrowthTips #ReelsBangla" if language == "bn" else "#ValueFirst #GrowthTips #Shorts"
+    )
+
     if language == "bn":
         fallback = {
             "title": topic[:55],
-            "cover_headline": "AI অটোমেটেড রিল সিস্টেম",
-            "hook": hook,
-            "caption": f"{topic}\n\nপুরো AI এজেন্ট ওয়ার্কফ্লো ও সেটআপ গাইড পেতে কমেন্টে লিখুন '{cta_keyword}'!\n\n#AIAutomation #ContentCreator #ReelsBangla #TechTips",
+            "cover_headline": topic[:36],
+            "hook": clean_hook,
+            "caption": _enrich_caption_with_brand_kit(
+                f"{clean_hook}\n\n{topic} নিয়ে সহজ ও বাস্তব সমাধান জানতে পুরো ভিডিওটি দেখুন। বিস্তারিত গাইড পেতে কমেন্টে লিখুন '{cta_keyword}'!\n\n{default_tags}",
+                settings,
+            ),
             "claims": [
-                {"claim": "লোকাল পিসিতে Python ও FFmpeg দিয়ে সম্পূর্ণ ফ্রি-তে ভিডিও রেন্ডার করা যায়", "needs_verification": True},
-                {"claim": "এই সিস্টেম প্রতিদিন ১০ গুণ বেশি ভিউ পাওয়া রিলগুলো বিশ্লেষণ করে", "needs_verification": True},
-                {"claim": "টেলিগ্রাম অ্যাপ্রুভালের মাধ্যমে ১ ক্লিকে পোস্ট শিডিউল করা যায়", "needs_verification": True},
+                {"claim": f"{topic} সমাধানে সঠিক ধাপ ফলো করলে সময় ও ভুল দুটোই কমে", "needs_verification": True},
+                {"claim": f"{brand_name} কাস্টমারদের বাস্তব সমস্যার সমাধানে ফোকাস করে", "needs_verification": True},
             ],
             "scenes": [
                 {
                     "step_label": "০১ · হুক",
-                    "headline": "AI এজেন্ট যখন রিল বানায়",
-                    "bullet_points": ["স্বয়ংক্রিয় রিসার্চ ও স্ক্রিপ্ট", "জিরো ম্যানুয়াল এডিটিং"],
-                    "narration": hook,
-                    "visual_prompt": f"{style} illustration of an autonomous AI workflow glowing dashboard",
-                    "metric_badge": "10× ভিউ",
+                    "headline": topic[:32],
+                    "bullet_points": ["বাস্তব সমস্যার দ্রুত সমাধান", "জিরো জটিলতা"],
+                    "narration": clean_hook,
+                    "visual_prompt": f"{style} clean modern visual illustrating {topic}",
+                    "metric_badge": "২ সেকেন্ড হুক",
                 },
                 {
-                    "step_label": "০২ · রিসার্চ ও স্ট্র্যাটেজি",
-                    "headline": "সফল হুক ও টপিক বাছাই",
-                    "bullet_points": ["আউটলায়ার রিল এনালাইসিস", "স্মার্ট কনটেন্ট ম্যাপ"],
-                    "narration": f"প্রথমেই রিসার্চ এজেন্ট {niche} নিশের সেরা ভাইরাল হুকগুলো খুঁজে নেয়, আর স্ট্র্যাটেজি এজেন্ট বেছে নেয় আজকের টপিক: {topic}।",
-                    "visual_prompt": f"{style} chart comparing viral outlier reels with glowing highlight bar",
-                    "metric_badge": "HOOK BANK",
+                    "step_label": "০২ · মূল সমস্যা",
+                    "headline": "কোথায় সময় ও খরচ নষ্ট হয়",
+                    "bullet_points": [(pain_pts[:46] or "অগোছালো প্রক্রিয়া ও ভুল ডেটা"), "ম্যানুয়াল কাজের চাপ"],
+                    "narration": f"বেশিরভাগ মানুষ ও প্রতিষ্ঠান {topic} নিয়ে কাজ করতে গিয়ে ছোট একটি ভুলে প্রতিদিন অনেক সময় নষ্ট করে।",
+                    "visual_prompt": f"{style} comparison graphic highlighting common bottleneck in {niche}",
+                    "metric_badge": "PROBLEM",
                 },
                 {
-                    "step_label": "০৩ · স্ক্রিপ্ট ও ফ্যাক্ট-চেক",
-                    "headline": "ক্লড স্ক্রিপ্ট ও অটো চেক",
-                    "bullet_points": ["প্রমাণিত হুক ব্যবহার", "সোর্স ছাড়া তথ্য রিরাইট"],
-                    "narration": "এরপর ক্লড প্রমাণিত হুক দিয়ে স্ক্রিপ্ট লেখে, আর ফ্যাক্ট-চেক এজেন্ট প্রতিটি তথ্য যাচাই করে ভুল থাকলে আবার ঠিক করে নেয়।",
-                    "visual_prompt": f"{style} verification checklist with glowing checkmarks and rewrite badge",
-                    "metric_badge": "VERIFIED",
+                    "step_label": "০৩ · কার্যকর সমাধান",
+                    "headline": "স্মার্ট ৩-ধাপের সমাধান",
+                    "bullet_points": ["স্পষ্ট ওয়ার্কফ্লো সেট করুন", "অটোমেটেড ট্র্যাকিং চালু করুন"],
+                    "narration": f"সমাধান খুব সহজ: প্রথমে কাজের মূল বাধা চিহ্নিত করুন, তারপর {niche}-এর সঠিক সিস্টেম ফলো করুন।",
+                    "visual_prompt": f"{style} step-by-step checklist showing clear modern solution for {topic}",
+                    "metric_badge": "SOLUTION",
                 },
                 {
-                    "step_label": "০৪ · ভিডিও ও অ্যাপ্রুভাল",
-                    "headline": "অটো রেন্ডার ও টেলিগ্রাম",
-                    "bullet_points": ["নিউরাল ভয়েস ও ক্যাপশন", "১ ক্লিকে ফোনে অ্যাপ্রুভাল"],
-                    "narration": "ভয়েসওভার, কাইনেটিক ক্যাপশন আর ৯ বাই ১৬ ভিডিও তৈরি হয়ে সরাসরি আপনার টেলিগ্রামে চলে আসে। আপনি শুধু ইয়েস চাপবেন!",
-                    "visual_prompt": f"{style} smartphone notification showing Approve button and 9:16 video waveform",
-                    "metric_badge": "7:00 PM",
+                    "step_label": "০৪ · বাস্তব ফলাফল",
+                    "headline": "কেন এটি কাজ করে",
+                    "bullet_points": [(val_promise[:46] or "দ্রুত ও নির্ভুল ফলাফল"), "টিম ও কাস্টমারের আস্থা বৃদ্ধি"],
+                    "narration": f"এই নিয়ম ফলো করলে কাজ দ্রুত হয়, ভুল কমে এবং কাস্টমাররা নিজেরাই আপনার ব্র্যান্ডের ওপর ভরসা করে।",
+                    "visual_prompt": f"{style} upward growth chart showing real measurable improvement",
+                    "metric_badge": "RESULTS",
                 },
                 {
-                    "step_label": "০৫ · সেলফ-লার্নিং লুপ",
-                    "headline": "প্রতিদিন আরও স্মার্ট",
-                    "bullet_points": ["৩ দিন পর অ্যানালিটিক্স চেক", "হিট হলে নতুন হুক টেস্ট"],
-                    "narration": f"৩ দিন পর সিস্টেম নিজেই ফলাফল দেখে শেখে। পুরো গাইড আর প্রম্পট পেতে কমেন্টে লিখুন {cta_keyword}!",
-                    "visual_prompt": f"{style} analytics dashboard showing growth loop and DM guide icon",
+                    "step_label": "০৫ · পরবর্তী ধাপ",
+                    "headline": brand_slogan[:32] or f"{brand_name} গাইড",
+                    "bullet_points": [f"কমেন্টে লিখুন {cta_keyword}", "সেভ করে রাখুন"],
+                    "narration": f"{topic} নিয়ে সম্পূর্ণ চেকলিস্ট ও বাস্তব গাইড পেতে এখনই কমেন্টে লিখুন {cta_keyword}!",
+                    "visual_prompt": f"{style} clean branded outro card with call to action",
                     "metric_badge": f"COMMENT {cta_keyword}",
                 },
             ],
@@ -486,53 +510,55 @@ Generate exactly {scene_count} scenes flowing from Hook -> Problem/Discovery -> 
     else:
         fallback = {
             "title": topic[:55],
-            "cover_headline": "AI AGENT REEL FACTORY",
-            "hook": hook,
-            "caption": f"{topic}\n\nEvery agent, prompt, and local setup step is inside the guide. Comment '{cta_keyword}' and I'll send it over!\n\n#AIAgents #ContentAutomation #ClaudeAI #CreatorWorkflow",
+            "cover_headline": topic[:36].upper(),
+            "hook": clean_hook,
+            "caption": _enrich_caption_with_brand_kit(
+                f"{clean_hook}\n\nPractical breakdown on {topic} — built to help you get real results without the guesswork. Comment '{cta_keyword}' for the checklist!\n\n{default_tags}",
+                settings,
+            ),
             "claims": [
-                {"claim": "Outlier detection isolates reels scoring 10x above channel baseline", "needs_verification": True},
-                {"claim": "This pipeline saves 10 hours every single week automatically", "needs_verification": True},
-                {"claim": "Local FFmpeg + neural voice rendering runs on macOS and Windows", "needs_verification": True},
+                {"claim": f"Structured workflows eliminate repetitive errors around {topic}", "needs_verification": True},
+                {"claim": f"Value-first clarity helps audiences trust {brand_name} organically", "needs_verification": True},
             ],
             "scenes": [
                 {
                     "step_label": "01 · HOOK",
-                    "headline": "Autonomous AI Reel System",
-                    "bullet_points": ["Zero manual timeline edits", "Runs on your local machine"],
-                    "narration": hook,
-                    "visual_prompt": f"{style} dark futuristic workflow board running an Instagram channel automatically",
-                    "metric_badge": "10× OUTLIER",
+                    "headline": topic[:32],
+                    "bullet_points": ["Real problem, practical fix", "Zero fluff"],
+                    "narration": clean_hook,
+                    "visual_prompt": f"{style} crisp modern visual illustrating {topic}",
+                    "metric_badge": "KEY INSIGHT",
                 },
                 {
-                    "step_label": "02 · RESEARCH & STRATEGY",
-                    "headline": "Outliers & Hook Bank",
-                    "bullet_points": ["Spots 10x winning formats", "Picks untouched map topics"],
-                    "narration": f"Every morning, the research agent finds breakout outliers in {niche}, saves the winning hooks, and picks today's topic: {topic}.",
-                    "visual_prompt": f"{style} neon bar chart highlighting a 10x breakout reel and hook bank list",
-                    "metric_badge": "6:00 AM",
+                    "step_label": "02 · THE BOTTLENECK",
+                    "headline": "Why Most Teams Get Stuck",
+                    "bullet_points": [(pain_pts[:46] or "Manual friction slows execution"), "Hidden daily leaks"],
+                    "narration": f"When tackling {topic}, most teams lose hours every week because small bottlenecks go unnoticed.",
+                    "visual_prompt": f"{style} clean diagnostic chart highlighting bottleneck in {niche}",
+                    "metric_badge": "REALITY",
                 },
                 {
-                    "step_label": "03 · SCRIPT & FACT CHECK",
-                    "headline": "Claude + Claim Verifier",
-                    "bullet_points": ["Writes with winning hooks", "Rewrites unsourced claims"],
-                    "narration": "Claude drafts the script with a proven hook, then a second fact-check agent flags any unsupported claim and rewrites it automatically.",
-                    "visual_prompt": f"{style} code editor with fact-check badges showing source verified and rewrite loop",
-                    "metric_badge": "FACT CHECK",
+                    "step_label": "03 · THE FRAMEWORK",
+                    "headline": "The Simple Fix That Works",
+                    "bullet_points": ["Standardize the core step", "Track outcomes clearly"],
+                    "narration": f"Instead of guessing, break {topic} into one repeatable workflow that anyone on your team can follow.",
+                    "visual_prompt": f"{style} clean 3-step blueprint card for {topic}",
+                    "metric_badge": "3 STEPS",
                 },
                 {
-                    "step_label": "04 · RENDER & APPROVAL",
-                    "headline": "Voice, Frames & 1-Tap Yes",
-                    "bullet_points": ["Synced word-by-word captions", "Sent straight to Telegram"],
-                    "narration": "The video engine records neural voiceover, renders every vertical frame with timed captions, and sends it to your phone. You just tap yes.",
-                    "visual_prompt": f"{style} audio waveform, vertical storyboard frames, and phone approval button",
-                    "metric_badge": "7:00 PM",
+                    "step_label": "04 · REAL IMPACT",
+                    "headline": "What Changes Immediately",
+                    "bullet_points": [(val_promise[:46] or "Faster, cleaner execution"), "Higher client trust"],
+                    "narration": f"Within days, errors drop, delivery speeds up, and your clients immediately feel the difference.",
+                    "visual_prompt": f"{style} upward metrics dashboard illustrating measurable improvement",
+                    "metric_badge": "OUTCOME",
                 },
                 {
-                    "step_label": "05 · FEEDBACK LOOP",
-                    "headline": "Tomorrow Starts Smarter",
-                    "bullet_points": ["Hits spawn 3 A/B hooks", "Flops write a new lesson"],
-                    "narration": f"Three days later, analytics checks the numbers. Hits get remade with three new hooks, flops log a lesson. Comment {cta_keyword} for the full guide.",
-                    "visual_prompt": f"{style} analytics metrics card feeding lessons back into a content map loop",
+                    "step_label": "05 · NEXT STEP",
+                    "headline": brand_slogan[:32] or brand_name[:32],
+                    "bullet_points": [f"Comment {cta_keyword} for guide", "Save for your team"],
+                    "narration": f"Want the complete breakdown for {topic}? Save this video and comment {cta_keyword} below.",
+                    "visual_prompt": f"{style} clean branded closing frame with CTA badge",
                     "metric_badge": f"COMMENT {cta_keyword}",
                 },
             ],

@@ -294,8 +294,13 @@ async def scan_and_build_brand_profile(
         '    {"handle": "@RelevantGlobalOrNicheLeader2", "platform": "YouTube Shorts", "focus": "Niche focus"},\n'
         '    {"handle": "@RelevantGlobalOrNicheLeader3", "platform": "YouTube Shorts", "focus": "Niche focus"}\n'
         '  ],\n'
-        '  "topics": ["5 non-salesy, customer-first short video topics solving real audience pain points"],\n'
-        '  "hooks": ["5 punchy 2-second curiosity/pain-point opening hooks (never sales ads)"]\n'
+        '  "topic_hooks": [\n'
+        '    {"topic": "Customer-first short video topic 1 solving a real audience pain point", "hook": "Matching 2-second curiosity/pain-point hook specifically for topic 1"},\n'
+        '    {"topic": "Customer-first short video topic 2", "hook": "Matching 2-second hook specifically for topic 2"},\n'
+        '    {"topic": "Customer-first short video topic 3", "hook": "Matching 2-second hook specifically for topic 3"},\n'
+        '    {"topic": "Customer-first short video topic 4", "hook": "Matching 2-second hook specifically for topic 4"},\n'
+        '    {"topic": "Customer-first short video topic 5", "hook": "Matching 2-second hook specifically for topic 5"}\n'
+        '  ]\n'
         "}"
     )
 
@@ -330,16 +335,37 @@ async def scan_and_build_brand_profile(
                 {"handle": "@HubSpot", "platform": "YouTube Shorts", "focus": "Customer-First Growth"},
                 {"handle": "@Shopify", "platform": "YouTube Shorts", "focus": "Business Operations"},
             ],
-            "topics": [
-                f"3 Mistakes Organizations Make With {raw_name}'s Core Niche",
-                f"How Smart Teams Save Hours Every Week ({raw_name} Breakdown)",
-                f"Hidden Bottlenecks Hurting Growth — And How to Fix Them",
-            ],
-            "hooks": [
-                f"Most teams waste hours on this one hidden bottleneck...",
-                f"Stop guessing — here is the simple workflow top organizations use.",
-                f"If your operations feel chaotic every week, fix this first.",
-            ],
+            "topic_hooks": (
+                [
+                    {
+                        "topic": f"{raw_name}: গ্রাহকরা প্রতিদিন যে ৩টি ভুলে সময় ও টাকা নষ্ট করেন",
+                        "hook": f"আপনার কাজে কি প্রতিদিন অযথা সময় নষ্ট হচ্ছে? {raw_name}-এর এই সহজ নিয়মটা জানুন।",
+                    },
+                    {
+                        "topic": f"কীভাবে স্মার্ট টিমগুলো {top_heads[:50] or raw_name} দিয়ে দ্রুত রেজাল্ট পায়",
+                        "hook": f"আন্দাজে কাজ না করে সেরা টিমগুলো প্রতিদিন যে ১টি ফর্মুলা ফলো করে।",
+                    },
+                    {
+                        "topic": f"প্রতিষ্ঠানের লুকানো সমস্যা চিহ্নিত ও সমাধানের সহজ উপায় ({raw_name})",
+                        "hook": f"প্রতি সপ্তাহে কাজ এলোমেলো হয়ে গেলে সবার আগে এই ১টি ভুল ঠিক করুন।",
+                    },
+                ]
+                if language == "bn"
+                else [
+                    {
+                        "topic": f"3 Mistakes Organizations Make Around {raw_name}'s Core Niche",
+                        "hook": f"Most teams lose hours every week to this one hidden mistake in {raw_name}'s space.",
+                    },
+                    {
+                        "topic": f"How Smart Teams Save Hours Every Week ({raw_name} Breakdown)",
+                        "hook": f"Stop guessing — here is the simple workflow top organizations use to move faster.",
+                    },
+                    {
+                        "topic": f"Hidden Bottlenecks Hurting Growth — And How to Fix Them",
+                        "hook": f"If your daily operations feel chaotic every week, fix this one bottleneck first.",
+                    },
+                ]
+            ),
         }
 
     # Build clean settings updates
@@ -408,41 +434,65 @@ async def scan_and_build_brand_profile(
         now = utc_now()
         niche = updates.get("default_niche") or "Business Value"
         conn = get_connection()
-        for t in (parsed.get("topics") or [])[:5]:
-            ts = str(t).strip()
-            if not ts:
-                continue
-            dup = conn.execute(
+        # Clean stale unused generic/previous-brand starter rows so the new brand's items appear cleanly at #1
+        # (Preserves all already-made video history!)
+        conn.execute(
+            "DELETE FROM content_map WHERE user_id = ? AND workspace_id = ? AND status = 'not_yet'",
+            (user_id, workspace_id),
+        )
+        conn.execute(
+            "DELETE FROM hook_bank WHERE user_id = ? AND workspace_id = ? AND times_used = 0",
+            (user_id, workspace_id),
+        )
+
+        # Normalize paired topic_hooks (with backward compatibility for separate topics/hooks lists)
+        pairs: List[Tuple[str, str]] = []
+        raw_pairs = parsed.get("topic_hooks") or []
+        if isinstance(raw_pairs, list) and raw_pairs:
+            for item in raw_pairs[:5]:
+                if isinstance(item, dict):
+                    ts = str(item.get("topic") or "").strip()
+                    hs = str(item.get("hook") or "").strip()
+                    if ts:
+                        pairs.append((ts, hs))
+        if not pairs:
+            raw_t = [str(t).strip() for t in (parsed.get("topics") or [])[:5] if str(t).strip()]
+            raw_h = [str(h).strip() for h in (parsed.get("hooks") or [])[:5] if str(h).strip()]
+            for i, ts in enumerate(raw_t):
+                pairs.append((ts, raw_h[i] if i < len(raw_h) else ""))
+
+        for idx, (ts, hs) in enumerate(pairs):
+            score_val = round(16.0 - (idx * 0.3), 1)
+            dup_t = conn.execute(
                 "SELECT id FROM content_map WHERE user_id = ? AND workspace_id = ? AND topic = ?",
                 (user_id, workspace_id, ts),
             ).fetchone()
-            if not dup:
+            if not dup_t:
                 conn.execute(
                     """
                     INSERT INTO content_map (user_id, workspace_id, topic, niche, status, language, outlier_score, notes, created_at)
-                    VALUES (?, ?, ?, ?, 'not_yet', ?, 10.5, 'Auto-generated from Website/Page Scan', ?)
+                    VALUES (?, ?, ?, ?, 'not_yet', ?, ?, 'Brand Scan · Customer-First', ?)
                     """,
-                    (user_id, workspace_id, ts, niche, language, now),
+                    (user_id, workspace_id, ts, niche, language, score_val, now),
                 )
                 added_topics += 1
 
-        for h in (parsed.get("hooks") or [])[:5]:
-            hs = str(h).strip()
-            if not hs:
-                continue
-            dup = conn.execute(
-                "SELECT id FROM hook_bank WHERE user_id = ? AND workspace_id = ? AND hook_text = ?",
-                (user_id, workspace_id, hs),
-            ).fetchone()
-            if not dup:
-                conn.execute(
-                    """
-                    INSERT INTO hook_bank (user_id, workspace_id, hook_text, category, language, outlier_multiplier, is_winner, created_at)
-                    VALUES (?, ?, ?, 'Brand Scan', ?, 10.5, 1, ?)
-                    """,
-                    (user_id, workspace_id, hs, language, now),
-                )
-                added_hooks += 1
+            if hs:
+                # Tag category with `Pair: <topic snippet>` so topic↔hook relevance engine auto-pairs them 100% accurately!
+                pair_cat = f"Pair: {ts[:52]}"
+                dup_h = conn.execute(
+                    "SELECT id FROM hook_bank WHERE user_id = ? AND workspace_id = ? AND hook_text = ?",
+                    (user_id, workspace_id, hs),
+                ).fetchone()
+                if not dup_h:
+                    conn.execute(
+                        """
+                        INSERT INTO hook_bank (user_id, workspace_id, hook_text, category, language, outlier_multiplier, is_winner, created_at)
+                        VALUES (?, ?, ?, ?, ?, ?, 1, ?)
+                        """,
+                        (user_id, workspace_id, hs, pair_cat, language, score_val, now),
+                    )
+                    added_hooks += 1
         conn.commit()
         conn.close()
 

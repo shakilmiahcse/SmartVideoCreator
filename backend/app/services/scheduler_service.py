@@ -340,14 +340,27 @@ async def _run_scheduler_tick(tick_count: int) -> None:
             trigger_time = settings.get("daily_research_time", "06:00")
             if should_run_day and hhmm == trigger_time and not _has_run_today(uid, "daily_autopilot", today_str):
                 try:
+                    from app.services.content_selector_service import smart_select_hook, smart_select_topic
+
                     ws = ensure_user_default_workspace(uid)
-                    niche = settings.get("default_niche", "AI Automation & Tech")
+                    lang_pref = settings.get("default_language", "en")
+                    niche_pref = settings.get("default_niche", "Business & Growth")
                     # Optional YouTube live trend scan if connected
                     if settings.get("youtube_api_key", "").strip():
-                        await fetch_youtube_outliers(niche, 5, settings)
-                    # Queue an auto-pilot reel
+                        await fetch_youtube_outliers(niche_pref, 5, settings)
+                    picked_topic, picked_niche, used_tid, _ = smart_select_topic(
+                        uid, ws["id"], lang_pref, settings, req_niche=niche_pref
+                    )
+                    picked_hook, used_hid, _ = smart_select_hook(
+                        uid, ws["id"], picked_topic, lang_pref, settings
+                    )
+                    # Queue an auto-pilot reel with brand-matched topic & topic-relevant hook
                     now = utc_now()
                     conn3 = get_connection()
+                    if used_tid:
+                        conn3.execute("UPDATE content_map SET status = 'made' WHERE id = ?", (used_tid,))
+                    if used_hid:
+                        conn3.execute("UPDATE hook_bank SET times_used = times_used + 1 WHERE id = ?", (used_hid,))
                     cur = conn3.execute(
                         """
                         INSERT INTO reels (
@@ -355,17 +368,18 @@ async def _run_scheduler_tick(tick_count: int) -> None:
                             cta_keyword, status, current_step, progress, platforms_json,
                             scheduled_date, scheduled_time, bgm_mood, bgm_volume, created_at, updated_at
                         )
-                        VALUES (?, ?, ?, ?, ?, ?, ?, '', ?, 'queued', 'queued', 2, ?, ?, ?, ?, ?, ?, ?)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', 'queued', 2, ?, ?, ?, ?, ?, ?, ?)
                         """,
                         (
                             uid,
                             ws["id"],
-                            f"Auto-Pilot: {niche}",
-                            f"Latest viral breakthrough in {niche}",
-                            niche,
-                            settings.get("default_language", "en"),
+                            picked_topic[:55],
+                            picked_topic,
+                            picked_niche,
+                            lang_pref,
                             settings.get("default_visual_style", "motion_cards"),
-                            settings.get("default_cta_keyword", "AGENT"),
+                            picked_hook,
+                            settings.get("default_cta_keyword", "GUIDE"),
                             json.dumps([p.strip() for p in (settings.get("default_platforms") or "instagram,facebook_reels").split(",") if p.strip()]),
                             today_str,
                             settings.get("daily_publish_time", "19:00"),

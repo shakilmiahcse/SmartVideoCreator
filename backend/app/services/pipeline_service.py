@@ -90,9 +90,13 @@ async def execute_reel_pipeline(
             lessons=lessons,
             cta_keyword=reel_dict["cta_keyword"],
         )
+        resolved_hook = (script_data.get("hook") or "").strip()
+        if not resolved_hook or resolved_hook.startswith("AUTO_TAILOR::"):
+            resolved_hook = reel_dict["hook_used"].replace("AUTO_TAILOR::", "").split("||")[0].strip() or reel_dict["topic"]
         _update_reel(
             reel_id,
             title=script_data.get("title") or reel_dict["title"],
+            hook_used=resolved_hook,
             caption=script_data.get("caption", ""),
             script_json=json.dumps(script_data, ensure_ascii=False),
             progress=36,

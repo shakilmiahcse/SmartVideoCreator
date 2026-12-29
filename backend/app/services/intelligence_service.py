@@ -658,9 +658,18 @@ async def execute_three_day_intelligence(
             if isinstance(s, dict) and s.get("enabled", True)
         ]
 
+        brand_name = (settings.get("brand_name") or "").strip()
+        brand_pain = (settings.get("customer_pain_points") or "").strip()[:180]
+        brand_promise = (settings.get("brand_value_promise") or "").strip()[:180]
+        strategy_mode = (settings.get("content_strategy_mode") or "customer_first").strip()
+
         naive_token_est = max(2400, (len(own_reels) + len(db_outliers) + 2) * 850)
         compact_payload = {
+            "brand": brand_name or niche,
             "niche": niche,
+            "strategy": strategy_mode,
+            "pain_points": brand_pain,
+            "value_promise": brand_promise,
             "lang": language,
             "own_stats": {"avg_v": own_avg_views, "eng_pct": own_eng_rate, "hit_pct": hit_rate_pct},
             "own_hits": compact_own_hits,
@@ -692,7 +701,8 @@ async def execute_three_day_intelligence(
         ).strip()
         system_prompt = (
             f"{an_sys} Compare the creator's own top/bottom videos against breakout videos from growing brands. "
-            "Be ultra-concise to save tokens. Return ONLY compact valid JSON."
+            "Every new_topic and new_hook MUST be 100% relevant to the active brand, niche, pain_points, and target language (never generic unrelated topics). "
+            "Pair each topic with a matching hook in topic_hooks. Be ultra-concise to save tokens. Return ONLY compact valid JSON."
         )
         user_prompt = (
             f"Data:{payload_str}\n"
@@ -701,8 +711,7 @@ async def execute_three_day_intelligence(
             '"gap_score":0-100,'
             '"own_vs_brand_insight":"1 sharp sentence comparing own performance vs growing brands",'
             '"winning_patterns":["short pattern 1","short pattern 2","short pattern 3"],'
-            '"new_hooks":["hook 1","hook 2","hook 3"],'
-            '"new_topics":["topic 1","topic 2","topic 3"],'
+            '"topic_hooks":[{"topic":"brand-relevant topic 1","hook":"matching 2s hook 1"},{"topic":"topic 2","hook":"matching hook 2"},{"topic":"topic 3","hook":"matching hook 3"}],'
             '"lesson":"1 concrete repeatable lesson",'
             '"skill_evolution":{"action":"update"|"create","target_skill_id":"id or empty","skill_name":"short name","new_instruction":"concise actionable rule <= 160 chars","reason":"why this improves reach"}'
             "}"
@@ -717,46 +726,59 @@ async def execute_three_day_intelligence(
         )
 
         if not isinstance(parsed, dict) or not parsed.get("lesson"):
-            # Built-in 0-token local dual-intelligence fallback (works 100% offline/free!)
+            # Built-in 0-token local dual-intelligence fallback grounded in active Brand Kit
             top_brand_handle = top_brand_outliers[0]["account_handle"] if top_brand_outliers else "@TopNicheBrand"
-            top_brand_title = top_brand_outliers[0]["title"] if top_brand_outliers else f"AI Workflow in {niche}"
+            brand_label = brand_name or niche
             gap_score = min(96, max(48, int(55 + (hit_rate_pct * 0.35))))
             parsed = {
                 "gap_score": gap_score,
                 "own_vs_brand_insight": (
-                    f"{top_brand_handle} {top_mult:.1f}x ব্রেকআউট ভিউ পাচ্ছে সরাসরি প্রুফ-ফার্স্ট হুক দিয়ে — আমাদের রিলে প্রথম ২ সেকেন্ডে রেজাল্ট দেখালে রিচ বাড়বে।"
+                    f"{top_brand_handle} {top_mult:.1f}x ব্রেকআউট ভিউ পাচ্ছে সরাসরি প্রুফ-ফার্স্ট হুক দিয়ে — {brand_label}-এর কন্টেন্টে প্রথম ২ সেকেন্ডে কাস্টমারের বাস্তব সমাধান দেখালে রিচ বাড়বে।"
                     if language == "bn"
-                    else f"Growing brands like {top_brand_handle} hit {top_mult:.1f}x breakouts by showing a concrete result in the first 2 seconds."
+                    else f"Growing brands like {top_brand_handle} hit {top_mult:.1f}x breakouts by showing a concrete customer outcome for {brand_label} in the first 2 seconds."
                 ),
-                "winning_patterns": ["Result-First 2s Hook", "Before vs After Proof", "Fast 5-Scene Pacing"],
-                "new_hooks": (
+                "winning_patterns": ["Customer-Pain 2s Hook", "Before vs After Proof", "Fast 5-Scene Pacing"],
+                "topic_hooks": (
                     [
-                        f"{top_brand_handle}-এর মতো এই ১টি AI সিস্টেম কীভাবে ১০× ভিউ আনছে দেখুন!",
-                        f"আমি ৩ দিনে {niche} নিয়ে এই ১টা নিয়ম বদলেছি — ফলাফল দেখুন।",
-                        "আপনার রিল কি ২ সেকেন্ডেই স্ক্রল হয়ে যাচ্ছে? এই ফর্মুলাটা ট্রাই করুন।",
+                        {
+                            "topic": f"{brand_label}: কাস্টমারদের যে ১টি ভুলে সময় ও খরচ দ্বিগুণ হচ্ছে",
+                            "hook": f"{niche}-এ কাজ করতে গিয়ে আপনিও কি এই ১টি ভুলে প্রতিদিন সময় নষ্ট করছেন?",
+                        },
+                        {
+                            "topic": f"স্মার্ট প্রতিষ্ঠানগুলো কীভাবে {niche} সহজ করে নিচ্ছে ({brand_label} গাইড)",
+                            "hook": f"{top_brand_handle}-এর মতো সেরা ব্র্যান্ডগুলো কীভাবে অর্ধেক সময়ে দ্বিগুণ রেজাল্ট আনে দেখুন।",
+                        },
+                        {
+                            "topic": f"{brand_label} ইনসাইট: ৩ ধাপে প্রতিদিনের ঝামেলা কমানোর বাস্তব ফর্মুলা",
+                            "hook": f"কাজ বারবার আটকে যাচ্ছে? আজ থেকেই এই ৩ ধাপের সহজ নিয়মটা শুরু করুন।",
+                        },
                     ]
                     if language == "bn"
                     else [
-                        f"Why {top_brand_handle}'s format gets {top_mult:.1f}x views (and how to steal it).",
-                        f"I tested the top growing brand hook in {niche} for 72 hours.",
-                        "Stop opening with intros — show the exact proof in second 1.",
+                        {
+                            "topic": f"{brand_label}: The #1 Hidden Bottleneck Costing Teams Time in {niche}",
+                            "hook": f"Most organizations in {niche} lose hours every week to this one fixable mistake.",
+                        },
+                        {
+                            "topic": f"3-Step {niche} System High-Growth Teams Use ({brand_label} Breakdown)",
+                            "hook": f"Why top teams like {top_brand_handle} get {top_mult:.1f}x faster results with less effort.",
+                        },
+                        {
+                            "topic": f"Before vs After: Solving Real Daily Problems in {niche}",
+                            "hook": "Stop wasting effort on manual chaos — show the clear result in second 1.",
+                        },
                     ]
                 ),
-                "new_topics": [
-                    f"Breakdown: {top_brand_title[:48]}",
-                    f"3-Step {niche} System Growing Brands Use",
-                    f"Own Metrics vs {top_brand_handle}: What Actually Converts",
-                ],
                 "lesson": (
-                    f"গ্রোয়িং ব্র্যান্ডের ({top_brand_handle}) প্যাটার্ন অনুযায়ী প্রথম ফ্রেমেই ফলাফল ও নির্দিষ্ট সংখ্যা দেখালে সেভ ও শেয়ার বাড়ে।"
+                    f"গ্রোয়িং ব্র্যান্ডের ({top_brand_handle}) প্যাটার্ন অনুযায়ী {brand_label}-এর রিলে প্রথম ২ সেকেন্ডে কাস্টমারের বাস্তব সমস্যা ও সমাধান দেখালে সেভ ও শেয়ার বাড়ে।"
                     if language == "bn"
-                    else f"Mirror growing brand breakouts ({top_brand_handle}): open frame 1 with a tangible outcome and concrete number to lift saves & shares."
+                    else f"Mirror growing brand breakouts ({top_brand_handle}): open frame 1 with a concrete customer problem & measurable outcome for {brand_label}."
                 ),
                 "skill_evolution": {
                     "action": "update" if current_skills else "create",
                     "target_skill_id": current_skills[0].get("id", "") if current_skills else "",
                     "skill_name": current_skills[0].get("name", "2-Second Proof-First Hook") if current_skills else "Growing-Brand Proof Hook",
-                    "new_instruction": f"Open frame 1 with a concrete outcome or {top_mult:.1f}x proof pattern inspired by top growing brands ({top_brand_handle}); cut all intro filler.",
+                    "new_instruction": f"Open frame 1 with a concrete outcome or {top_mult:.1f}x proof pattern relevant to {brand_label} ({niche}); cut all intro filler.",
                     "reason": f"Outlier gap analysis ({hit_rate_pct}% own HIT rate vs {top_mult:.1f}x growing brand breakouts).",
                 },
             }
@@ -765,45 +787,57 @@ async def execute_three_day_intelligence(
         tokens_out = _estimate_tokens(json.dumps(parsed, ensure_ascii=False))
         est_cost = _estimate_cost_usd(engine_used, tokens_in, tokens_out)
 
-        # Persist extracted hooks, topics, and lesson cleanly (avoiding duplicates!)
+        # Persist paired topic_hooks (plus backward-compatible new_topics/new_hooks) with high priority!
         conn = get_connection()
         added_hooks = 0
-        for hk in (parsed.get("new_hooks") or [])[:3]:
-            hk_s = str(hk).strip()
-            if not hk_s:
-                continue
-            dup = conn.execute(
-                "SELECT id FROM hook_bank WHERE user_id = ? AND workspace_id = ? AND hook_text = ?",
-                (user_id, workspace_id, hk_s),
-            ).fetchone()
-            if not dup:
-                conn.execute(
-                    """
-                    INSERT INTO hook_bank (user_id, workspace_id, hook_text, category, language, outlier_multiplier, is_winner, created_at)
-                    VALUES (?, ?, ?, 'Dual-Loop A/B', ?, ?, 1, ?)
-                    """,
-                    (user_id, workspace_id, hk_s, language, max(5.0, top_mult or 8.0), now),
-                )
-                added_hooks += 1
-
         added_topics = 0
-        for tp in (parsed.get("new_topics") or [])[:3]:
-            tp_s = str(tp).strip()
-            if not tp_s:
-                continue
-            dup = conn.execute(
-                "SELECT id FROM content_map WHERE user_id = ? AND workspace_id = ? AND topic = ?",
-                (user_id, workspace_id, tp_s),
-            ).fetchone()
-            if not dup:
-                conn.execute(
-                    """
-                    INSERT INTO content_map (user_id, workspace_id, topic, niche, status, language, outlier_score, notes, created_at)
-                    VALUES (?, ?, ?, ?, 'not_yet', ?, ?, 'Auto-mined from 3-Day Dual Analytics', ?)
-                    """,
-                    (user_id, workspace_id, tp_s, niche, language, max(6.0, top_mult or 8.5), now),
-                )
-                added_topics += 1
+        pair_score = round(max(14.5, top_mult or 14.5), 1)
+
+        raw_pairs = parsed.get("topic_hooks") or []
+        pairs: List[Tuple[str, str]] = []
+        if isinstance(raw_pairs, list) and raw_pairs:
+            for item in raw_pairs[:3]:
+                if isinstance(item, dict):
+                    tp_s = str(item.get("topic") or "").strip()
+                    hk_s = str(item.get("hook") or "").strip()
+                    if tp_s or hk_s:
+                        pairs.append((tp_s, hk_s))
+        if not pairs:
+            r_topics = [str(t).strip() for t in (parsed.get("new_topics") or [])[:3] if str(t).strip()]
+            r_hooks = [str(h).strip() for h in (parsed.get("new_hooks") or [])[:3] if str(h).strip()]
+            for i in range(max(len(r_topics), len(r_hooks))):
+                pairs.append((r_topics[i] if i < len(r_topics) else "", r_hooks[i] if i < len(r_hooks) else ""))
+
+        for tp_s, hk_s in pairs:
+            if tp_s:
+                dup = conn.execute(
+                    "SELECT id FROM content_map WHERE user_id = ? AND workspace_id = ? AND topic = ?",
+                    (user_id, workspace_id, tp_s),
+                ).fetchone()
+                if not dup:
+                    conn.execute(
+                        """
+                        INSERT INTO content_map (user_id, workspace_id, topic, niche, status, language, outlier_score, notes, created_at)
+                        VALUES (?, ?, ?, ?, 'not_yet', ?, ?, 'Dual Analytics · Brand-Aligned', ?)
+                        """,
+                        (user_id, workspace_id, tp_s, niche, language, pair_score, now),
+                    )
+                    added_topics += 1
+            if hk_s:
+                hk_cat = f"Pair: {tp_s[:52]}" if tp_s else "Dual-Loop A/B"
+                dup = conn.execute(
+                    "SELECT id FROM hook_bank WHERE user_id = ? AND workspace_id = ? AND hook_text = ?",
+                    (user_id, workspace_id, hk_s),
+                ).fetchone()
+                if not dup:
+                    conn.execute(
+                        """
+                        INSERT INTO hook_bank (user_id, workspace_id, hook_text, category, language, outlier_multiplier, is_winner, created_at)
+                        VALUES (?, ?, ?, ?, ?, ?, 1, ?)
+                        """,
+                        (user_id, workspace_id, hk_s, hk_cat, language, pair_score, now),
+                    )
+                    added_hooks += 1
 
         lesson_txt = str(parsed.get("lesson") or "").strip()
         if lesson_txt:

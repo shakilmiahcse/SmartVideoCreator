@@ -2216,6 +2216,21 @@ async def list_hooks(
     }
 
 
+@app.get("/api/hooks/suggest")
+async def suggest_hooks_for_topic(
+    request: Request,
+    topic: str = "",
+    language: str = "en",
+    user: Dict[str, Any] = Depends(require_approved_user),
+) -> Dict[str, Any]:
+    """Ranks saved hooks by semantic/keyword relevance to the chosen topic & active Brand Kit."""
+    from app.services.content_selector_service import rank_hooks_for_topic
+
+    ws_id = _get_workspace_id(request, user)
+    settings = get_all_settings(raw=True, user_id=user["id"])
+    return rank_hooks_for_topic(user["id"], ws_id, topic, language, settings)
+
+
 @app.post("/api/hooks")
 async def create_hook(
     req: HookCreateRequest,
@@ -2723,51 +2738,35 @@ async def generate_reel(
     background_tasks: BackgroundTasks,
     user: Dict[str, Any] = Depends(require_approved_user),
 ) -> Dict[str, Any]:
+    from app.services.content_selector_service import smart_select_hook, smart_select_topic
+
     ws_id = _get_workspace_id(request, user)
     settings = get_all_settings(raw=True, user_id=user["id"])
+
+    topic, niche, used_topic_id, _topic_reason = smart_select_topic(
+        user_id=user["id"],
+        workspace_id=ws_id,
+        language=req.language,
+        settings=settings,
+        req_topic=req.topic or "",
+        req_topic_id=req.topic_id,
+        req_niche=req.niche or "",
+    )
+    hook_text, used_hook_id, _hook_reason = smart_select_hook(
+        user_id=user["id"],
+        workspace_id=ws_id,
+        topic=topic,
+        language=req.language,
+        settings=settings,
+        req_hook=req.custom_hook or "",
+        req_hook_id=req.hook_id,
+    )
+
     conn = get_connection()
-    topic = (req.topic or "").strip()
-    niche = req.niche
-
-    if not topic:
-        if req.topic_id:
-            trow = conn.execute("SELECT * FROM content_map WHERE id = ? AND user_id = ?", (req.topic_id, user["id"])).fetchone()
-        else:
-            trow = conn.execute(
-                "SELECT * FROM content_map WHERE user_id = ? AND workspace_id = ? AND status = 'not_yet' AND language = ? ORDER BY outlier_score DESC LIMIT 1",
-                (user["id"], ws_id, req.language),
-            ).fetchone()
-            if not trow:
-                trow = conn.execute(
-                    "SELECT * FROM content_map WHERE user_id = ? AND workspace_id = ? AND status = 'not_yet' ORDER BY outlier_score DESC LIMIT 1",
-                    (user["id"], ws_id),
-                ).fetchone()
-        if trow:
-            topic = trow["topic"]
-            niche = trow["niche"]
-            conn.execute("UPDATE content_map SET status = 'made' WHERE id = ?", (trow["id"],))
-        else:
-            topic = "AI Agent That Automates Short-Form Content Daily"
-
-    hook_text = (req.custom_hook or "").strip()
-    if not hook_text:
-        if req.hook_id:
-            hrow = conn.execute("SELECT * FROM hook_bank WHERE id = ? AND user_id = ?", (req.hook_id, user["id"])).fetchone()
-        else:
-            hrow = conn.execute(
-                "SELECT * FROM hook_bank WHERE user_id = ? AND workspace_id = ? AND language = ? ORDER BY is_winner DESC, outlier_multiplier DESC LIMIT 1",
-                (user["id"], ws_id, req.language),
-            ).fetchone()
-            if not hrow:
-                hrow = conn.execute(
-                    "SELECT * FROM hook_bank WHERE user_id = ? AND workspace_id = ? ORDER BY outlier_multiplier DESC LIMIT 1",
-                    (user["id"], ws_id),
-                ).fetchone()
-        if hrow:
-            hook_text = hrow["hook_text"]
-            conn.execute("UPDATE hook_bank SET times_used = times_used + 1 WHERE id = ?", (hrow["id"],))
-        else:
-            hook_text = f"Stop doing {topic} manually."
+    if used_topic_id:
+        conn.execute("UPDATE content_map SET status = 'made' WHERE id = ?", (used_topic_id,))
+    if used_hook_id:
+        conn.execute("UPDATE hook_bank SET times_used = times_used + 1 WHERE id = ?", (used_hook_id,))
 
     now = utc_now()
     sched_date = (req.scheduled_date or datetime.now(timezone.utc).date().isoformat()).strip()

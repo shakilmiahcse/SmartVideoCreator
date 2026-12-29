@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
+  Building2,
   CheckCircle2,
   Clapperboard,
   CopyPlus,
@@ -144,6 +145,7 @@ export const ReelStudioView: React.FC<Props> = ({
   const styleCards = renderStyleCards(isLight);
   const configuredApis = new Set(health?.configured_apis || []);
   const [channelTipOpen, setChannelTipOpen] = useState(false);
+  const [autoRuleTipOpen, setAutoRuleTipOpen] = useState(false);
   const [showEnginesDrawer, setShowEnginesDrawer] = useState(false);
   const [showRecentStrip, setShowRecentStrip] = useState(false);
 
@@ -164,7 +166,7 @@ export const ReelStudioView: React.FC<Props> = ({
     'youtube_shorts',
   ]);
   const [autoTelegram, setAutoTelegram] = useState((settingsMap.auto_send_telegram || 'true') === 'true');
-  const [settingsSynced, setSettingsSynced] = useState(false);
+  const [lastSettingsSig, setLastSettingsSig] = useState('');
 
   const [launching, setLaunching] = useState(false);
   const [studioMode, setStudioMode] = useState<'autopilot' | 'direct_upload'>('autopilot');
@@ -200,12 +202,25 @@ export const ReelStudioView: React.FC<Props> = ({
   }, [prefillSchedule]);
 
   useEffect(() => {
-    if (settingsSynced || !Object.keys(settingsMap).length) return;
+    if (!Object.keys(settingsMap).length) return;
+    const sig = [
+      settingsMap.brand_name || '',
+      settingsMap.default_niche || '',
+      settingsMap.default_language || '',
+      settingsMap.default_visual_style || '',
+      settingsMap.default_cta_keyword || '',
+      settingsMap.daily_publish_time || '',
+      settingsMap.bgm_default_mood || '',
+      settingsMap.default_platforms || '',
+      settingsMap.auto_send_telegram || '',
+    ].join('|');
+    if (sig === lastSettingsSig) return;
     if (settingsMap.default_niche) setNiche(settingsMap.default_niche);
     if (settingsMap.default_language === 'bn' || settingsMap.default_language === 'en') setLanguage(settingsMap.default_language);
     if (settingsMap.default_visual_style) setStyle(settingsMap.default_visual_style);
     if (settingsMap.default_cta_keyword) setCtaKeyword(settingsMap.default_cta_keyword);
     if (settingsMap.daily_publish_time) setScheduledTime(settingsMap.daily_publish_time);
+    if (settingsMap.bgm_default_mood) setBgmMood(settingsMap.bgm_default_mood);
     if (settingsMap.default_platforms) {
       const pList = settingsMap.default_platforms.split(',').map((s) => s.trim()).filter(Boolean);
       if (pList.length >= 4) {
@@ -215,8 +230,8 @@ export const ReelStudioView: React.FC<Props> = ({
       }
     }
     if (settingsMap.auto_send_telegram) setAutoTelegram(settingsMap.auto_send_telegram === 'true');
-    setSettingsSynced(true);
-  }, [settingsMap, settingsSynced]);
+    setLastSettingsSig(sig);
+  }, [settingsMap, lastSettingsSig]);
 
   useEffect(() => {
     if (!selectedReelId) {
@@ -405,9 +420,17 @@ export const ReelStudioView: React.FC<Props> = ({
     }
   };
 
-  // Dynamically prioritize topics & hooks matching the selected video language (EN vs বাংলা)!
+  // Dynamically prioritize unused brand-aligned topics matching selected language (newest first)
   const langMatchedTopics = topics.filter((t) => (t.language || 'en') === language);
-  const effectiveTopics = langMatchedTopics.length > 0 ? langMatchedTopics : topics;
+  const effectiveTopics = (langMatchedTopics.length > 0 ? langMatchedTopics : topics)
+    .slice()
+    .sort((a, b) => {
+      const aNew = a.status === 'not_yet' ? 1 : 0;
+      const bNew = b.status === 'not_yet' ? 1 : 0;
+      if (aNew !== bNew) return bNew - aNew;
+      if ((b.outlier_score || 0) !== (a.outlier_score || 0)) return (b.outlier_score || 0) - (a.outlier_score || 0);
+      return (b.id || 0) - (a.id || 0);
+    });
   const topicOptions = effectiveTopics.map((t) => ({
     value: t.topic,
     label: t.topic,
@@ -415,14 +438,67 @@ export const ReelStudioView: React.FC<Props> = ({
     sublabel: `${t.niche} · ${t.language === 'bn' ? 'বাংলা' : 'EN'} · ${t.outlier_score}×`,
   }));
 
-  const langMatchedHooks = hooks.filter((h) => (h.language || 'en') === language);
-  const effectiveHooks = langMatchedHooks.length > 0 ? langMatchedHooks : hooks;
-  const hookOptions = effectiveHooks.map((h) => ({
-    value: h.hook_text,
-    label: h.hook_text,
-    badge: `${h.outlier_multiplier}×`,
-    sublabel: `${h.category} · ${h.language === 'bn' ? 'বাংলা' : 'EN'}`,
-  }));
+  // Dynamic Topic -> Relevant Hook ranking (paired hooks & keyword matches rise to the top!)
+  const { hookOptions, bestMatchedHook } = useMemo(() => {
+    const tokenize = (txt: string) =>
+      new Set(
+        (txt || '')
+          .toLowerCase()
+          .match(/[\w\u0980-\u09FF]{2,}/g) || []
+      );
+    const topicTokens = tokenize(topic);
+    const langMatchedHooks = hooks.filter((h) => (h.language || 'en') === language);
+    const pool = langMatchedHooks.length > 0 ? langMatchedHooks : hooks;
+
+    const scored = pool.map((h) => {
+      const cat = (h.category || '').trim();
+      const isPair = cat.toLowerCase().startsWith('pair:');
+      const pairTokens = isPair ? tokenize(cat.slice(5)) : new Set<string>();
+      const hookTokens = tokenize(`${h.hook_text} ${cat}`);
+
+      let shared = 0;
+      let pairShared = 0;
+      topicTokens.forEach((tok) => {
+        if (hookTokens.has(tok)) shared += 1;
+        if (pairTokens.has(tok)) pairShared += 1;
+      });
+
+      const isMatched = topic.trim().length > 0 && (pairShared >= 2 || shared >= 2 || (isPair && pairShared >= 1));
+      const score =
+        (isMatched ? 100 : 0) +
+        pairShared * 35 +
+        shared * 18 +
+        (h.outlier_multiplier || 0) -
+        Math.min(10, (h.times_used || 0) * 2);
+      return { h, score, isMatched };
+    });
+
+    scored.sort((a, b) => b.score - a.score || (b.h.id || 0) - (a.h.id || 0));
+    const topMatch = scored.find((x) => x.isMatched)?.h || null;
+
+    const opts = [
+      {
+        value: '__auto__',
+        label:
+          langUI === 'bn'
+            ? 'অটো-ম্যাচ (এই টপিক ও ক্যাপশনের জন্য সেরা হুক তৈরি)'
+            : 'Auto-Match (Craft best hook specifically for this topic)',
+        badge: 'AUTO',
+        sublabel:
+          langUI === 'bn'
+            ? 'টপিকের সাথে মিল থাকা হুক নেয়, না থাকলে নতুন রিলেভ্যান্ট হুক লিখে দেয়'
+            : 'Matches topic hook first; otherwise writes a fresh cohesive hook',
+      },
+      ...scored.map(({ h, isMatched }) => ({
+        value: h.hook_text,
+        label: h.hook_text,
+        badge: isMatched ? 'MATCH' : `${h.outlier_multiplier}×`,
+        sublabel: `${h.category.replace(/^Pair:\s*/i, 'Topic: ')} · ${h.language === 'bn' ? 'বাংলা' : 'EN'}`,
+      })),
+    ];
+
+    return { hookOptions: opts, bestMatchedHook: topMatch };
+  }, [hooks, language, topic, langUI]);
 
   const isChannelConnected = (chId: string) =>
     configuredApis.has('postiz_api_key') ||
@@ -662,16 +738,26 @@ export const ReelStudioView: React.FC<Props> = ({
               onSubmit={handleLaunch}
               className="rounded-2xl border border-slate-800/80 bg-[#10141F] p-5 space-y-4 h-fit"
             >
-              <div className="flex items-center justify-between">
-                <div>
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
                   <h2 className="flex items-center gap-2 text-sm font-bold text-white">
-                    <Cpu className="h-4 w-4 text-[#C8FF00]" />
-                    {langUI === 'bn' ? 'অটোমেটিক AI ভিডিও + অ্যাপ্রুভাল' : 'Auto-Pilot Video Creator'}
+                    <Cpu className="h-4 w-4 shrink-0 text-[#C8FF00]" />
+                    <span className="truncate">
+                      {langUI === 'bn' ? 'অটোমেটিক AI ভিডিও + অ্যাপ্রুভাল' : 'Auto-Pilot Video Creator'}
+                    </span>
                   </h2>
-                  <div className="mt-0.5 text-[10px] font-semibold text-emerald-400">
-                    {settingsMap.autopilot_enabled !== 'false'
-                      ? `● Auto-Pilot Active (${settingsMap.autopilot_frequency || 'daily'}) · Telegram Approve`
-                      : 'On-Demand AI Mode'}
+                  <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] font-semibold">
+                    <span className="text-emerald-400">
+                      {settingsMap.autopilot_enabled !== 'false'
+                        ? `● Auto-Pilot (${settingsMap.autopilot_frequency || 'daily'})`
+                        : 'On-Demand AI Mode'}
+                    </span>
+                    {settingsMap.brand_name && (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-sky-500/35 bg-sky-500/10 px-2 py-0.5 text-[10px] font-bold text-sky-400">
+                        <Building2 className="h-2.5 w-2.5" />
+                        {settingsMap.brand_name}
+                      </span>
+                    )}
                   </div>
                 </div>
                 <div className="flex rounded-lg border border-slate-800 bg-slate-950 p-0.5 text-[11px]">
@@ -698,9 +784,47 @@ export const ReelStudioView: React.FC<Props> = ({
 
           {/* Topic Input + Select2 Content Map Picker */}
           <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-bold text-slate-300">
+                {langUI === 'bn' ? '১. টপিক বাছুন (অথবা অটো রাখুন)' : '1. Video Topic (or leave blank for Smart Auto)'}
+              </span>
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setAutoRuleTipOpen((v) => !v)}
+                  className="inline-flex items-center gap-1 rounded-full border border-slate-700 bg-[#0A0D14] px-2 py-0.5 text-[10px] font-bold text-slate-300 hover:border-[#C8FF00] hover:text-[#C8FF00] cursor-pointer"
+                >
+                  <Info className="h-3 w-3" />
+                  <span>{langUI === 'bn' ? 'অটো রুলস' : 'Auto Rules'}</span>
+                </button>
+                {autoRuleTipOpen && (
+                  <div className="animate-fade-up absolute right-0 top-full z-30 mt-2 w-80 rounded-xl border border-slate-700 bg-[#10141F] p-3.5 text-[11px] leading-relaxed text-slate-200 shadow-2xl space-y-1.5">
+                    <div className="font-extrabold text-[#C8FF00]">
+                      {langUI === 'bn' ? 'স্মার্ট অটো-সিলেকশন কীভাবে কাজ করে?' : 'How Smart Auto-Selection Works'}
+                    </div>
+                    <p>
+                      <strong className="text-white">{langUI === 'bn' ? '১. টপিক:' : '1. Topic:'}</strong>{' '}
+                      {langUI === 'bn'
+                        ? 'আপনার অ্যাক্টিভ ব্র্যান্ডের অব্যবহৃত (NEW) টপিক আগে বাছে এবং সর্বশেষ ৫টি ভিডিওর টপিক রিপিট করে না।'
+                        : 'Picks the highest brand-relevant unused (NEW) topic and skips the last 5 used topics.'}
+                    </p>
+                    <p>
+                      <strong className="text-white">{langUI === 'bn' ? '২. হুক ও ক্যাপশন ম্যাচ:' : '2. Topic-Matched Hook:'}</strong>{' '}
+                      {langUI === 'bn'
+                        ? 'আগে টপিকের সাথে সরাসরি মিল থাকা হুক খোঁজে। মিল না থাকলে অপ্রাসঙ্গিক পুরোনো হুক না বসিয়ে, ওই টপিক ও ক্যাপশনের জন্য নতুন মানানসই হুক অটো তৈরি করে।'
+                        : 'Finds a hook directly paired/matched to your topic first. If none matches, AI crafts a brand-new hook tailored to that exact topic & caption — never an unrelated hook.'}
+                    </p>
+                  </div>
+                )}
+              </div>
+            </div>
             <Select2
               value={topicOptions.some((o) => o.value === topic) ? topic : ''}
-              onChange={(v) => setTopic(v)}
+              onChange={(v) => {
+                setTopic(v);
+                // Clear unrelated previous hook so topic↔hook stays cohesive
+                setCustomHook('');
+              }}
               placeholder={langUI === 'bn' ? 'টপিক প্ল্যানার থেকে বেছে নিন...' : 'Choose a topic from your planner...'}
               searchPlaceholder="Search topics..."
               options={topicOptions}
@@ -708,24 +832,60 @@ export const ReelStudioView: React.FC<Props> = ({
             <input
               value={topic}
               onChange={(e) => setTopic(e.target.value)}
-              placeholder={language === 'bn' ? 'অথবা নিজে টপিক লিখুন (ফাঁকা = অটো)' : 'Or type custom topic (blank = Auto-Pick)'}
+              placeholder={language === 'bn' ? 'অথবা নিজে টপিক লিখুন (ফাঁকা = ব্র্যান্ড অটো-পিক)' : 'Or type custom topic (blank = Smart Brand Auto-Pick)'}
               className="w-full rounded-xl border border-slate-800 bg-[#0A0D14] px-3.5 py-2 text-xs text-white placeholder-slate-500 focus:border-[#C8FF00] focus:outline-none"
             />
           </div>
 
-          {/* Hook Input + Select2 Hook Bank Picker */}
+          {/* Dynamic Topic-Matched Hook Picker */}
           <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-bold text-slate-300">
+                {langUI === 'bn' ? '২. ওপেনিং হুক (টপিক অনুযায়ী ডায়নামিক)' : '2. Opening Hook (Topic-Matched)'}
+              </span>
+              <span className="text-[10px] font-bold text-emerald-400">
+                {customHook.trim()
+                  ? langUI === 'bn'
+                    ? 'কাস্টম হুক সেট'
+                    : 'Custom Hook Set'
+                  : bestMatchedHook
+                  ? langUI === 'bn'
+                    ? 'ম্যাচিং হুক পাওয়া গেছে ✓'
+                    : 'Matched Hook Ready ✓'
+                  : langUI === 'bn'
+                  ? 'টপিক অনুযায়ী অটো তৈরি হবে'
+                  : 'AI Auto-Craft for Topic'}
+              </span>
+            </div>
             <Select2
-              value={hookOptions.some((o) => o.value === customHook) ? customHook : ''}
-              onChange={(v) => setCustomHook(v)}
-              placeholder={langUI === 'bn' ? 'সেরা ওপেনিং লাইন বেছে নিন...' : 'Choose a winning opening line...'}
+              value={customHook ? (hookOptions.some((o) => o.value === customHook) ? customHook : '') : '__auto__'}
+              onChange={(v) => setCustomHook(v === '__auto__' ? '' : v)}
+              placeholder={langUI === 'bn' ? 'টপিকের সাথে মানানসই হুক বেছে নিন...' : 'Choose a topic-matched opening line...'}
               searchPlaceholder="Search opening lines..."
               options={hookOptions}
             />
+            {topic.trim() && bestMatchedHook && !customHook.trim() && (
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-[11px]">
+                <span className="truncate text-emerald-300">
+                  <strong>{langUI === 'bn' ? 'ম্যাচড হুক:' : 'Matched:'}</strong> {bestMatchedHook.hook_text}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setCustomHook(bestMatchedHook.hook_text)}
+                  className="shrink-0 rounded-md bg-emerald-500/20 px-2 py-0.5 text-[10px] font-extrabold text-emerald-300 hover:bg-emerald-500/30 cursor-pointer"
+                >
+                  {langUI === 'bn' ? 'অ্যাপ্লাই' : 'Use'}
+                </button>
+              </div>
+            )}
             <input
               value={customHook}
               onChange={(e) => setCustomHook(e.target.value)}
-              placeholder={language === 'bn' ? 'অথবা কাস্টম হুক লিখুন (ফাঁকা = অটো)' : 'Or type custom hook (blank = Top Winner)'}
+              placeholder={
+                language === 'bn'
+                  ? 'ফাঁকা রাখলে টপিক ও ক্যাপশনের সাথে মানানসই হুক অটো তৈরি হবে'
+                  : 'Leave blank to auto-match or craft a hook tailored to this topic'
+              }
               className="w-full rounded-xl border border-slate-800 bg-[#0A0D14] px-3.5 py-2 text-xs text-white placeholder-slate-500 focus:border-[#C8FF00] focus:outline-none"
             />
           </div>
