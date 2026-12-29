@@ -29,6 +29,7 @@ import {
 import { api } from '../api';
 import type { DynamicAiCredential, ProviderCatalogEntry, SettingItem } from '../types';
 import { AgentBrainStudio } from './ui/AgentBrainStudio';
+import { BrandKitStudio } from './ui/BrandKitStudio';
 import { ConnectionGuideModal, type GuideProviderId } from './ui/ConnectionGuideModal';
 import { DetailModal } from './ui/DetailModal';
 import { DynamicAiVaultPanel } from './ui/DynamicAiVaultPanel';
@@ -1432,6 +1433,8 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
       {/* ================= TAB 5: BRAND STYLE, DYNAMIC SKILLS, SOURCES & AGENT PROMPTS ================= */}
       {subTab === 'strategy' && (
         <div className="space-y-5">
+          <BrandKitStudio form={form} langUI={langUI} onChange={setVal} onLogoSaved={onSaved} />
+
           <AgentBrainStudio
             form={form}
             metaByKey={metaByKey}

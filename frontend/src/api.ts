@@ -183,6 +183,32 @@ export const api = {
     request<{ ok: boolean; message: string }>(`/api/intelligence/evolutions/${evoId}/rollback`, {
       method: 'POST',
     }),
+  uploadBrandLogo: async (file: File) => {
+    const fd = new FormData();
+    fd.append('logo', file);
+    const token = getStoredToken();
+    const wsId = getStoredWorkspaceId();
+    const res = await fetch('/api/brand/logo', {
+      method: 'POST',
+      headers: {
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(wsId ? { 'X-Workspace-Id': String(wsId) } : {}),
+      },
+      body: fd,
+    });
+    if (!res.ok) {
+      let msg = `HTTP ${res.status}`;
+      try {
+        const j = await res.json();
+        msg = j.detail || msg;
+      } catch {
+        // ignore
+      }
+      throw new Error(msg);
+    }
+    return (await res.json()) as { ok: boolean; brand_logo_path: string };
+  },
+  deleteBrandLogo: () => request<{ ok: boolean; brand_logo_path: string }>('/api/brand/logo', { method: 'DELETE' }),
 
   // Health
   getHealth: () => request<HealthData>('/api/health'),

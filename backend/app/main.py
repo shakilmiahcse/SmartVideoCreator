@@ -863,6 +863,54 @@ async def api_intelligence_rollback(
     return res
 
 
+# ---------------- VISUAL BRAND KIT (LOGO UPLOAD & DELETE) ---------------- #
+@app.post("/api/brand/logo")
+async def upload_brand_logo(
+    logo: UploadFile = File(...),
+    user: Dict[str, Any] = Depends(require_approved_user),
+) -> Dict[str, Any]:
+    raw_bytes = await logo.read()
+    if not raw_bytes or len(raw_bytes) > 8 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="Logo image must be between 1 KB and 8 MB.")
+    try:
+        from io import BytesIO
+        from PIL import Image
+
+        with Image.open(BytesIO(raw_bytes)) as im:
+            rgba = im.convert("RGBA")
+            rgba.thumbnail((512, 512))
+            brand_dir = MEDIA_DIR / "brand_assets"
+            brand_dir.mkdir(parents=True, exist_ok=True)
+            fname = f"user_{user['id']}_logo_{uuid.uuid4().hex[:6]}.png"
+            out_path = brand_dir / fname
+            # Clean older logos for this user
+            for old in brand_dir.glob(f"user_{user['id']}_logo_*.png"):
+                try:
+                    old.unlink()
+                except Exception:
+                    pass
+            rgba.save(out_path, "PNG", optimize=True)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid image file: {str(exc)[:120]}")
+
+    logo_url = f"/media/brand_assets/{fname}"
+    update_settings({"brand_logo_path": logo_url}, user_id=user["id"])
+    return {"ok": True, "brand_logo_path": logo_url}
+
+
+@app.delete("/api/brand/logo")
+async def delete_brand_logo(user: Dict[str, Any] = Depends(require_approved_user)) -> Dict[str, Any]:
+    brand_dir = MEDIA_DIR / "brand_assets"
+    if brand_dir.exists():
+        for old in brand_dir.glob(f"user_{user['id']}_logo_*.png"):
+            try:
+                old.unlink()
+            except Exception:
+                pass
+    update_settings({"brand_logo_path": ""}, user_id=user["id"])
+    return {"ok": True, "brand_logo_path": ""}
+
+
 # ---------------- N8N-STYLE EXECUTIONS & ERROR LOGS ---------------- #
 @app.get("/api/executions")
 async def list_executions(

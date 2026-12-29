@@ -9,7 +9,68 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
+from app.database import MEDIA_DIR
+
 W, H = 1080, 1920
+
+
+def _composite_brand_logo(img: Image.Image, settings: Dict[str, str], is_cover: bool = False) -> Image.Image:
+    """Composites the user's uploaded Brand Logo PNG onto scenes & covers honoring position & opacity."""
+    pos = (settings.get("brand_logo_position") or "top_left").strip().lower()
+    if pos == "off":
+        return img
+    raw_path = (settings.get("brand_logo_path") or "").strip()
+    if not raw_path:
+        return img
+    rel = raw_path.lstrip("/")
+    if rel.startswith("media/"):
+        rel = rel[len("media/"):]
+    logo_file = (MEDIA_DIR / rel).resolve()
+    if not logo_file.is_file():
+        return img
+
+    try:
+        opacity = max(0.25, min(1.0, float(settings.get("brand_logo_opacity") or 0.92)))
+    except Exception:
+        opacity = 0.92
+
+    try:
+        with Image.open(logo_file) as raw_logo:
+            logo = raw_logo.convert("RGBA")
+            max_w, max_h = (190, 96) if is_cover else (150, 74)
+            logo.thumbnail((max_w, max_h), Image.Resampling.LANCZOS)
+            if opacity < 0.99:
+                r, g, b, a = logo.split()
+                a = a.point(lambda p: int(p * opacity))
+                logo = Image.merge("RGBA", (r, g, b, a))
+
+            lw, lh = logo.size
+            pad = 14
+            if is_cover:
+                x = (W - lw) // 2 if pos == "top_left" else (W - lw - 96 if pos == "top_right" else W - lw - 96)
+                y = 110 if pos != "bottom_right" else H - lh - 135
+            elif pos == "top_right":
+                x, y = W - lw - 76, 68
+            elif pos == "bottom_right":
+                x, y = W - lw - 76, H - lh - 125
+            else:
+                x, y = 76, 68
+
+            # Subtle dark glass pill behind logo for contrast on any scene
+            overlay = Image.new("RGBA", img.size, (0, 0, 0, 0))
+            od = ImageDraw.Draw(overlay, "RGBA")
+            od.rounded_rectangle(
+                (x - pad, y - pad // 2, x + lw + pad, y + lh + pad // 2),
+                radius=18,
+                fill=(12, 16, 26, int(175 * opacity)),
+                outline=(255, 255, 255, int(45 * opacity)),
+                width=2,
+            )
+            img = Image.alpha_composite(img, overlay)
+            img.paste(logo, (x, y), logo)
+    except Exception:
+        pass
+    return img
 
 
 def _hex_to_rgb(hex_color: str, fallback: Tuple[int, int, int] = (200, 255, 0)) -> Tuple[int, int, int]:
@@ -323,12 +384,29 @@ async def render_scene_frame(
         else:
             _draw_rounded_rect(draw, (dx + 8, dot_y, dx + 32, dot_y + 14), radius=7, fill=(55, 65, 85, 255))
 
-    # Footer micro-badge
-    footer_font = _load_font(24, bold=False, language="en")
-    footer_text = f"SCENE {scene_idx + 1}/{total_scenes}  ·  {style.upper().replace('_', ' ')}  ·  AUTONOMOUS PIPELINE"
-    fb = draw.textbbox((0, 0), footer_text, font=footer_font)
-    draw.text(((W - (fb[2] - fb[0])) // 2, 1815), footer_text, font=footer_font, fill=(120, 135, 160, 180))
+    # Footer micro-badge (or Brand Slogan + Website/Contact on final scene when enabled!)
+    footer_font = _load_font(24, bold=False, language=language)
+    show_outro = (settings.get("show_brand_outro", "true") or "true").lower() == "true"
+    slogan = (settings.get("brand_slogan") or "").strip()
+    website = (settings.get("brand_website") or "").strip()
+    phone = (settings.get("brand_phone") or "").strip()
+    is_last = scene_idx == total_scenes - 1
 
+    if is_last and show_outro and (slogan or website or phone):
+        line1 = slogan[:54] if slogan else (settings.get("brand_name") or handle)
+        contact_bits = [x for x in (website.replace("https://", "").replace("http://", ""), phone) if x]
+        line2 = "  ·  ".join(contact_bits)[:64]
+        fb1 = draw.textbbox((0, 0), line1, font=footer_font)
+        draw.text(((W - (fb1[2] - fb1[0])) // 2, 1790), line1, font=footer_font, fill=(*accent, 235))
+        if line2:
+            fb2 = draw.textbbox((0, 0), line2, font=_load_font(22, bold=False, language="en"))
+            draw.text(((W - (fb2[2] - fb2[0])) // 2, 1830), line2, font=_load_font(22, bold=False, language="en"), fill=(200, 212, 230, 215))
+    else:
+        footer_text = f"SCENE {scene_idx + 1}/{total_scenes}  ·  {style.upper().replace('_', ' ')}  ·  {handle.upper()}"
+        fb = draw.textbbox((0, 0), footer_text, font=_load_font(24, bold=False, language="en"))
+        draw.text(((W - (fb[2] - fb[0])) // 2, 1815), footer_text, font=_load_font(24, bold=False, language="en"), fill=(120, 135, 160, 180))
+
+    img = _composite_brand_logo(img, settings, is_cover=False)
     img.convert("RGB").save(out_path, "PNG", optimize=True)
     return {"scene": scene_idx + 1, "source": rendered_source, "path": str(out_path)}
 
@@ -377,6 +455,15 @@ def render_cover_thumbnail(
         draw.text(((W - (sb[2] - sb[0])) // 2, sy), line, font=font_sub, fill=(185, 198, 220, 235))
         sy += 54
 
+    # Optional Brand Slogan & Website strip at bottom of cover card
+    if (settings.get("show_brand_outro", "true") or "true").lower() == "true":
+        slogan = (settings.get("brand_slogan") or "").strip()
+        if slogan:
+            s_font = _load_font(30, bold=True, language=language)
+            sb = draw.textbbox((0, 0), slogan[:48], font=s_font)
+            draw.text(((W - (sb[2] - sb[0])) // 2, H - 355), slogan[:48], font=s_font, fill=(*accent, 235))
+
+    img = _composite_brand_logo(img, settings, is_cover=True)
     img.convert("RGB").save(out_path, "PNG", optimize=True)
     return out_path
 

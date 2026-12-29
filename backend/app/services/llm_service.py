@@ -255,6 +255,99 @@ def _build_dynamic_agent_context(settings: Dict[str, str]) -> Tuple[str, str]:
     )
 
 
+def _build_brand_and_strategy_block(settings: Dict[str, str]) -> str:
+    """Builds the dynamic Content Strategy (Customer-First vs Educational vs Case Study vs Offer) & Brand Kit context."""
+    mode = (settings.get("content_strategy_mode") or "customer_first").strip().lower()
+    try:
+        val_pct = max(50, min(100, int(settings.get("value_ratio_pct") or 90)))
+    except Exception:
+        val_pct = 90
+    brand_pct = 100 - val_pct
+
+    strategy_rules = {
+        "customer_first": (
+            f"CUSTOMER-FIRST, BUSINESS-SECOND ({val_pct}% Pure Audience Value / {brand_pct}% Subtle Pull): "
+            "Focus 100% on solving a real problem for the viewer or organization so the algorithm pushes it organically. "
+            "NEVER boast about our product/service or write pushy sales ads. Earn trust through genuine help so viewers naturally seek us out."
+        ),
+        "educational_authority": (
+            "PURE EDUCATION & AUTHORITY (100% Value · Zero Selling): "
+            "Deliver sharp frameworks, actionable tips, or compelling storytelling with zero promotional pitch."
+        ),
+        "case_study_proof": (
+            f"CASE-STUDY VALUE PROOF ({val_pct}% Story & Insight / {brand_pct}% Natural Solution): "
+            "Show a real bottleneck a customer/organization faces and how the right approach transforms outcomes—let proof speak instead of hype."
+        ),
+        "direct_offer": (
+            f"PRODUCT / SERVICE SPOTLIGHT ({val_pct}% Benefit / {brand_pct}% Clear Offer): "
+            "Clearly explain the solution benefits and include a clear next step or contact info."
+        ),
+        "custom": (
+            f"CUSTOM BRAND STRATEGY ({val_pct}% Value / {brand_pct}% Brand Mention): "
+            "Follow the custom brand promise, pain points, and active skills below."
+        ),
+    }
+
+    lines = [f"- Strategy Mode: {strategy_rules.get(mode, strategy_rules['customer_first'])}"]
+    if (settings.get("brand_name") or "").strip():
+        lines.append(f"- Brand / Organization: {settings['brand_name'].strip()} ({settings.get('brand_handle', '').strip()})")
+    if (settings.get("brand_slogan") or "").strip():
+        lines.append(f"- Brand Slogan (use naturally only if it fits the ending): {settings['brand_slogan'].strip()}")
+    if (settings.get("customer_pain_points") or "").strip():
+        lines.append(f"- Audience / Organization Pain Points to Address: {settings['customer_pain_points'].strip()}")
+    if (settings.get("brand_value_promise") or "").strip():
+        lines.append(f"- How We Add Value: {settings['brand_value_promise'].strip()}")
+
+    contact_rule = (settings.get("include_contact_in_caption") or "when_relevant").strip().lower()
+    contact_bits = []
+    if (settings.get("brand_website") or "").strip():
+        contact_bits.append(f"Web: {settings['brand_website'].strip()}")
+    if (settings.get("brand_phone") or "").strip():
+        contact_bits.append(f"Phone: {settings['brand_phone'].strip()}")
+    if (settings.get("brand_email") or "").strip():
+        contact_bits.append(f"Email: {settings['brand_email'].strip()}")
+    if (settings.get("brand_address") or "").strip():
+        contact_bits.append(f"Address: {settings['brand_address'].strip()}")
+
+    if contact_bits and contact_rule != "never":
+        rule_txt = (
+            "Include briefly at the end of the caption only when naturally relevant to the topic (never spammy)."
+            if contact_rule == "when_relevant"
+            else "Include cleanly at the bottom of the social caption."
+        )
+        lines.append(f"- Brand Contact Details ({rule_txt}): {' | '.join(contact_bits)}")
+
+    if (settings.get("brand_hashtags") or "").strip():
+        lines.append(f"- Required Brand Hashtags for Caption: {settings['brand_hashtags'].strip()}")
+
+    return "\n".join(lines)
+
+
+def _enrich_caption_with_brand_kit(caption: str, settings: Dict[str, str]) -> str:
+    """Ensures fixed brand hashtags (and contact footer when set to 'always') are cleanly attached."""
+    cap = (caption or "").strip()
+    rule = (settings.get("include_contact_in_caption") or "when_relevant").strip().lower()
+    if rule == "always":
+        parts = []
+        if (settings.get("brand_website") or "").strip() and settings["brand_website"].strip() not in cap:
+            parts.append(settings["brand_website"].strip())
+        if (settings.get("brand_phone") or "").strip() and settings["brand_phone"].strip() not in cap:
+            parts.append(settings["brand_phone"].strip())
+        if (settings.get("brand_email") or "").strip() and settings["brand_email"].strip() not in cap:
+            parts.append(settings["brand_email"].strip())
+        if (settings.get("brand_address") or "").strip() and settings["brand_address"].strip() not in cap:
+            parts.append(settings["brand_address"].strip())
+        if parts:
+            cap = f"{cap}\n\n" + " · ".join(parts)
+
+    fixed_tags = (settings.get("brand_hashtags") or "").strip()
+    if fixed_tags:
+        missing = [t for t in fixed_tags.split() if t.startswith("#") and t.lower() not in cap.lower()]
+        if missing:
+            cap = f"{cap}\n{' '.join(missing)}".strip()
+    return cap
+
+
 async def generate_reel_script(
     settings: Dict[str, str],
     topic: str,
@@ -277,6 +370,7 @@ async def generate_reel_script(
     ).strip()
     visual_sys = (settings.get("agent_prompt_visual") or "").strip()
     skills_block, sources_block = _build_dynamic_agent_context(settings)
+    brand_strategy_block = _build_brand_and_strategy_block(settings)
 
     system_prompt = (
         f"{script_sys}\n"
@@ -294,6 +388,9 @@ Visual Style: {style}
 CTA Keyword: {cta_keyword}
 Brand Tone: {brand_tone}
 Target Audience: {target_audience}
+
+Dynamic Content Strategy & Brand Identity (MUST follow):
+{brand_strategy_block}
 
 Active Dynamic Skills (MUST follow):
 {skills_block}
@@ -328,6 +425,7 @@ Generate exactly {scene_count} scenes flowing from Hook -> Problem/Discovery -> 
 
     parsed, provider_used = await call_llm_json(settings, system_prompt, user_prompt, agent_role="script")
     if isinstance(parsed, dict) and parsed.get("scenes"):
+        parsed["caption"] = _enrich_caption_with_brand_kit(parsed.get("caption", ""), settings)
         return parsed, provider_used
 
     # High-quality structured fallback when API key isn't configured yet
@@ -439,6 +537,7 @@ Generate exactly {scene_count} scenes flowing from Hook -> Problem/Discovery -> 
                 },
             ],
         }
+    fallback["caption"] = _enrich_caption_with_brand_kit(fallback.get("caption", ""), settings)
     return fallback, provider_used
 
 
