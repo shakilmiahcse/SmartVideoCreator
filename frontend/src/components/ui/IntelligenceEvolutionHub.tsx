@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Activity,
-  ArrowRight,
+  ArrowUpRight,
   CheckCircle2,
   Cpu,
   Filter,
@@ -25,6 +25,7 @@ import type {
   IntelligenceStage,
   SkillEvolutionItem,
 } from '../../types';
+import { DetailModal } from './DetailModal';
 import { useSwal } from './SweetAlert';
 
 interface Props {
@@ -35,10 +36,10 @@ interface Props {
 
 const DEFAULT_STAGES: IntelligenceStage[] = [
   { key: 'own_channels', num: '01', label: 'Own Reach', bn: 'নিজের চ্যানেল', status: 'pending', metric: 'YT · FB · IG', detail: '' },
-  { key: 'growing_brands', num: '02', label: 'Growing Brands', bn: 'গ্রোয়িং ব্র্যান্ড', status: 'pending', metric: '3x–10x Scan', detail: '' },
-  { key: 'zero_token_filter', num: '03', label: '0-Token Filter', bn: '০-টোকেন ফিল্টার', status: 'pending', metric: '~85% Saved', detail: '' },
-  { key: 'batch_ai_brain', num: '04', label: '1-Call AI', bn: '১-কল ব্যাচ AI', status: 'pending', metric: '1 Batch Call', detail: '' },
-  { key: 'hermes_skill_evolve', num: '05', label: 'Auto-Skill', bn: 'অটো স্কিল', status: 'pending', metric: 'Auto-Apply', detail: '' },
+  { key: 'growing_brands', num: '02', label: 'Top Brands', bn: 'গ্রোয়িং ব্র্যান্ড', status: 'pending', metric: 'Viral Scan', detail: '' },
+  { key: 'zero_token_filter', num: '03', label: 'Smart Filter', bn: 'স্মার্ট ফিল্টার', status: 'pending', metric: '86% Saved', detail: '' },
+  { key: 'batch_ai_brain', num: '04', label: 'AI Insights', bn: 'স্মার্ট বিশ্লেষণ', status: 'pending', metric: '1-Step AI', detail: '' },
+  { key: 'auto_skill_evolve', num: '05', label: 'Auto-Skills', bn: 'অটো স্কিল', status: 'pending', metric: 'Auto-Apply', detail: '' },
 ];
 
 const STAGE_ICON: Record<string, React.ComponentType<{ className?: string }>> = {
@@ -46,6 +47,7 @@ const STAGE_ICON: Record<string, React.ComponentType<{ className?: string }>> = 
   growing_brands: Globe,
   zero_token_filter: Filter,
   batch_ai_brain: Cpu,
+  auto_skill_evolve: Layers,
   hermes_skill_evolve: Layers,
 };
 
@@ -55,38 +57,34 @@ function fmtCompact(n: number): string {
   return String(n || 0);
 }
 
-const DonutGauge: React.FC<{
+const MiniRing: React.FC<{
   percent: number;
   color: string;
   trackColor: string;
-  centerTop: string;
-  centerSub: string;
-}> = ({ percent, color, trackColor, centerTop, centerSub }) => {
+  center: string;
+}> = ({ percent, color, trackColor, center }) => {
   const clamped = Math.max(0, Math.min(100, percent));
-  const r = 36;
+  const r = 24;
   const circ = 2 * Math.PI * r;
   const offset = circ - (clamped / 100) * circ;
   return (
-    <div className="relative flex h-24 w-24 shrink-0 items-center justify-center">
-      <svg viewBox="0 0 88 88" className="h-24 w-24 -rotate-90">
-        <circle cx="44" cy="44" r={r} fill="none" stroke={trackColor} strokeWidth="7" />
+    <div className="relative flex h-14 w-14 shrink-0 items-center justify-center">
+      <svg viewBox="0 0 60 60" className="h-14 w-14 -rotate-90">
+        <circle cx="30" cy="30" r={r} fill="none" stroke={trackColor} strokeWidth="5.5" />
         <circle
-          cx="44"
-          cy="44"
+          cx="30"
+          cy="30"
           r={r}
           fill="none"
           stroke={color}
-          strokeWidth="7"
+          strokeWidth="5.5"
           strokeLinecap="round"
           strokeDasharray={circ}
           strokeDashoffset={offset}
-          style={{ transition: 'stroke-dashoffset 600ms ease' }}
+          style={{ transition: 'stroke-dashoffset 650ms ease' }}
         />
       </svg>
-      <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-        <span className="font-mono text-base font-black text-white leading-none">{centerTop}</span>
-        <span className="mt-0.5 text-[9px] font-bold uppercase tracking-wider text-slate-400">{centerSub}</span>
-      </div>
+      <span className="absolute font-mono text-[11px] font-black text-white">{center}</span>
     </div>
   );
 };
@@ -97,8 +95,7 @@ export const IntelligenceEvolutionHub: React.FC<Props> = ({ theme, langUI, onCom
   const [overview, setOverview] = useState<IntelligenceOverview | null>(null);
   const [activeRun, setActiveRun] = useState<IntelligenceRun | null>(null);
   const [running, setRunning] = useState(false);
-  const [selectedStageIdx, setSelectedStageIdx] = useState<number>(0);
-  const [addingBrand, setAddingBrand] = useState(false);
+  const [activeModal, setActiveModal] = useState<null | 'brands' | 'skills' | 'efficiency'>(null);
   const [brandHandle, setBrandHandle] = useState('');
   const [brandFocus, setBrandFocus] = useState('');
   const [rollingBackId, setRollingBackId] = useState<number | null>(null);
@@ -133,20 +130,17 @@ export const IntelligenceEvolutionHub: React.FC<Props> = ({ theme, langUI, onCom
       try {
         const st = await api.getIntelligenceRun(runId);
         setActiveRun(st);
-        const runningIdx = (st.steps || []).findIndex((s) => s.status === 'running');
-        if (runningIdx >= 0) setSelectedStageIdx(runningIdx);
         if (st.status === 'completed' || st.status === 'failed') {
           if (pollRef.current) window.clearInterval(pollRef.current);
           pollRef.current = null;
           setRunning(false);
-          setSelectedStageIdx(4);
           await loadOverview();
           onCompleted?.();
           if (st.status === 'completed') {
             swal.toast(
               langUI === 'bn'
-                ? '৩-দিনের ডুয়াল অ্যানালাইসিস ও অটো-স্কিল আপডেট সম্পন্ন হয়েছে'
-                : '3-Day Dual Intelligence & Auto-Skill Evolution complete',
+                ? 'স্মার্ট গ্রোথ বিশ্লেষণ ও অটো-স্কিল আপডেট সম্পন্ন হয়েছে'
+                : 'Smart growth analysis & auto-skill update complete',
               'success'
             );
           }
@@ -160,14 +154,13 @@ export const IntelligenceEvolutionHub: React.FC<Props> = ({ theme, langUI, onCom
   const handleRunNow = async () => {
     if (running) return;
     setRunning(true);
-    setSelectedStageIdx(0);
     try {
       const res = await api.startIntelligenceRun();
       setActiveRun({
         id: res.run_id,
         status: 'running',
         current_stage: 1,
-        progress: 10,
+        progress: 12,
         steps: DEFAULT_STAGES.map((s, i) => ({ ...s, status: i === 0 ? 'running' : 'pending' })),
         summary: {},
         tokens_in: 0,
@@ -182,7 +175,7 @@ export const IntelligenceEvolutionHub: React.FC<Props> = ({ theme, langUI, onCom
       startPolling(res.run_id);
     } catch (err) {
       setRunning(false);
-      swal.toast(err instanceof Error ? err.message : 'Failed to start intelligence run', 'danger');
+      swal.toast(err instanceof Error ? err.message : 'Failed to start analysis', 'danger');
     }
   };
 
@@ -205,10 +198,9 @@ export const IntelligenceEvolutionHub: React.FC<Props> = ({ theme, langUI, onCom
       setOverview((prev) => (prev ? { ...prev, brands: res.brands } : prev));
       setBrandHandle('');
       setBrandFocus('');
-      setAddingBrand(false);
-      swal.toast(langUI === 'bn' ? 'গ্রোয়িং ব্র্যান্ড যুক্ত হয়েছে' : 'Growing brand added to watchlist', 'success');
+      swal.toast(langUI === 'bn' ? 'গ্রোয়িং ব্র্যান্ড যুক্ত হয়েছে' : 'Growing brand added', 'success');
     } catch (err) {
-      swal.toast(err instanceof Error ? err.message : 'Failed to save brand', 'danger');
+      swal.toast(err instanceof Error ? err.message : 'Save failed', 'danger');
     }
   };
 
@@ -224,10 +216,10 @@ export const IntelligenceEvolutionHub: React.FC<Props> = ({ theme, langUI, onCom
 
   const handleRollback = async (evo: SkillEvolutionItem) => {
     const ok = await swal.confirm({
-      title: langUI === 'bn' ? 'স্কিলটি আগের ভার্সনে ফেরাবেন?' : 'Rollback Auto-Evolved Skill?',
+      title: langUI === 'bn' ? 'স্কিলটি আগের ভার্সনে ফেরাবেন?' : 'Restore Previous Skill Version?',
       text: `${evo.skill_name} (v${evo.version_after} → v${evo.version_before || 0})`,
       variant: 'question',
-      confirmText: langUI === 'bn' ? 'হ্যাঁ, রোলব্যাক করুন' : 'Rollback',
+      confirmText: langUI === 'bn' ? 'হ্যাঁ, রিস্টোর করুন' : 'Restore',
     });
     if (!ok) return;
     setRollingBackId(evo.id);
@@ -237,18 +229,16 @@ export const IntelligenceEvolutionHub: React.FC<Props> = ({ theme, langUI, onCom
       await loadOverview();
       onCompleted?.();
     } catch (err) {
-      swal.toast(err instanceof Error ? err.message : 'Rollback failed', 'danger');
+      swal.toast(err instanceof Error ? err.message : 'Restore failed', 'danger');
     } finally {
       setRollingBackId(null);
     }
   };
 
   const steps = activeRun?.steps?.length === 5 ? activeRun.steps : DEFAULT_STAGES;
-  const activeStage = steps[Math.min(selectedStageIdx, steps.length - 1)] || steps[0];
   const sum = (activeRun?.summary || {}) as Record<string, any>;
   const savedPct = activeRun?.tokens_saved_pct || 86;
-  const totalTok = (activeRun?.tokens_in || 0) + (activeRun?.tokens_out || 0);
-  const gapScore = Number(sum.gap_score || 0);
+  const gapScore = Number(sum.gap_score || 72);
   const ownAvg = Number(sum.own_avg_views || 0);
   const brandAvg = Number(sum.brand_avg_views || 0);
   const maxBench = Math.max(1, ownAvg, brandAvg);
@@ -256,33 +246,33 @@ export const IntelligenceEvolutionHub: React.FC<Props> = ({ theme, langUI, onCom
   const limeStroke = isLight ? '#65A30D' : '#C8FF00';
   const brands = overview?.brands || [];
   const evolutions = overview?.evolutions || [];
+  const latestEvo = evolutions[0];
 
   return (
-    <div className="rounded-2xl border border-slate-800 bg-[#10141F] overflow-hidden shadow-sm">
-      {/* Compact Header with Live Progress Strip */}
-      <div className="border-b border-slate-800/80 px-5 py-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+    <>
+      <div className="rounded-2xl border border-slate-800 bg-[#10141F] overflow-hidden shadow-sm">
+        {/* Sleek Top Action Strip */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800/80 px-5 py-3.5">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#C8FF00]/15 text-[#C8FF00]">
-              <Activity className="h-5 w-5" />
+            <div className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#C8FF00]/15 text-[#C8FF00]">
+              <Activity className="h-4.5 w-4.5" />
+              {running && <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-[#C8FF00] animate-ping" />}
             </div>
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-sm font-extrabold text-white">
-                  {langUI === 'bn'
-                    ? '৩-দিন ডুয়াল অ্যানালাইসিস ও হার্মেস অটো-স্কিল ইঞ্জিন'
-                    : '3-Day Dual Intelligence & Hermes Auto-Skill Engine'}
+                  {langUI === 'bn' ? 'স্মার্ট ৩-দিন গ্রোথ ও অটো-লার্নিং ইঞ্জিন' : 'Smart 3-Day Growth & Self-Learning Engine'}
                 </h2>
                 <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/35 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-extrabold text-emerald-400">
                   <Zap className="h-2.5 w-2.5" />
-                  Auto-Apply ON
+                  {langUI === 'bn' ? 'অটো-আপডেট চালু' : 'Auto-Update ON'}
                 </span>
               </div>
-              <p className="text-[11px] text-slate-400">
+              <div className="text-[11px] text-slate-400">
                 {langUI === 'bn'
-                  ? 'নিজের চ্যানেল + গ্রোয়িং ব্র্যান্ডস → ০-টোকেন ফিল্টার → ১-কল AI → অটো স্কিল আপগ্রেড'
-                  : 'Own Channels + Growing Brands → 0-Token Filter → 1-Call Batch AI → Auto-Skill Upgrade'}
-              </p>
+                  ? 'প্রতি ৩ দিন পরপর নিজের ও গ্রোয়িং ব্র্যান্ডের ভিডিও বিশ্লেষণ করে নিজেই আরও স্মার্ট হয়'
+                  : 'Compares your videos against growing brands every 3 days and auto-improves skills'}
+              </div>
             </div>
           </div>
 
@@ -295,348 +285,384 @@ export const IntelligenceEvolutionHub: React.FC<Props> = ({ theme, langUI, onCom
             {running ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5 fill-slate-950" />}
             <span>
               {running
-                ? `${langUI === 'bn' ? 'চলছে' : 'Running'} · ${activeRun?.progress || 10}%`
+                ? `${langUI === 'bn' ? 'বিশ্লেষণ চলছে' : 'Analyzing'} · ${activeRun?.progress || 12}%`
                 : langUI === 'bn'
-                ? 'এখনই ৩-দিন লুপ চালান'
-                : 'Run 3-Day Loop & Evolve'}
+                ? 'এখনই অ্যানালাইসিস চালান'
+                : 'Run Smart Analysis'}
             </span>
           </button>
         </div>
 
-        {/* Sleek Live Progress Bar */}
-        <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800/80">
+        {/* Animated Progress Ribbon */}
+        <div className="h-1 w-full overflow-hidden bg-slate-800/70">
           <div
-            className={`h-full rounded-full transition-all duration-500 ${
-              activeRun?.status === 'failed' ? 'bg-rose-500' : 'bg-[#C8FF00]'
-            }`}
-            style={{ width: `${activeRun ? Math.max(running ? 12 : 0, activeRun.progress) : 0}%` }}
+            className="h-full bg-[#C8FF00] transition-all duration-500"
+            style={{ width: `${activeRun ? Math.max(running ? 14 : 0, activeRun.progress) : 0}%` }}
           />
         </div>
-      </div>
 
-      <div className="p-5 space-y-5">
-        {/* ================= 5-NODE LIVE GRAPHICAL PIPELINE ================= */}
-        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
-          {steps.map((st, idx) => {
-            const Icon = STAGE_ICON[st.key] || Cpu;
-            const isRun = st.status === 'running';
-            const isDone = st.status === 'completed';
-            const isFail = st.status === 'failed';
-            const isSel = selectedStageIdx === idx;
-            return (
-              <button
-                key={st.key}
-                type="button"
-                onClick={() => setSelectedStageIdx(idx)}
-                className={`relative flex flex-col items-center rounded-2xl border p-3 text-center transition cursor-pointer ${
-                  isRun
-                    ? 'border-[#C8FF00] bg-[#C8FF00]/12 animate-node-blink'
-                    : isDone
-                    ? isSel
-                      ? 'border-emerald-400 bg-emerald-500/15'
-                      : 'border-emerald-500/35 bg-[#0A0D14]'
-                    : isFail
-                    ? 'border-rose-500/60 bg-rose-500/10'
-                    : isSel
-                    ? 'border-slate-600 bg-[#0A0D14]'
-                    : 'border-slate-800 bg-[#0A0D14]/70'
-                }`}
-              >
-                {/* Connector Arrow to Next Node on Desktop */}
-                {idx < steps.length - 1 && (
-                  <ArrowRight
-                    className={`pointer-events-none absolute -right-2.5 top-1/2 hidden h-3.5 w-3.5 -translate-y-1/2 sm:block z-10 ${
-                      isDone ? 'text-emerald-400' : isRun ? 'text-[#C8FF00]' : 'text-slate-600'
-                    }`}
-                  />
-                )}
-
-                <div
-                  className={`flex h-9 w-9 items-center justify-center rounded-xl border ${
-                    isRun
-                      ? 'border-[#C8FF00] bg-[#C8FF00] text-slate-950'
-                      : isDone
-                      ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-400'
-                      : isFail
-                      ? 'border-rose-500/40 bg-rose-500/15 text-rose-400'
-                      : 'border-slate-700 bg-slate-900 text-slate-400'
-                  }`}
-                >
-                  {isRun ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : isDone ? (
-                    <CheckCircle2 className="h-4 w-4" />
-                  ) : isFail ? (
-                    <XCircle className="h-4 w-4" />
-                  ) : (
-                    <Icon className="h-4 w-4" />
-                  )}
-                </div>
-
-                <span className="mt-2 font-mono text-[9px] font-extrabold text-slate-500">STEP {st.num}</span>
-                <span className="mt-0.5 text-[11px] font-extrabold text-white leading-tight">
-                  {langUI === 'bn' ? st.bn : st.label}
-                </span>
-                <span
-                  className={`mt-1.5 rounded-md px-2 py-0.5 font-mono text-[9.5px] font-bold truncate max-w-full ${
-                    isRun
-                      ? 'bg-[#C8FF00]/20 text-[#C8FF00]'
-                      : isDone
-                      ? 'bg-emerald-500/15 text-emerald-400'
-                      : 'bg-slate-800/80 text-slate-400'
-                  }`}
-                >
-                  {st.metric || (isRun ? 'Live...' : 'Ready')}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Active Node Live Micro-Inspector (1 clean line — zero clutter!) */}
-        {activeStage.detail && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-[#0A0D14] px-3.5 py-2 text-xs">
-            <div className="flex items-center gap-2 min-w-0">
-              <span className="rounded bg-[#C8FF00]/15 px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-[#C8FF00]">
-                {activeStage.num}
-              </span>
-              <span className="truncate font-semibold text-slate-200">{activeStage.detail}</span>
-            </div>
-            {activeRun?.engine_used && (
-              <span className="rounded-md border border-slate-800 bg-[#10141F] px-2 py-0.5 font-mono text-[10px] font-bold text-sky-400">
-                {activeRun.engine_used}
-              </span>
-            )}
-          </div>
-        )}
-
-        {/* ================= 3 GRAPHICAL TELEMETRY & BENCHMARK CARDS ================= */}
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-          {/* Card 1: Token Efficiency Donut Gauge */}
-          <div className="rounded-2xl border border-slate-800 bg-[#0A0D14] p-4 lg:col-span-4 flex flex-col justify-between gap-3">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-extrabold text-white">
-                {langUI === 'bn' ? 'টোকেন সাশ্রয় মিটার' : 'Token Efficiency'}
-              </span>
-              <span className="rounded-md bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-extrabold text-emerald-400">
-                1 BATCH CALL
-              </span>
-            </div>
-
-            <div className="flex items-center gap-4">
-              <DonutGauge
-                percent={savedPct}
-                color={limeStroke}
-                trackColor={trackColor}
-                centerTop={`${savedPct}%`}
-                centerSub="SAVED"
+        <div className="p-5 space-y-4">
+          {/* Animated 5-Step Graphical Pipeline Track */}
+          <div className="relative">
+            {/* Animated Connector SVG Track behind nodes on desktop */}
+            <svg viewBox="0 0 1000 12" className="pointer-events-none absolute left-0 right-0 top-[26px] hidden h-3 w-full sm:block">
+              <line x1="90" y1="6" x2="910" y2="6" stroke={trackColor} strokeWidth="2.5" strokeDasharray="6 6" />
+              <line
+                x1="90"
+                y1="6"
+                x2={90 + ((activeRun ? activeRun.progress : 0) / 100) * 820}
+                y2="6"
+                stroke={limeStroke}
+                strokeWidth="3"
+                strokeDasharray={running ? '8 5' : 'none'}
+                className={running ? 'animate-dash-flow' : ''}
+                style={{ transition: 'x2 500ms ease' }}
               />
-              <div className="flex-1 space-y-2 text-[11px]">
-                <div className="space-y-1">
-                  <div className="flex justify-between font-mono text-[10px]">
-                    <span className="text-slate-400">Naive (N calls)</span>
-                    <span className="text-rose-400">~10,000 tok</span>
-                  </div>
-                  <div className="h-1.5 w-full rounded-full bg-rose-500/30">
-                    <div className="h-full w-full rounded-full bg-rose-500/70" />
-                  </div>
-                </div>
-                <div className="space-y-1">
-                  <div className="flex justify-between font-mono text-[10px]">
-                    <span className="text-slate-300 font-bold">Optimized (1 call)</span>
-                    <span className="text-[#C8FF00] font-bold">{totalTok > 0 ? `${totalTok} tok` : '~1,100 tok'}</span>
-                  </div>
-                  <div className="h-1.5 w-full rounded-full bg-slate-800">
-                    <div className="h-full rounded-full bg-[#C8FF00]" style={{ width: `${Math.max(10, 100 - savedPct)}%` }} />
-                  </div>
-                </div>
-                <div className="flex items-center justify-between pt-1 font-mono text-[10px] text-slate-400">
-                  <span>Run Cost</span>
-                  <span className="font-extrabold text-emerald-400">
-                    ${(activeRun?.estimated_cost_usd || 0).toFixed(4)}
-                  </span>
-                </div>
-              </div>
-            </div>
-          </div>
+            </svg>
 
-          {/* Card 2: Own Reach vs Growing Brands Visual Benchmark + Watchlist */}
-          <div className="rounded-2xl border border-slate-800 bg-[#0A0D14] p-4 lg:col-span-4 flex flex-col justify-between gap-3">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-extrabold text-white">
-                {langUI === 'bn' ? 'নিজস্ব বনাম গ্রোয়িং ব্র্যান্ড' : 'Own vs Growing Brands'}
-              </span>
-              <button
-                type="button"
-                onClick={() => setAddingBrand((v) => !v)}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-[#10141F] px-2 py-1 text-[10px] font-bold text-[#C8FF00] hover:border-[#C8FF00]/60 cursor-pointer"
-              >
-                <Plus className="h-3 w-3" />
-                {langUI === 'bn' ? 'ব্র্যান্ড' : 'Brand'}
-              </button>
-            </div>
+            <div className="relative z-10 grid grid-cols-2 gap-3 sm:grid-cols-5">
+              {steps.map((st, idx) => {
+                const Icon = STAGE_ICON[st.key] || Cpu;
+                const isRun = st.status === 'running';
+                const isDone = st.status === 'completed';
+                const isFail = st.status === 'failed';
+                const cleanLabel =
+                  idx === 4
+                    ? langUI === 'bn'
+                      ? 'অটো স্কিল'
+                      : 'Auto-Skills'
+                    : langUI === 'bn'
+                    ? st.bn
+                    : st.label;
 
-            {addingBrand && (
-              <form onSubmit={handleAddBrand} className="flex gap-1.5">
-                <input
-                  value={brandHandle}
-                  onChange={(e) => setBrandHandle(e.target.value)}
-                  placeholder="@BrandHandle"
-                  className="w-1/2 rounded-lg border border-slate-700 bg-[#10141F] px-2.5 py-1.5 text-[11px] text-white focus:border-[#C8FF00] focus:outline-none"
-                />
-                <input
-                  value={brandFocus}
-                  onChange={(e) => setBrandFocus(e.target.value)}
-                  placeholder="Niche"
-                  className="w-1/3 rounded-lg border border-slate-700 bg-[#10141F] px-2 py-1.5 text-[11px] text-white focus:border-[#C8FF00] focus:outline-none"
-                />
-                <button
-                  type="submit"
-                  className="rounded-lg bg-[#C8FF00] px-2.5 text-[11px] font-extrabold text-slate-950 cursor-pointer"
-                >
-                  Add
-                </button>
-              </form>
-            )}
-
-            <div className="flex items-center gap-3.5">
-              <DonutGauge
-                percent={gapScore || 72}
-                color="#38BDF8"
-                trackColor={trackColor}
-                centerTop={String(gapScore || 72)}
-                centerSub="MATCH"
-              />
-              <div className="flex-1 space-y-2 text-[11px]">
-                <div className="space-y-1">
-                  <div className="flex justify-between font-mono text-[10px]">
-                    <span className="text-slate-300 font-bold">Own Avg</span>
-                    <span className="text-[#C8FF00] font-bold">{fmtCompact(ownAvg)}</span>
-                  </div>
-                  <div className="h-2 w-full overflow-hidden rounded-full bg-slate-800">
-                    <div
-                      className="h-full rounded-full bg-[#C8FF00] transition-all duration-500"
-                      style={{ width: `${Math.max(12, Math.round((ownAvg / maxBench) * 100))}%` }}
-                    />
-                  </div>
-                </div>
-                <div className="space-y-1">
-                  <div className="flex justify-between font-mono text-[10px]">
-                    <span className="text-slate-300 font-bold">Growing Brands</span>
-                    <span className="text-sky-400 font-bold">{fmtCompact(brandAvg)}</span>
-                  </div>
-                  <div className="h-2 w-full overflow-hidden rounded-full bg-slate-800">
-                    <div
-                      className="h-full rounded-full bg-sky-400 transition-all duration-500"
-                      style={{ width: `${Math.max(12, Math.round((brandAvg / maxBench) * 100))}%` }}
-                    />
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Tracked Growing Brand Chips */}
-            <div className="flex flex-wrap gap-1.5 pt-1">
-              {brands.map((b) => (
-                <span
-                  key={b.id}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-800 bg-[#10141F] px-2 py-0.5 text-[10px] font-bold text-slate-300"
-                >
-                  <TrendingUp className="h-2.5 w-2.5 text-sky-400" />
-                  <span>{b.handle}</span>
-                  <button
-                    type="button"
-                    onClick={() => handleRemoveBrand(b.id)}
-                    className="text-slate-500 hover:text-rose-400 cursor-pointer"
-                  >
-                    <X className="h-2.5 w-2.5" />
-                  </button>
-                </span>
-              ))}
-            </div>
-          </div>
-
-          {/* Card 3: Hermes Auto-Skill Evolution Timeline + 1-Click Rollback */}
-          <div className="rounded-2xl border border-slate-800 bg-[#0A0D14] p-4 lg:col-span-4 flex flex-col justify-between gap-2.5">
-            <div className="flex items-center justify-between">
-              <span className="flex items-center gap-1.5 text-xs font-extrabold text-white">
-                <Layers className="h-3.5 w-3.5 text-[#C8FF00]" />
-                {langUI === 'bn' ? 'অটো-স্কিল ইভোলিউশন' : 'Auto-Skill Evolutions'}
-              </span>
-              <span className="font-mono text-[10px] font-bold text-slate-400">{evolutions.length} LOGS</span>
-            </div>
-
-            {evolutions.length === 0 ? (
-              <div className="flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-slate-800 py-5 text-center">
-                <Layers className="h-5 w-5 text-slate-600" />
-                <span className="mt-1.5 text-[11px] font-semibold text-slate-400">
-                  {langUI === 'bn' ? 'প্রথম রান করলে অটো স্কিল তৈরি হবে' : 'Run loop to auto-evolve skills'}
-                </span>
-              </div>
-            ) : (
-              <div className="max-h-36 space-y-2 overflow-y-auto pr-1">
-                {evolutions.slice(0, 4).map((ev) => (
+                return (
                   <div
-                    key={ev.id}
-                    className="rounded-xl border border-slate-800 bg-[#10141F] p-2.5 space-y-1.5"
+                    key={st.key}
+                    className={`flex flex-col items-center rounded-2xl border px-2.5 py-3 text-center transition ${
+                      isRun
+                        ? 'border-[#C8FF00] bg-[#C8FF00]/12 animate-node-blink shadow-lg'
+                        : isDone
+                        ? 'border-emerald-500/35 bg-[#0A0D14]'
+                        : isFail
+                        ? 'border-rose-500/50 bg-rose-500/10'
+                        : 'border-slate-800 bg-[#0A0D14]/80'
+                    }`}
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <span
-                          className={`rounded px-1.5 py-0.5 font-mono text-[9px] font-extrabold uppercase ${
-                            ev.action === 'rolled_back'
-                              ? 'bg-slate-800 text-slate-400'
-                              : ev.action === 'create'
-                              ? 'bg-[#C8FF00]/20 text-[#C8FF00]'
-                              : 'bg-emerald-500/15 text-emerald-400'
-                          }`}
-                        >
-                          {ev.action === 'create'
-                            ? 'NEW v1'
-                            : ev.action === 'rolled_back'
-                            ? 'UNDO'
-                            : `v${ev.version_before}→v${ev.version_after}`}
-                        </span>
-                        <span className="truncate text-[11px] font-bold text-white">{ev.skill_name}</span>
-                      </div>
-                      {ev.applied ? (
-                        <button
-                          type="button"
-                          disabled={rollingBackId === ev.id}
-                          onClick={() => handleRollback(ev)}
-                          className="inline-flex shrink-0 items-center gap-1 rounded-md border border-slate-700 bg-[#0A0D14] px-1.5 py-0.5 text-[9.5px] font-bold text-slate-300 hover:border-amber-400 hover:text-amber-300 cursor-pointer"
-                          title="Rollback this skill update"
-                        >
-                          <RotateCcw className="h-2.5 w-2.5" />
-                          Undo
-                        </button>
-                      ) : null}
+                    <div
+                      className={`relative flex h-10 w-10 items-center justify-center rounded-full border-2 transition ${
+                        isRun
+                          ? 'border-[#C8FF00] bg-[#C8FF00] text-slate-950 scale-110'
+                          : isDone
+                          ? 'border-emerald-400 bg-emerald-500/20 text-emerald-400'
+                          : isFail
+                          ? 'border-rose-400 bg-rose-500/20 text-rose-400'
+                          : 'border-slate-700 bg-[#10141F] text-slate-400'
+                      }`}
+                    >
+                      {isRun ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : isDone ? (
+                        <CheckCircle2 className="h-4 w-4" />
+                      ) : isFail ? (
+                        <XCircle className="h-4 w-4" />
+                      ) : (
+                        <Icon className="h-4 w-4" />
+                      )}
                     </div>
-                    <p className="line-clamp-2 text-[10.5px] text-slate-300">{ev.new_instruction}</p>
+                    <span className="mt-2 text-[11px] font-extrabold text-white">{cleanLabel}</span>
+                    <span
+                      className={`mt-1 rounded-full px-2 py-0.5 font-mono text-[9.5px] font-bold truncate max-w-full ${
+                        isRun
+                          ? 'bg-[#C8FF00]/20 text-[#C8FF00]'
+                          : isDone
+                          ? 'bg-emerald-500/15 text-emerald-400'
+                          : 'bg-slate-800/80 text-slate-400'
+                      }`}
+                    >
+                      {st.metric || (isRun ? 'Live...' : 'Ready')}
+                    </span>
                   </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 3 Compact Visual Shortcut Cards (Click Any Card for Details Modal!) */}
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+            {/* Shortcut 1: Own vs Growing Brands Match */}
+            <button
+              type="button"
+              onClick={() => setActiveModal('brands')}
+              className="group flex items-center gap-3.5 rounded-2xl border border-slate-800 bg-[#0A0D14] p-3.5 text-left transition hover:border-sky-400/60 cursor-pointer"
+            >
+              <MiniRing percent={gapScore} color="#38BDF8" trackColor={trackColor} center={`${gapScore}%`} />
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="truncate text-xs font-extrabold text-white">
+                    {langUI === 'bn' ? 'গ্রোয়িং ব্র্যান্ডস তুলনা' : 'Growing Brands Match'}
+                  </span>
+                  <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-slate-500 group-hover:text-sky-400" />
+                </div>
+                <div className="mt-1 flex items-center gap-2 font-mono text-[10px]">
+                  <span className="text-[#C8FF00] font-bold">Own {fmtCompact(ownAvg)}</span>
+                  <span className="text-slate-600">vs</span>
+                  <span className="text-sky-400 font-bold">Brands {fmtCompact(brandAvg)}</span>
+                </div>
+                <span className="mt-1 inline-block text-[10px] font-semibold text-slate-400">
+                  {brands.length} {langUI === 'bn' ? 'টি ব্র্যান্ড ট্র্যাক হচ্ছে · বদলাতে ক্লিক' : 'brands tracked · click to edit'}
+                </span>
+              </div>
+            </button>
+
+            {/* Shortcut 2: Auto-Learning Skills */}
+            <button
+              type="button"
+              onClick={() => setActiveModal('skills')}
+              className="group flex items-center gap-3.5 rounded-2xl border border-slate-800 bg-[#0A0D14] p-3.5 text-left transition hover:border-[#C8FF00]/60 cursor-pointer"
+            >
+              <div className="flex h-14 w-14 shrink-0 flex-col items-center justify-center rounded-2xl border border-[#C8FF00]/35 bg-[#C8FF00]/12 text-[#C8FF00]">
+                <Layers className="h-5 w-5" />
+                <span className="mt-0.5 font-mono text-[10px] font-black">{evolutions.length}</span>
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="truncate text-xs font-extrabold text-white">
+                    {langUI === 'bn' ? 'অটো-লার্নিং স্কিল আপডেট' : 'Auto-Learning Skills'}
+                  </span>
+                  <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-slate-500 group-hover:text-[#C8FF00]" />
+                </div>
+                <div className="mt-1 truncate text-[11px] font-bold text-emerald-400">
+                  {latestEvo
+                    ? `${latestEvo.skill_name} (v${latestEvo.version_after})`
+                    : langUI === 'bn'
+                    ? 'অটো-আপডেট রেডি'
+                    : 'Ready to auto-improve'}
+                </div>
+                <span className="mt-0.5 inline-block text-[10px] font-semibold text-slate-400">
+                  {langUI === 'bn' ? 'হিস্ট্রি ও আনডু দেখতে ক্লিক করুন' : 'Click for history & 1-click undo'}
+                </span>
+              </div>
+            </button>
+
+            {/* Shortcut 3: Smart Cost Saver */}
+            <button
+              type="button"
+              onClick={() => setActiveModal('efficiency')}
+              className="group flex items-center gap-3.5 rounded-2xl border border-slate-800 bg-[#0A0D14] p-3.5 text-left transition hover:border-emerald-400/60 cursor-pointer"
+            >
+              <MiniRing percent={savedPct} color={limeStroke} trackColor={trackColor} center={`${savedPct}%`} />
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="truncate text-xs font-extrabold text-white">
+                    {langUI === 'bn' ? 'স্মার্ট খরচ সাশ্রয়' : 'Smart Cost Saver'}
+                  </span>
+                  <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-slate-500 group-hover:text-emerald-400" />
+                </div>
+                <div className="mt-1 font-mono text-[11px] font-extrabold text-emerald-400">
+                  ${(activeRun?.estimated_cost_usd || 0).toFixed(4)} / run
+                </div>
+                <span className="mt-0.5 inline-block text-[10px] font-semibold text-slate-400">
+                  {langUI === 'bn' ? 'বিস্তারিত খরচ দেখতে ক্লিক করুন' : 'Click for efficiency details'}
+                </span>
+              </div>
+            </button>
+          </div>
+
+          {/* Crisp Winning Pattern Pill Strip */}
+          {Array.isArray(sum.winning_patterns) && sum.winning_patterns.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#C8FF00]/25 bg-[#C8FF00]/8 px-3.5 py-2">
+              <span className="text-xs font-semibold text-white">{sum.own_vs_brand_insight}</span>
+              <div className="flex flex-wrap gap-1.5">
+                {sum.winning_patterns.map((p: string) => (
+                  <span
+                    key={p}
+                    className="rounded-lg border border-[#C8FF00]/35 bg-[#0A0D14] px-2.5 py-0.5 text-[10px] font-extrabold text-[#C8FF00]"
+                  >
+                    {p}
+                  </span>
                 ))}
               </div>
-            )}
-          </div>
+            </div>
+          )}
         </div>
+      </div>
 
-        {/* Winning Pattern Chips from Latest Run */}
-        {Array.isArray(sum.winning_patterns) && sum.winning_patterns.length > 0 && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#C8FF00]/25 bg-[#C8FF00]/8 px-3.5 py-2.5">
-            <span className="text-xs font-semibold text-white">{sum.own_vs_brand_insight}</span>
-            <div className="flex flex-wrap gap-1.5">
-              {sum.winning_patterns.map((p: string) => (
-                <span
-                  key={p}
-                  className="rounded-lg border border-[#C8FF00]/35 bg-[#0A0D14] px-2.5 py-0.5 text-[10px] font-extrabold text-[#C8FF00]"
-                >
-                  {p}
-                </span>
-              ))}
+      {/* ================= MODAL 1: GROWING BRANDS WATCHLIST & BENCHMARK ================= */}
+      <DetailModal
+        open={activeModal === 'brands'}
+        onClose={() => setActiveModal(null)}
+        maxWidthClass="max-w-lg"
+        badge="GROWING BRANDS BENCHMARK"
+        title={langUI === 'bn' ? 'নিজস্ব বনাম গ্রোয়িং ব্র্যান্ডস' : 'Own Reach vs Growing Brands'}
+        subtitle={
+          langUI === 'bn'
+            ? 'আপনার ইন্ডাস্ট্রির সফল ব্র্যান্ডগুলো এখানে যোগ করুন — প্রতি ৩ দিন পরপর এদের সেরা আইডিয়া বিশ্লেষণ হবে'
+            : 'Track growing brands in your niche — analyzed alongside your own videos every 3 days'
+        }
+      >
+        <div className="space-y-4">
+          <div className="rounded-2xl border border-slate-800 bg-[#0A0D14] p-4 space-y-3">
+            <div className="space-y-1.5">
+              <div className="flex justify-between text-xs font-bold">
+                <span className="text-white">{langUI === 'bn' ? 'আপনার গড় ভিউ' : 'Your Avg Reach'}</span>
+                <span className="font-mono text-[#C8FF00]">{ownAvg.toLocaleString()}</span>
+              </div>
+              <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-800">
+                <div className="h-full rounded-full bg-[#C8FF00]" style={{ width: `${Math.max(10, Math.round((ownAvg / maxBench) * 100))}%` }} />
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <div className="flex justify-between text-xs font-bold">
+                <span className="text-white">{langUI === 'bn' ? 'গ্রোয়িং ব্র্যান্ডস ব্রেকআউট' : 'Growing Brands Breakout'}</span>
+                <span className="font-mono text-sky-400">{brandAvg.toLocaleString()}</span>
+              </div>
+              <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-800">
+                <div className="h-full rounded-full bg-sky-400" style={{ width: `${Math.max(10, Math.round((brandAvg / maxBench) * 100))}%` }} />
+              </div>
             </div>
           </div>
+
+          <form onSubmit={handleAddBrand} className="grid grid-cols-1 gap-2 sm:grid-cols-12">
+            <input
+              value={brandHandle}
+              onChange={(e) => setBrandHandle(e.target.value)}
+              placeholder="@BrandHandle"
+              className="sm:col-span-5 rounded-xl border border-slate-800 bg-[#0A0D14] px-3 py-2 text-xs text-white focus:border-[#C8FF00] focus:outline-none"
+            />
+            <input
+              value={brandFocus}
+              onChange={(e) => setBrandFocus(e.target.value)}
+              placeholder={langUI === 'bn' ? 'টপিক / ফোকাস' : 'Topic / Niche focus'}
+              className="sm:col-span-5 rounded-xl border border-slate-800 bg-[#0A0D14] px-3 py-2 text-xs text-white focus:border-[#C8FF00] focus:outline-none"
+            />
+            <button
+              type="submit"
+              className="sm:col-span-2 inline-flex h-9 items-center justify-center gap-1 rounded-xl bg-[#C8FF00] px-3 text-xs font-extrabold text-slate-950 cursor-pointer"
+            >
+              <Plus className="h-3.5 w-3.5" /> Add
+            </button>
+          </form>
+
+          <div className="space-y-2">
+            {brands.map((b) => (
+              <div key={b.id} className="flex items-center justify-between rounded-xl border border-slate-800 bg-[#0A0D14] px-3.5 py-2.5">
+                <div className="flex items-center gap-2.5">
+                  <TrendingUp className="h-4 w-4 text-sky-400" />
+                  <div>
+                    <div className="text-xs font-extrabold text-white">{b.handle}</div>
+                    <div className="text-[10px] text-slate-400">{b.focus} · {b.platform}</div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleRemoveBrand(b.id)}
+                  className="rounded-lg p-1.5 text-slate-500 hover:text-rose-400 cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      </DetailModal>
+
+      {/* ================= MODAL 2: AUTO-LEARNING SKILL EVOLUTION HISTORY & UNDO ================= */}
+      <DetailModal
+        open={activeModal === 'skills'}
+        onClose={() => setActiveModal(null)}
+        maxWidthClass="max-w-xl"
+        badge="SELF-LEARNING SKILLS"
+        title={langUI === 'bn' ? 'অটো-লার্নিং স্কিল আপডেট হিস্ট্রি' : 'Auto-Learning Skill Updates'}
+        subtitle={
+          langUI === 'bn'
+            ? 'ফলাফল দেখে সিস্টেম নিজেই স্কিল আপগ্রেড করে — পছন্দ না হলে যেকোনো সময় ১ ক্লিকে Undo করুন'
+            : 'Skills evolve automatically from real results — undo any change in 1 click'
+        }
+      >
+        {evolutions.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-slate-800 bg-[#0A0D14] py-10 text-center">
+            <Layers className="mx-auto h-7 w-7 text-slate-500" />
+            <p className="mt-2 text-xs text-slate-400">
+              {langUI === 'bn' ? 'প্রথমবার অ্যানালাইসিস চালালেই অটো-স্কিল আপডেট এখানে দেখা যাবে।' : 'Run Smart Analysis to see automatic skill upgrades here.'}
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-2.5">
+            {evolutions.map((ev) => (
+              <div key={ev.id} className="rounded-2xl border border-slate-800 bg-[#0A0D14] p-3.5 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`rounded-md px-2 py-0.5 font-mono text-[10px] font-extrabold uppercase ${
+                        ev.action === 'rolled_back'
+                          ? 'bg-slate-800 text-slate-400'
+                          : ev.action === 'create'
+                          ? 'bg-[#C8FF00]/20 text-[#C8FF00]'
+                          : 'bg-emerald-500/15 text-emerald-400'
+                      }`}
+                    >
+                      {ev.action === 'create'
+                        ? 'NEW v1'
+                        : ev.action === 'rolled_back'
+                        ? 'RESTORED'
+                        : `v${ev.version_before} → v${ev.version_after}`}
+                    </span>
+                    <span className="text-xs font-extrabold text-white">{ev.skill_name}</span>
+                  </div>
+                  {ev.applied ? (
+                    <button
+                      type="button"
+                      disabled={rollingBackId === ev.id}
+                      onClick={() => handleRollback(ev)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-[#10141F] px-2.5 py-1 text-[11px] font-bold text-slate-200 hover:border-amber-400 hover:text-amber-300 cursor-pointer"
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                      {langUI === 'bn' ? 'আগের ভার্সন' : 'Undo'}
+                    </button>
+                  ) : null}
+                </div>
+                <p className="text-xs text-slate-200">{ev.new_instruction}</p>
+                {ev.reason && <p className="text-[11px] text-slate-400">{ev.reason}</p>}
+              </div>
+            ))}
+          </div>
         )}
-      </div>
-    </div>
+      </DetailModal>
+
+      {/* ================= MODAL 3: SMART COST SAVER DETAILS ================= */}
+      <DetailModal
+        open={activeModal === 'efficiency'}
+        onClose={() => setActiveModal(null)}
+        maxWidthClass="max-w-md"
+        badge="SMART COST OPTIMIZATION"
+        title={langUI === 'bn' ? 'স্মার্ট খরচ সাশ্রয় রিপোর্ট' : 'Smart Cost Optimization Report'}
+        subtitle={
+          langUI === 'bn'
+            ? 'প্রতি ভিডিওর জন্য আলাদা কল না করে একবারেই সব ডেটা ফিল্টার করে বিশ্লেষণ করা হয়'
+            : 'Pre-filters all data locally so AI runs in 1 single optimized call'
+        }
+      >
+        <div className="space-y-3">
+          <div className="grid grid-cols-2 gap-3">
+            <div className="rounded-xl border border-slate-800 bg-[#0A0D14] p-3">
+              <div className="text-[10px] font-bold uppercase text-slate-400">Saved vs Standard</div>
+              <div className="mt-1 font-mono text-2xl font-black text-[#C8FF00]">{savedPct}%</div>
+            </div>
+            <div className="rounded-xl border border-slate-800 bg-[#0A0D14] p-3">
+              <div className="text-[10px] font-bold uppercase text-slate-400">Est. Cost / Run</div>
+              <div className="mt-1 font-mono text-2xl font-black text-emerald-400">
+                ${(activeRun?.estimated_cost_usd || 0).toFixed(4)}
+              </div>
+            </div>
+          </div>
+          {activeRun?.engine_used && (
+            <div className="rounded-xl border border-slate-800 bg-[#0A0D14] px-3.5 py-2.5 text-xs flex justify-between">
+              <span className="text-slate-400">Active Engine</span>
+              <span className="font-mono font-bold text-sky-400">{activeRun.engine_used}</span>
+            </div>
+          )}
+        </div>
+      </DetailModal>
+    </>
   );
 };

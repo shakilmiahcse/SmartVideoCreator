@@ -401,7 +401,7 @@ async def _run_scheduler_tick(tick_count: int) -> None:
                         "daily_metrics_sync",
                         today_str,
                         "completed" if ires.get("status") == "completed" else "failed",
-                        f"3-Day Dual Loop + Hermes Skill Evolve: +{sum_d.get('added_hooks', 0)} hooks, +{sum_d.get('added_topics', 0)} topics",
+                        f"3-Day Growth Loop + Auto-Skill Update: +{sum_d.get('added_hooks', 0)} hooks, +{sum_d.get('added_topics', 0)} topics",
                     )
                 else:
                     res = await sync_live_metrics_for_user(uid, ws["id"])

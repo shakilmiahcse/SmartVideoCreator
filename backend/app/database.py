@@ -155,7 +155,7 @@ DEFAULT_SETTINGS: Dict[str, Dict[str, Any]] = {
     "openai_api_key": {"value": "", "category": "api_ai", "secret": True, "label": "OpenAI API Key", "recommended": "Optional — GPT & Image fallback"},
     "openai_model": {"value": "gpt-4o-mini", "category": "api_ai", "secret": False, "label": "OpenAI Model", "recommended": "gpt-4o-mini"},
     "primary_llm": {"value": "claude", "category": "api_ai", "secret": False, "label": "Primary Script & Agent Brain", "recommended": "claude"},
-    "ai_credentials_json": {"value": "[]", "category": "api_ai", "secret": True, "label": "Dynamic AI Credentials Vault (n8n-Style)", "recommended": "Connect 1 or more AI keys dynamically"},
+    "ai_credentials_json": {"value": "[]", "category": "api_ai", "secret": True, "label": "Dynamic AI Credentials Vault", "recommended": "Connect 1 or more AI keys dynamically"},
     "agent_routing_json": {"value": "{}", "category": "strategy", "secret": False, "label": "Per-Agent Model & Failover Routing", "recommended": "Capability-filtered Primary + Fallback chain"},
 
     # 2. Voiceover / TTS
@@ -301,7 +301,7 @@ DEFAULT_SETTINGS: Dict[str, Dict[str, Any]] = {
             [
                 {"id": "brand_1", "handle": "@LiamOttley", "platform": "YouTube Shorts", "focus": "AI Agents & Automation", "enabled": True},
                 {"id": "brand_2", "handle": "@MattWolfe", "platform": "YouTube Shorts", "focus": "AI Tools & Workflows", "enabled": True},
-                {"id": "brand_3", "handle": "@NickSaraev", "platform": "YouTube Shorts", "focus": "n8n & Business Systems", "enabled": True},
+                {"id": "brand_3", "handle": "@NickSaraev", "platform": "YouTube Shorts", "focus": "AI Automation & Business Systems", "enabled": True},
             ],
             ensure_ascii=False,
         ),
@@ -314,7 +314,7 @@ DEFAULT_SETTINGS: Dict[str, Dict[str, Any]] = {
         "value": "auto_apply",
         "category": "strategy",
         "secret": False,
-        "label": "Hermes Auto-Skill Evolution Mode",
+        "label": "Auto-Learning Skill Evolution Mode",
         "recommended": "auto_apply (Auto-updates & creates skills)",
     },
     "enable_fact_check": {"value": "true", "category": "strategy", "secret": False, "label": "Auto Fact-Check & Claim Rewrite", "recommended": "Enabled"},
@@ -336,7 +336,7 @@ DEFAULT_SETTINGS: Dict[str, Dict[str, Any]] = {
     "postiz_endpoint": {"value": "https://api.postiz.com/public/v1/posts", "category": "publishing", "secret": False, "label": "Postiz / Webhook Publish URL", "recommended": "Postiz v1 endpoint"},
     "upload_post_api_key": {"value": "", "category": "publishing", "secret": True, "label": "Upload-Post API Key (1-Key All 4 Channels)", "recommended": "Easiest 2-min setup for FB/IG/YT/TikTok"},
     "upload_post_user": {"value": "", "category": "publishing", "secret": False, "label": "Upload-Post Profile Username", "recommended": "Your Upload-Post profile name"},
-    "custom_webhook_url": {"value": "", "category": "publishing", "secret": False, "label": "Make.com / Zapier / n8n Webhook URL", "recommended": "1-URL custom automation bridge"},
+    "custom_webhook_url": {"value": "", "category": "publishing", "secret": False, "label": "Custom Automation Webhook URL", "recommended": "1-URL custom automation bridge"},
     "meta_app_id": {"value": "", "category": "publishing", "secret": False, "label": "Meta App ID (1-Click FB + IG Login)", "recommended": "Auto-connects FB Page + Instagram"},
     "meta_app_secret": {"value": "", "category": "publishing", "secret": True, "label": "Meta App Secret (1-Click FB + IG Login)", "recommended": "Generates never-expiring Page Token"},
     "meta_access_token": {"value": "", "category": "publishing", "secret": True, "label": "Instagram / Meta Access Token", "recommended": "Optional IG Business"},

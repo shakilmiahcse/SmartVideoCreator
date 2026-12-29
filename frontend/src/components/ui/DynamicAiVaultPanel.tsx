@@ -247,8 +247,8 @@ export const DynamicAiVaultPanel: React.FC<Props> = ({
             <div>
               <h2 className="text-sm font-extrabold text-white">
                 {langUI === 'bn'
-                  ? 'ডায়নামিক AI ক্রেডেনশিয়াল ভল্ট (n8n-স্টাইল)'
-                  : 'Dynamic AI Credentials Vault (n8n-Style)'}
+                  ? 'ডায়নামিক AI ক্রেডেনশিয়াল ভল্ট'
+                  : 'Dynamic AI Credentials Vault'}
               </h2>
               <p className="text-[11px] text-slate-400">
                 {langUI === 'bn'

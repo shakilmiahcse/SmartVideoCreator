@@ -75,10 +75,10 @@ def _initial_steps() -> List[Dict[str, Any]]:
             "detail": "",
         },
         {
-            "key": "hermes_skill_evolve",
+            "key": "auto_skill_evolve",
             "num": "05",
-            "label": "Hermes Auto-Skill",
-            "bn": "অটো স্কিল আপডেট",
+            "label": "Auto-Skill",
+            "bn": "অটো স্কিল",
             "status": "pending",
             "metric": "",
             "detail": "",
@@ -340,7 +340,7 @@ def _apply_hermes_skill_evolution(
             skills[match_idx] = sk
     else:
         final_action = "create"
-        final_id = f"hermes_{uuid.uuid4().hex[:8]}"
+        final_id = f"auto_skill_{uuid.uuid4().hex[:8]}"
         ver_before = 0
         ver_after = 1
         # Keep total auto-evolved skills compact (<= 10) to preserve lean token usage!
@@ -828,8 +828,8 @@ async def execute_three_day_intelligence(
         )
         await asyncio.sleep(0.25)
 
-        # ================= STAGE 5: HERMES AUTO-APPLY SKILL EVOLUTION =================
-        _set_stage(run_id, steps, 4, "running", "Evolving...", "Auto-updating / creating Agent Skills (Hermes Loop)", 94)
+        # ================= STAGE 5: AUTO-APPLY SKILL EVOLUTION =================
+        _set_stage(run_id, steps, 4, "running", "Evolving...", "Auto-updating & creating smart Agent Skills", 94)
 
         evo_record = _apply_hermes_skill_evolution(
             user_id=user_id,
