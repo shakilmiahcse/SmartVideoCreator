@@ -582,14 +582,19 @@ async def execute_three_day_intelligence(
         db_outliers = [
             dict(r)
             for r in conn.execute(
-                "SELECT * FROM research_outliers WHERE user_id = ? AND workspace_id = ? ORDER BY multiplier DESC, views DESC LIMIT 12",
+                "SELECT * FROM research_outliers WHERE user_id = ? AND workspace_id = ? ORDER BY id DESC LIMIT 12",
                 (user_id, workspace_id),
             ).fetchall()
         ]
         conn.close()
 
-        # Pure Python Outlier Ranking (3x+ breakout videos from growing brands)
-        top_brand_outliers = sorted(db_outliers, key=lambda x: (float(x.get("multiplier") or 0), int(x.get("views") or 0)), reverse=True)[:4]
+        # Prioritize freshly scanned brand/niche live outliers; fallback to most recent DB outliers
+        outlier_pool = live_outliers if live_outliers else db_outliers
+        top_brand_outliers = sorted(
+            outlier_pool,
+            key=lambda x: (float(x.get("multiplier") or 0), int(x.get("views") or 0)),
+            reverse=True,
+        )[:4]
         brand_avg_views = (
             int(sum(int(o.get("views") or 0) for o in top_brand_outliers) / max(1, len(top_brand_outliers)))
             if top_brand_outliers

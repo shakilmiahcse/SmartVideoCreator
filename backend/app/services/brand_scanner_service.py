@@ -435,13 +435,21 @@ async def scan_and_build_brand_profile(
         niche = updates.get("default_niche") or "Business Value"
         conn = get_connection()
         # Clean stale unused generic/previous-brand starter rows so the new brand's items appear cleanly at #1
-        # (Preserves all already-made video history!)
+        # (Preserves all already-made video history and reel-linked analytics lessons!)
         conn.execute(
             "DELETE FROM content_map WHERE user_id = ? AND workspace_id = ? AND status = 'not_yet'",
             (user_id, workspace_id),
         )
         conn.execute(
             "DELETE FROM hook_bank WHERE user_id = ? AND workspace_id = ? AND times_used = 0",
+            (user_id, workspace_id),
+        )
+        conn.execute(
+            "DELETE FROM research_outliers WHERE user_id = ? AND workspace_id = ? AND imported_to_bank = 0",
+            (user_id, workspace_id),
+        )
+        conn.execute(
+            "DELETE FROM lessons WHERE user_id = ? AND workspace_id = ? AND source_reel_id IS NULL",
             (user_id, workspace_id),
         )
 
