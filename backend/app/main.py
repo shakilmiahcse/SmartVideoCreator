@@ -149,7 +149,7 @@ async def lifespan(_: FastAPI):
         await stop_scheduler()
 
 
-app = FastAPI(title="ReelForge AI — Autonomous Reel Factory", version="2.5.0", lifespan=lifespan)
+app = FastAPI(title="ReelForge Creator Studio API", version="3.0.0", lifespan=lifespan)
 
 _allowed_origins = [
     o.strip()

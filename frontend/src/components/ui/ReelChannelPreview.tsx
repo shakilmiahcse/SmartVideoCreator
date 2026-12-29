@@ -336,41 +336,46 @@ export const ReelChannelPreview: React.FC<Props> = ({ reel, langUI, onUpdated, c
               </span>
             </div>
 
-            <div className="flex flex-wrap gap-1.5">
-              {PLATFORM_META.map((ch) => {
-                const active = channelTab === ch.id;
-                const isLive = !!liveUrls[ch.id];
-                const isErr = !!pubErrors[ch.id];
-                const targeted = (reel.platforms || []).includes(ch.id);
-                return (
-                  <button
-                    key={ch.id}
-                    type="button"
-                    onClick={() => setChannelTab(ch.id)}
-                    className={`inline-flex h-8 flex-1 min-w-[96px] items-center justify-between gap-1 rounded-lg border px-2 text-[11px] font-bold whitespace-nowrap transition cursor-pointer ${
-                      active
-                        ? 'border-[#C8FF00] bg-[#C8FF00]/15 text-white'
-                        : 'border-slate-800 bg-[#10141F] text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    <span className="flex items-center gap-1">
-                      <SocialBadgeIcon platform={ch.id} size="sm" />
-                      <span>{langUI === 'bn' ? ch.bnName : ch.shortName}</span>
-                    </span>
-                    <span
-                      className={`h-2 w-2 shrink-0 rounded-full ${
-                        isLive
-                          ? 'bg-emerald-400'
-                          : isErr
-                          ? 'bg-rose-400'
-                          : targeted
-                          ? 'bg-[#C8FF00]'
-                          : 'bg-slate-600'
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                {PLATFORM_META.map((ch) => {
+                  const active = channelTab === ch.id;
+                  const isLive = !!liveUrls[ch.id];
+                  const isErr = !!pubErrors[ch.id];
+                  const targeted = (reel.platforms || []).includes(ch.id);
+                  const chLabel = langUI === 'bn' ? ch.bnName : ch.name;
+                  return (
+                    <button
+                      key={ch.id}
+                      type="button"
+                      onClick={() => setChannelTab(ch.id)}
+                      title={chLabel}
+                      aria-label={chLabel}
+                      className={`relative inline-flex h-8 w-9 items-center justify-center rounded-lg border transition cursor-pointer ${
+                        active
+                          ? 'border-[#C8FF00] bg-[#C8FF00]/18 shadow-sm scale-[1.03]'
+                          : 'border-slate-800 bg-[#10141F] opacity-80 hover:opacity-100 hover:border-slate-600'
                       }`}
-                    />
-                  </button>
-                );
-              })}
+                    >
+                      <SocialBadgeIcon platform={ch.id} size="sm" />
+                      <span
+                        className={`absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full ring-2 ring-[#0A0D14] ${
+                          isLive
+                            ? 'bg-emerald-400'
+                            : isErr
+                            ? 'bg-rose-400'
+                            : targeted
+                            ? 'bg-[#C8FF00]'
+                            : 'bg-slate-600'
+                        }`}
+                      />
+                    </button>
+                  );
+                })}
+              </div>
+              <span className="truncate text-[11px] font-bold text-slate-300">
+                {activeSpec.label}
+              </span>
             </div>
 
             {/* Only show compact Live Link or Error/Retry banner when actionable — zero redundant status row! */}

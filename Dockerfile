@@ -31,7 +31,7 @@ RUN pip install --no-cache-dir -r backend/requirements.txt
 COPY backend/ ./backend/
 COPY --from=frontend-builder /build/frontend/dist ./frontend/dist
 
-RUN mkdir -p /app/backend/data/media /app/backend/data/backups /app/backend/data/bgm_cache
+RUN mkdir -p /app/backend/data/media/brand_assets /app/backend/data/backups /app/backend/data/bgm_cache
 
 EXPOSE 8000
 

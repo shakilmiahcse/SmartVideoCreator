@@ -29,6 +29,7 @@ services:
         condition: service_healthy
     environment:
       TZ: ${TZ:-Asia/Dhaka}
+      DOMAIN: ${DOMAIN:-}
       DB_ENGINE: ${DB_ENGINE:-mysql}
       MYSQL_HOST: mysql
       MYSQL_PORT: "3306"
@@ -42,6 +43,14 @@ services:
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-https://${DOMAIN}}
       COOKIE_SECURE: ${COOKIE_SECURE:-auto}
       SEED_DEMO_DATA: ${SEED_DEMO_DATA:-false}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      META_APP_ID: ${META_APP_ID:-}
+      META_APP_SECRET: ${META_APP_SECRET:-}
+      INSTAGRAM_APP_ID: ${INSTAGRAM_APP_ID:-}
+      INSTAGRAM_APP_SECRET: ${INSTAGRAM_APP_SECRET:-}
+      TIKTOK_CLIENT_KEY: ${TIKTOK_CLIENT_KEY:-}
+      TIKTOK_CLIENT_SECRET: ${TIKTOK_CLIENT_SECRET:-}
     volumes:
       # Persists rendered MP4s, thumbnails, BGM cache, and automated backups
       - ./backend/data:/app/backend/data
