@@ -260,6 +260,11 @@ export const api = {
     return (await res.json()) as { ok: boolean; brand_logo_path: string };
   },
   deleteBrandLogo: () => request<{ ok: boolean; brand_logo_path: string }>('/api/brand/logo', { method: 'DELETE' }),
+  applyBrandPreset: (preset_id: string, seed_topics = true) =>
+    request<{ ok: boolean; preset_id: string; added_topics: number; added_hooks: number; message: string }>(
+      '/api/brand/apply-preset',
+      { method: 'POST', body: JSON.stringify({ preset_id, seed_topics }) }
+    ),
 
   // Health
   getHealth: () => request<HealthData>('/api/health'),

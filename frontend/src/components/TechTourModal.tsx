@@ -99,7 +99,7 @@ export const TechTourModal: React.FC<Props> = ({
             {[
               { x: 18, y: 24, t: 'Research', c: p.blue },
               { x: 102, y: 24, t: 'Claude AI', c: p.accent },
-              { x: 186, y: 24, t: 'FFmpeg', c: p.purple },
+              { x: 186, y: 24, t: 'HD Video', c: p.purple },
               { x: 270, y: 24, t: 'Telegram', c: p.emerald },
             ].map((n, i) => (
               <g key={i} transform={`translate(${n.x}, ${n.y})`}>
@@ -142,7 +142,7 @@ export const TechTourModal: React.FC<Props> = ({
             {[
               { y: 18, t: '1. Claude Script + Fact Check', c: p.accent },
               { y: 48, t: '2. Neural TTS (EN / বাংলা)', c: p.blue },
-              { y: 78, t: '3. FFmpeg 1080×1920 Render', c: p.purple },
+              { y: 78, t: '3. HD 9:16 Video Export', c: p.purple },
             ].map((r, i) => (
               <g key={i}>
                 <rect x="16" y={r.y} width="208" height="24" rx="7" fill={p.card} stroke={p.border} />
@@ -300,11 +300,11 @@ export const TechTourModal: React.FC<Props> = ({
       descBn:
         'কোড বা ফাইল এডিট না করেই এখান থেকে Claude, Gemini, ElevenLabs, Telegram, YouTube ও Postiz API কী বসান এবং পাশের Test বাটনে কানেকশন যাচাই করুন।',
       pointsEn: [
-        'Masked secrets saved safely inside local SQLite Vault',
-        'Pick free Edge-TTS English/বাংলা voices & brand accent color',
+        'All keys are encrypted and stored safely in your private studio',
+        'Pick free English & বাংলা voices and customize your brand color',
       ],
       pointsBn: [
-        'সব API কী লোকাল SQLite ডেটাবেসে নিরাপদে মাস্ক হয়ে সেভ থাকে',
+        'সব API কী আপনার প্রাইভেট স্টুডিওতে নিরাপদে এনক্রিপ্টেড হয়ে সেভ থাকে',
         'ফ্রি Edge-TTS (ইংরেজি/বাংলা) ভয়েস ও ব্র্যান্ড কালার সিলেক্ট করুন',
       ],
       renderGraphic: (l) => {

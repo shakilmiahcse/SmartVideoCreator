@@ -142,9 +142,9 @@ const DEFAULT_ROLE_ROUTE: AgentRoleRouting = {
 };
 
 const CAP_LABEL: Record<'text' | 'image' | 'voice', { en: string; bn: string }> = {
-  text: { en: 'Text LLM Only', bn: 'শুধু Text LLM মডেল' },
-  image: { en: 'Image Models Only', bn: 'শুধু Image জেনারেশন মডেল' },
-  voice: { en: 'Voice TTS Only', bn: 'শুধু Voice / TTS মডেল' },
+  text: { en: 'Writing & Reasoning AI', bn: 'শুধু লেখা ও বিশ্লেষণ AI' },
+  image: { en: 'Image Models Only', bn: 'শুধু ইমেজ জেনারেশন মডেল' },
+  voice: { en: 'Voice Models Only', bn: 'শুধু ভয়েস মডেল' },
 };
 
 export const AgentBrainStudio: React.FC<Props> = ({

@@ -89,6 +89,35 @@ export const BrandKitStudio: React.FC<Props> = ({ form, langUI, onChange, onLogo
   const swal = useSwal();
   const fileRef = useRef<HTMLInputElement | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [applyingPreset, setApplyingPreset] = useState<string | null>(null);
+
+  const handleApplyPreset = async (presetId: string, label: string) => {
+    const ok = await swal.confirm({
+      title: langUI === 'bn' ? `"${label}" ব্র্যান্ড প্রোফাইল লোড করবেন?` : `Apply "${label}" Brand Profile?`,
+      text:
+        langUI === 'bn'
+          ? 'এতে ব্র্যান্ডের নাম, স্লোগান, কন্টাক্ট, ঠিকানা, নলেজ সোর্স ও কাস্টমার-ফার্স্ট স্ট্র্যাটেজি অটো-ফিল হবে (আপনি পরে যেকোনো কিছু বদলাতে পারবেন)।'
+          : 'Auto-fills brand name, slogan, contact info, address, knowledge sources & Customer-First strategy (100% editable anytime).',
+      variant: 'question',
+      confirmText: langUI === 'bn' ? 'হ্যাঁ, লোড করুন' : 'Apply Profile',
+    });
+    if (!ok) return;
+    setApplyingPreset(presetId);
+    try {
+      const res = await api.applyBrandPreset(presetId, true);
+      swal.toast(
+        langUI === 'bn'
+          ? `${label} প্রোফাইল সেট হয়েছে (+${res.added_topics} টপিক, +${res.added_hooks} হুক)`
+          : `${label} profile applied (+${res.added_topics} topics, +${res.added_hooks} hooks)`,
+        'success'
+      );
+      onLogoSaved?.();
+    } catch (err) {
+      swal.toast(err instanceof Error ? err.message : 'Failed to apply preset', 'danger');
+    } finally {
+      setApplyingPreset(null);
+    }
+  };
 
   const logoPath = form.brand_logo_path || '';
   const logoPos = form.brand_logo_position || 'top_left';
@@ -155,6 +184,50 @@ export const BrandKitStudio: React.FC<Props> = ({ form, langUI, onChange, onLogo
       </div>
 
       <div className="grid grid-cols-1 gap-6 p-5 xl:grid-cols-12">
+        {/* 1-Click Dynamic Brand Profile Loader (Editable & Switchable Anytime!) */}
+        <div className="xl:col-span-12 flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-sky-500/30 bg-sky-500/10 px-4 py-3">
+          <div className="min-w-0">
+            <div className="text-xs font-extrabold text-white">
+              {langUI === 'bn'
+                ? '১-ক্লিক ডায়নামিক ব্র্যান্ড প্রিসেট (যেকোনো সময় পরিবর্তনযোগ্য)'
+                : '1-Click Dynamic Brand Profiles (Fully Editable Anytime)'}
+            </div>
+            <div className="text-[11px] text-slate-300">
+              {langUI === 'bn'
+                ? 'Mavic IT-এর সম্পূর্ণ তথ্য, ৬টি সফটওয়্যার স্যুইট, ঠিকানা ও কাস্টমার-ফার্স্ট টপিক ১ ক্লিকে লোড করুন — অথবা যেকোনো অন্য ব্র্যান্ডে বদলান।'
+                : 'Load Mavic IT verified details, software suites, Dhaka address & Customer-First topics in 1 click — or switch to any other brand.'}
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              disabled={!!applyingPreset}
+              onClick={() => handleApplyPreset('mavic_it', 'Mavic IT (mavicit.com)')}
+              className="glow-lime inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#C8FF00] px-3 text-[11px] font-extrabold text-slate-950 hover:bg-[#d8ff40] cursor-pointer"
+            >
+              {applyingPreset === 'mavic_it' ? <Loader2 className="h-3 w-3 animate-spin" /> : <Building2 className="h-3.5 w-3.5" />}
+              Mavic IT (mavicit.com)
+            </button>
+            <button
+              type="button"
+              disabled={!!applyingPreset}
+              onClick={() => handleApplyPreset('creator_edu', 'Creator / Education')}
+              className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-700 bg-[#0A0D14] px-3 text-[11px] font-bold text-slate-200 hover:border-[#C8FF00]/60 cursor-pointer"
+            >
+              {applyingPreset === 'creator_edu' ? <Loader2 className="h-3 w-3 animate-spin" /> : <BookOpen className="h-3 w-3" />}
+              Creator / Edu
+            </button>
+            <button
+              type="button"
+              disabled={!!applyingPreset}
+              onClick={() => handleApplyPreset('blank_custom', 'Blank / Custom')}
+              className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-700 bg-[#0A0D14] px-2.5 text-[11px] font-bold text-slate-400 hover:text-white cursor-pointer"
+            >
+              Custom Blank
+            </button>
+          </div>
+        </div>
+
         {/* LEFT 8 COLS: Visual Controls */}
         <div className="space-y-5 xl:col-span-8">
           {/* SECTION 1: LOGO + IDENTITY + CONTACT */}

@@ -35,7 +35,7 @@ interface Props {
 
 const CAPABILITY_BADGE: Record<'text' | 'image' | 'voice', { label: string; bn: string; icon: React.ComponentType<{ className?: string }>; cls: string }> = {
   text: {
-    label: 'Text LLM',
+    label: 'AI Writer',
     bn: 'স্ক্রিপ্ট ও QA',
     icon: FileText,
     cls: 'border-sky-500/35 bg-sky-500/10 text-sky-400',
@@ -378,7 +378,7 @@ export const DynamicAiVaultPanel: React.FC<Props> = ({
                       })}
                     </div>
                     <div className="flex items-center gap-2 text-[10px]">
-                      <span className="font-mono text-slate-500">{cred.api_key || 'Local Endpoint'}</span>
+                      <span className="font-mono text-slate-500">{cred.api_key || 'Private Local AI'}</span>
                       <span className="rounded-md border border-slate-800 bg-[#10141F] px-2 py-0.5 font-bold text-slate-300">
                         {usedBy > 0
                           ? langUI === 'bn'
@@ -409,7 +409,7 @@ export const DynamicAiVaultPanel: React.FC<Props> = ({
             <p className="text-[11px] text-slate-400">
               {langUI === 'bn'
                 ? 'প্রয়োজন অনুযায়ী যেকোনো কোম্পানি, OpenRouter (অল-ইন-ওয়ান), অথবা নিজস্ব লোকাল Ollama যুক্ত করতে পারেন।'
-                : 'Add any cloud provider, OpenRouter (1 key for 200+ models), or self-hosted Ollama / vLLM endpoint.'}
+                : 'Connect any cloud AI provider, OpenRouter (1 key for 200+ models), or a private local AI server.'}
             </p>
           </div>
           <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[10px] font-bold text-emerald-400">
@@ -571,7 +571,7 @@ export const DynamicAiVaultPanel: React.FC<Props> = ({
           {selectedCat?.supports_base_url && (
             <div>
               <label className="mb-1 block text-xs font-bold text-slate-300">
-                Base URL (OpenAI-Compatible Endpoint)
+                Server Address (Optional Custom URL)
               </label>
               <input
                 value={baseUrl}

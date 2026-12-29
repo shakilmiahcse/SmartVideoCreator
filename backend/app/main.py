@@ -1101,6 +1101,189 @@ async def delete_brand_logo(user: Dict[str, Any] = Depends(require_approved_user
     return {"ok": True, "brand_logo_path": ""}
 
 
+class BrandPresetInput(BaseModel):
+    preset_id: str
+    seed_topics: bool = True
+
+
+BRAND_PRESETS: Dict[str, Dict[str, Any]] = {
+    "mavic_it": {
+        "settings": {
+            "brand_name": "Mavic IT",
+            "brand_handle": "@MavicIT",
+            "brand_slogan": "Smart Software & Automation Built Around Your Growth",
+            "brand_website": "https://mavicit.com",
+            "brand_phone": "+880 1347-552131",
+            "brand_email": "info.mavicit@gmail.com",
+            "brand_address": "Islam Tower, Shukrabad Bus Stand, Dhaka, Bangladesh",
+            "brand_hashtags": "#MavicIT #BusinessAutomation #SmartERP #DigitalBangladesh",
+            "accent_color": "#38BDF8",
+            "default_niche": "Business Software, ERP, Hospital HMS, POS & AI Automation",
+            "default_language": "bn",
+            "default_cta_keyword": "DEMO",
+            "brand_tone": "Helpful B2B advisor — clear, practical, problem-solving, zero pushy sales pitch",
+            "target_audience": "SME founders, business owners, hospital & clinic directors, retail/e-commerce managers, and HR/operations teams",
+            "content_strategy_mode": "customer_first",
+            "value_ratio_pct": "90",
+            "include_contact_in_caption": "when_relevant",
+            "show_brand_outro": "true",
+            "customer_pain_points": "Manual Excel & paperwork mistakes, multi-outlet stock mismatch, slow hospital billing & lab reports, messy biometric attendance & payroll, missed customer leads & unorganized bookings",
+            "brand_value_promise": "Help organizations spot hidden operational bottlenecks and profit leaks with clear, actionable frameworks so decision-makers naturally discover and trust Mavic IT",
+            "agent_sources_json": json.dumps(
+                [
+                    {
+                        "id": "mavic_core_solutions",
+                        "title": "Mavic IT Core Software Suites (Verified)",
+                        "type": "fact",
+                        "enabled": True,
+                        "content": "Mavic IT (mavicit.com) builds Enterprise ERP (Finance, Supply Chain, BOM, Multi-Warehouse), Smart Hospital & Lab HMS (OPD/IPD, Smart EMR, Barcode LIS, Pharmacy), Omnichannel E-Commerce + Cloud POS (Storefront, Multi-Outlet Inventory Sync, Courier API), Next-Gen HRM & Payroll (Biometric/Geo Attendance, 1-Click Payroll, KPI), CRM + Cloud Call Center (IP-PBX, Lead Tracking, Call Recording), Service Appointment & Booking Engine (24/7 Slots, WhatsApp/SMS Reminders), and Custom AI Integration.",
+                    },
+                    {
+                        "id": "mavic_trust_guarantees",
+                        "title": "Mavic IT Enterprise Reliability & Support",
+                        "type": "fact",
+                        "enabled": True,
+                        "content": "Includes 24/7 Support SLA, smooth data migration, staff training, legal NDA, 100% client data ownership, and automated encrypted daily cloud backups. Office: Islam Tower, Shukrabad Bus Stand, Dhaka. Hotline: +880 1347-552131.",
+                    },
+                    {
+                        "id": "mavic_organic_rule",
+                        "title": "Customer-First Organic Reach Rule",
+                        "type": "rule",
+                        "enabled": True,
+                        "content": "Never open with 'Buy our software' or boastful ads. Always open with a painful real-world problem a business owner, clinic manager, or e-commerce founder faces daily, give 3 practical takeaways, and only mention DEMO/guidance softly at the end.",
+                    },
+                ],
+                ensure_ascii=False,
+            ),
+            "competitor_brands_json": json.dumps(
+                [
+                    {"id": "m_b1", "handle": "@Odoo", "platform": "YouTube Shorts", "focus": "ERP & Business Automation", "enabled": True},
+                    {"id": "m_b2", "handle": "@HubSpot", "platform": "YouTube Shorts", "focus": "CRM & Customer Growth", "enabled": True},
+                    {"id": "m_b3", "handle": "@Shopify", "platform": "YouTube Shorts", "focus": "E-Commerce & POS Systems", "enabled": True},
+                ],
+                ensure_ascii=False,
+            ),
+        },
+        "topics": [
+            ("মাল্টি-আউটলেট ব্যবসায় স্টক না মেলার ৩টি গোপন কারণ ও সমাধান", "bn", 11.2),
+            ("ক্লিনিক বা ডায়াগনস্টিক সেন্টারে রোগীর লাইন অর্ধেক কমানোর স্মার্ট উপায়", "bn", 10.8),
+            ("মাস শেষে বেতন ও হাজিরা হিসাব করতে ৩ দিন লাগলে আপনার এই ১টি ভুল হচ্ছে", "bn", 10.5),
+            ("ই-কমার্স ও শোরুম একসাথে চালাতে গিয়ে অর্ডার ও কুরিয়ার ট্র্যাকিং কীভাবে সহজ করবেন", "bn", 9.8),
+            ("Why 70% of Growing Businesses Lose Leads Before Follow-Up (And How to Fix It)", "en", 10.4),
+        ],
+        "hooks": [
+            ("আপনার ব্যবসার ২০% লাভ কোথায় চুপিচুপি হারিয়ে যাচ্ছে জানেন?", "Customer Pain", "bn", 11.4),
+            ("ক্লিনিকে রিপোর্ট দেরি হলে রোগী আর ফিরে আসে না — এই ১টি পরিবর্তন দেখুন!", "Healthcare Value", "bn", 10.9),
+            ("এখনো খাতা-কলম বা এক্সেলে বেতন হিসাব করছেন? ৩ মিনিটে ভুল বন্ধ করার উপায়।", "HR & Payroll", "bn", 10.6),
+            ("শোরুম আর অনলাইন স্টকের হিসাব মিলছে না? বড় ব্র্যান্ডগুলো যেভাবে ম্যানেজ করে:", "E-Commerce POS", "bn", 10.2),
+            ("Stop blaming ads for low sales — your follow-up system is leaking 40% of leads.", "B2B CRM", "en", 10.5),
+        ],
+    },
+    "creator_edu": {
+        "settings": {
+            "brand_name": "Creator Studio",
+            "brand_handle": "@CREATORSTUDIO",
+            "brand_slogan": "Learn Fast. Build Smarter.",
+            "brand_website": "",
+            "brand_phone": "",
+            "brand_email": "",
+            "brand_address": "",
+            "brand_hashtags": "#CreatorTips #SmartWorkflow",
+            "accent_color": "#C8FF00",
+            "default_niche": "AI Automation & Tech",
+            "default_language": "en",
+            "default_cta_keyword": "GUIDE",
+            "content_strategy_mode": "educational_authority",
+            "value_ratio_pct": "100",
+            "include_contact_in_caption": "never",
+            "show_brand_outro": "true",
+            "customer_pain_points": "Information overload, slow manual workflows, inconsistent posting",
+            "brand_value_promise": "Deliver concise, 100% educational frameworks and tutorials with zero sales pitch",
+        },
+        "topics": [],
+        "hooks": [],
+    },
+    "blank_custom": {
+        "settings": {
+            "brand_name": "",
+            "brand_handle": "@YOURBRAND",
+            "brand_slogan": "",
+            "brand_website": "",
+            "brand_phone": "",
+            "brand_email": "",
+            "brand_address": "",
+            "brand_hashtags": "",
+            "content_strategy_mode": "customer_first",
+            "value_ratio_pct": "90",
+            "include_contact_in_caption": "when_relevant",
+            "customer_pain_points": "",
+            "brand_value_promise": "",
+        },
+        "topics": [],
+        "hooks": [],
+    },
+}
+
+
+@app.post("/api/brand/apply-preset")
+async def apply_brand_preset(
+    body: BrandPresetInput,
+    request: Request,
+    user: Dict[str, Any] = Depends(require_approved_user),
+) -> Dict[str, Any]:
+    preset = BRAND_PRESETS.get(body.preset_id)
+    if not preset:
+        raise HTTPException(400, f"Unknown preset: {body.preset_id}")
+
+    ws_id = _get_workspace_id(request, user)
+    update_settings(preset["settings"], user_id=user["id"])
+
+    added_topics = 0
+    added_hooks = 0
+    if body.seed_topics and (preset.get("topics") or preset.get("hooks")):
+        now = utc_now()
+        niche = preset["settings"].get("default_niche", "Business Automation")
+        conn = get_connection()
+        for t_text, t_lang, t_score in preset.get("topics", []):
+            exists = conn.execute(
+                "SELECT id FROM content_map WHERE user_id = ? AND workspace_id = ? AND topic = ?",
+                (user["id"], ws_id, t_text),
+            ).fetchone()
+            if not exists:
+                conn.execute(
+                    """
+                    INSERT INTO content_map (user_id, workspace_id, topic, niche, status, language, outlier_score, notes, created_at)
+                    VALUES (?, ?, ?, ?, 'not_yet', ?, ?, 'Customer-First Brand Preset', ?)
+                    """,
+                    (user["id"], ws_id, t_text, niche, t_lang, t_score, now),
+                )
+                added_topics += 1
+        for h_text, h_cat, h_lang, h_mult in preset.get("hooks", []):
+            exists = conn.execute(
+                "SELECT id FROM hook_bank WHERE user_id = ? AND workspace_id = ? AND hook_text = ?",
+                (user["id"], ws_id, h_text),
+            ).fetchone()
+            if not exists:
+                conn.execute(
+                    """
+                    INSERT INTO hook_bank (user_id, workspace_id, hook_text, category, language, outlier_multiplier, is_winner, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, 1, ?)
+                    """,
+                    (user["id"], ws_id, h_text, h_cat, h_lang, h_mult, now),
+                )
+                added_hooks += 1
+        conn.commit()
+        conn.close()
+
+    return {
+        "ok": True,
+        "preset_id": body.preset_id,
+        "added_topics": added_topics,
+        "added_hooks": added_hooks,
+        "message": f"Brand preset '{body.preset_id}' applied ({added_topics} topics, {added_hooks} hooks added).",
+    }
+
+
 # ---------------- N8N-STYLE EXECUTIONS & ERROR LOGS ---------------- #
 @app.get("/api/executions")
 async def list_executions(

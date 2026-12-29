@@ -155,11 +155,11 @@ export const ActiveEnginesBar: React.FC<Props> = ({ health, langUI, onOpenSettin
     {
       num: '04',
       title: langUI === 'bn' ? 'ভিডিও এডিটিং ও ক্যাপশন' : 'Video Render & Captions',
-      agent: 'FFmpeg Compositor Engine',
+      agent: 'HD Video Studio Engine',
       icon: Film,
       chain: [
-        { name: 'FFmpeg H.264', state: health?.ffmpeg_available ? 'active' : 'missing' },
-        { name: 'ASS Captions', state: 'active' },
+        { name: 'HD MP4 Engine', state: health?.ffmpeg_available ? 'active' : 'missing' },
+        { name: 'Animated Subtitles', state: 'active' },
         { name: 'Auto-Duck Mix', state: 'active' },
       ],
       summary: langUI === 'bn'
@@ -177,7 +177,7 @@ export const ActiveEnginesBar: React.FC<Props> = ({ health, langUI, onOpenSettin
         { name: 'Instagram', state: hasIG ? 'active' : 'missing' },
         { name: 'TikTok', state: hasTT ? 'active' : 'missing' },
         { name: 'Telegram', state: hasTG ? 'active' : 'missing' },
-        ...(hasHub ? [{ name: 'Hub/Webhook', state: 'active' as const }] : []),
+        ...(hasHub ? [{ name: 'Auto-Post Hub', state: 'active' as const }] : []),
         { name: 'MP4 Download', state: 'fallback' },
       ],
       summary: langUI === 'bn'

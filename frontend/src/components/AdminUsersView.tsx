@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   Activity,
+  BookOpen,
   CheckCircle2,
   Cloud,
   Copy,
@@ -10,6 +11,7 @@ import {
   KeyRound,
   Link2,
   Loader2,
+  MapPin,
   Search,
   Settings2,
   Shield,
@@ -67,6 +69,7 @@ export const AdminUsersView: React.FC<Props> = ({ currentUser, langUI, onRefresh
   const [savingPolicy, setSavingPolicy] = useState(false);
   const [pruningNow, setPruningNow] = useState(false);
   const [connectingDrive, setConnectingDrive] = useState(false);
+  const [driveGuideOpen, setDriveGuideOpen] = useState(false);
   const [driveSetupModal, setDriveSetupModal] = useState<{ redirectUri: string } | null>(null);
   const [driveClientId, setDriveClientId] = useState('');
   const [driveClientSec, setDriveClientSec] = useState('');
@@ -635,50 +638,62 @@ export const AdminUsersView: React.FC<Props> = ({ currentUser, langUI, onRefresh
               </div>
             </div>
 
-            {gdriveInfo?.connected ? (
+            <div className="flex shrink-0 items-center gap-1.5">
               <button
                 type="button"
-                onClick={async () => {
-                  const ok = await swal.confirm({
-                    title: langUI === 'bn' ? 'Google Drive ডিসকানেক্ট করবেন?' : 'Disconnect Google Drive?',
-                    text: langUI === 'bn' ? 'ড্রাইভে থাকা পুরোনো ব্যাকআপ মুছবে না, শুধু নতুন অটো-আপলোড বন্ধ হবে।' : 'Existing backups in Drive stay safe; only future auto-uploads stop.',
-                    variant: 'warning',
-                    confirmText: langUI === 'bn' ? 'ডিসকানেক্ট' : 'Disconnect',
-                  });
-                  if (!ok) return;
-                  await api.disconnectGdrive();
-                  swal.toast('Google Drive disconnected', 'info');
-                  await loadUsers();
-                }}
-                className="rounded-lg border border-rose-500/35 bg-rose-500/10 px-2.5 py-1 text-[10.5px] font-bold text-rose-400 hover:bg-rose-500/20 cursor-pointer"
+                onClick={() => setDriveGuideOpen(true)}
+                className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-700 bg-[#10141F] px-2.5 text-[11px] font-bold text-slate-200 hover:border-[#C8FF00]/60 hover:text-[#C8FF00] cursor-pointer"
+                title="Step-by-step Google Drive setup guide"
               >
-                Disconnect
+                <BookOpen className="h-3.5 w-3.5 text-[#C8FF00]" />
+                {langUI === 'bn' ? 'গাইড' : 'Guide'}
               </button>
-            ) : (
-              <button
-                type="button"
-                disabled={connectingDrive}
-                onClick={async () => {
-                  setConnectingDrive(true);
-                  try {
-                    const res = await api.startGdriveOAuth();
-                    if (res.needs_app_setup) {
-                      setDriveSetupModal({ redirectUri: res.redirect_uri });
-                    } else if (res.auth_url) {
-                      window.location.href = res.auth_url;
+
+              {gdriveInfo?.connected ? (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const ok = await swal.confirm({
+                      title: langUI === 'bn' ? 'Google Drive ডিসকানেক্ট করবেন?' : 'Disconnect Google Drive?',
+                      text: langUI === 'bn' ? 'ড্রাইভে থাকা পুরোনো ব্যাকআপ মুছবে না, শুধু নতুন অটো-আপলোড বন্ধ হবে।' : 'Existing backups in Drive stay safe; only future auto-uploads stop.',
+                      variant: 'warning',
+                      confirmText: langUI === 'bn' ? 'ডিসকানেক্ট' : 'Disconnect',
+                    });
+                    if (!ok) return;
+                    await api.disconnectGdrive();
+                    swal.toast('Google Drive disconnected', 'info');
+                    await loadUsers();
+                  }}
+                  className="rounded-lg border border-rose-500/35 bg-rose-500/10 px-2.5 py-1.5 text-[10.5px] font-bold text-rose-400 hover:bg-rose-500/20 cursor-pointer"
+                >
+                  Disconnect
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={connectingDrive}
+                  onClick={async () => {
+                    setConnectingDrive(true);
+                    try {
+                      const res = await api.startGdriveOAuth();
+                      if (res.needs_app_setup) {
+                        setDriveSetupModal({ redirectUri: res.redirect_uri });
+                      } else if (res.auth_url) {
+                        window.location.href = res.auth_url;
+                      }
+                    } catch (err) {
+                      swal.toast(err instanceof Error ? err.message : 'Google Drive setup failed', 'danger');
+                    } finally {
+                      setConnectingDrive(false);
                     }
-                  } catch (err) {
-                    swal.toast(err instanceof Error ? err.message : 'Google Drive setup failed', 'danger');
-                  } finally {
-                    setConnectingDrive(false);
-                  }
-                }}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/15 px-3 text-[11px] font-extrabold text-sky-300 hover:bg-sky-500/25 cursor-pointer"
-              >
-                {connectingDrive ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Cloud className="h-3.5 w-3.5" />}
-                {langUI === 'bn' ? 'Google Drive কানেক্ট' : 'Connect Drive'}
-              </button>
-            )}
+                  }}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/15 px-3 text-[11px] font-extrabold text-sky-300 hover:bg-sky-500/25 cursor-pointer"
+                >
+                  {connectingDrive ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Cloud className="h-3.5 w-3.5" />}
+                  {langUI === 'bn' ? 'Google Drive কানেক্ট' : 'Connect Drive'}
+                </button>
+              )}
+            </div>
           </div>
 
           {/* Local vs Google Drive Backups Toggle */}
@@ -825,6 +840,165 @@ export const AdminUsersView: React.FC<Props> = ({ currentUser, langUI, onRefresh
           )}
         </div>
       </div>
+
+      {/* ================= STEP-BY-STEP GOOGLE DRIVE CONNECTION GUIDE MODAL ================= */}
+      <DetailModal
+        open={driveGuideOpen}
+        onClose={() => setDriveGuideOpen(false)}
+        maxWidthClass="max-w-2xl"
+        badge="STEP-BY-STEP SETUP GUIDE"
+        title={langUI === 'bn' ? 'Google Drive অটো-ব্যাকআপ কানেক্ট করার গাইড' : 'Google Drive Auto-Backup Setup Guide'}
+        subtitle={
+          langUI === 'bn'
+            ? 'মাত্র ২ মিনিটে একবার সেটআপ করুন — এরপর প্রতিদিনের ব্যাকআপ অটো Google Drive-এ জমা হবে ও পুরোনোগুলো নিজে থেকেই মুছে যাবে।'
+            : 'Follow these 4 quick steps once — daily backups will auto-upload to your Google Drive and auto-prune expired files.'
+        }
+      >
+        {(() => {
+          const redirUri = gdriveInfo?.redirect_uri || `${window.location.origin}/api/oauth/gdrive/callback`;
+          const guideSteps = [
+            {
+              en: 'Open Google Cloud Console (use the SAME project you created for YouTube if you already have one!) and click "Enable" on Google Drive API.',
+              bn: 'Google Cloud Console খুলুন (আগে YouTube-এর জন্য প্রজেক্ট বানিয়ে থাকলে ওই একই প্রজেক্টই ব্যবহার করতে পারবেন!) এবং "Google Drive API" চালু (Enable) করুন।',
+              path: 'Google Cloud Console → APIs & Services → Library → Google Drive API → Enable',
+              linkUrl: 'https://console.cloud.google.com/apis/library/drive.googleapis.com',
+              linkLabelEn: 'Open Google Drive API',
+              linkLabelBn: 'Google Drive API খুলুন',
+            },
+            {
+              en: 'Open OAuth 2.0 Credentials → click your Web Client (or create a new Web Application OAuth Client) → add this exact Authorized Redirect URI and Save:',
+              bn: 'Credentials পেজে গিয়ে আপনার OAuth Web Client খুলুন (অথবা নতুন Web Application OAuth Client বানান) → নিচের হুবহু Redirect URI-টি Authorized Redirect URIs-এ পেস্ট করে Save করুন:',
+              path: 'APIs & Services → Credentials → OAuth 2.0 Client IDs → Authorized redirect URIs',
+              copyText: redirUri,
+              linkUrl: 'https://console.cloud.google.com/apis/credentials',
+              linkLabelEn: 'Open Google Credentials',
+              linkLabelBn: 'Credentials পেজ খুলুন',
+            },
+            {
+              en: 'If your Google app is in "Testing" mode, open OAuth Consent Screen → Test Users → make sure your Gmail address is added so Google allows login.',
+              bn: 'আপনার Google App যদি "Testing" মোডে থাকে, তাহলে OAuth Consent Screen → Test Users-এ গিয়ে আপনার নিজের Gmail অ্যাড করা আছে কি না নিশ্চিত করুন।',
+              path: 'APIs & Services → OAuth consent screen → Test users → + Add Users',
+              linkUrl: 'https://console.cloud.google.com/apis/credentials/consent',
+              linkLabelEn: 'Open OAuth Consent Screen',
+              linkLabelBn: 'OAuth Consent Screen খুলুন',
+            },
+            {
+              en: 'Click "Connect Google Drive Now" below. If YouTube OAuth is already saved, it reuses your Google Client automatically — just sign in and click Allow!',
+              bn: 'এবার নিচের "এখনই Google Drive কানেক্ট করুন" বাটনে ক্লিক করুন। আগে YouTube কানেক্ট করা থাকলে Client ID/Secret আবার দিতে হবে না — শুধু Gmail দিয়ে Allow চাপলেই রেডি!',
+              path: 'ReelForge → Connect Drive → Sign in with Google → Allow (drive.file)',
+            },
+          ];
+
+          return (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-300">
+                <span className="inline-flex items-center gap-2 font-bold">
+                  <ShieldCheck className="h-4 w-4 shrink-0" />
+                  {langUI === 'bn'
+                    ? 'নিরাপদ অ্যাক্সেস (drive.file): অ্যাপ শুধু নিজের তৈরি "ReelForge Backups" ফোল্ডার দেখতে পারবে, আপনার ব্যক্তিগত ড্রাইভ ফাইল নয়।'
+                    : 'Least-Privilege Scope (drive.file): Only accesses backups created inside "ReelForge Backups", never your personal Drive files.'}
+                </span>
+              </div>
+
+              <div className="space-y-2.5">
+                {guideSteps.map((st, idx) => (
+                  <div key={idx} className="rounded-2xl border border-slate-800 bg-[#0A0D14] p-3.5 space-y-2">
+                    <div className="flex items-start gap-3 text-xs leading-relaxed text-slate-200">
+                      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#C8FF00] font-mono text-[11px] font-black text-slate-950">
+                        {idx + 1}
+                      </span>
+                      <div className="min-w-0 flex-1 space-y-2 pt-0.5">
+                        <p className="font-medium text-white">{langUI === 'bn' ? st.bn : st.en}</p>
+
+                        <div className="inline-flex items-center gap-1.5 rounded-lg border border-slate-800 bg-[#10141F] px-2.5 py-1 font-mono text-[10px] font-semibold text-slate-400">
+                          <MapPin className="h-3 w-3 shrink-0 text-[#C8FF00]" />
+                          <span>{st.path}</span>
+                        </div>
+
+                        {st.copyText && (
+                          <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-[#10141F] px-3 py-2">
+                            <code className="truncate font-mono text-[11px] text-[#C8FF00]">{st.copyText}</code>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                navigator.clipboard?.writeText(st.copyText!);
+                                swal.toast(langUI === 'bn' ? 'Redirect URI কপি হয়েছে' : 'Redirect URI copied', 'info');
+                              }}
+                              className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#C8FF00]/15 px-2.5 py-1 text-[10px] font-bold text-[#C8FF00] hover:bg-[#C8FF00]/25 cursor-pointer"
+                            >
+                              <Copy className="h-3 w-3" /> {langUI === 'bn' ? 'কপি' : 'Copy'}
+                            </button>
+                          </div>
+                        )}
+
+                        {st.linkUrl && (
+                          <div>
+                            <a
+                              href={st.linkUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/15 px-3 py-1.5 text-[11px] font-bold text-sky-300 hover:bg-sky-500/25"
+                            >
+                              <span>{langUI === 'bn' ? st.linkLabelBn : st.linkLabelEn}</span>
+                              <ExternalLink className="h-3 w-3" />
+                            </a>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-3">
+                <button
+                  type="button"
+                  onClick={() => setDriveGuideOpen(false)}
+                  className="rounded-xl border border-slate-700 bg-[#0A0D14] px-4 py-2 text-xs font-bold text-slate-300 cursor-pointer"
+                >
+                  {langUI === 'bn' ? 'বন্ধ করুন' : 'Close'}
+                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDriveGuideOpen(false);
+                      setDriveSetupModal({ redirectUri: redirUri });
+                    }}
+                    className="rounded-xl border border-slate-700 bg-[#0A0D14] px-3.5 py-2 text-xs font-bold text-slate-200 hover:border-[#C8FF00]/60 cursor-pointer"
+                  >
+                    {langUI === 'bn' ? 'আলাদা Client ID বসান' : 'Enter Custom Client ID'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={connectingDrive}
+                    onClick={async () => {
+                      setConnectingDrive(true);
+                      try {
+                        const res = await api.startGdriveOAuth();
+                        setDriveGuideOpen(false);
+                        if (res.needs_app_setup) {
+                          setDriveSetupModal({ redirectUri: res.redirect_uri });
+                        } else if (res.auth_url) {
+                          window.location.href = res.auth_url;
+                        }
+                      } catch (err) {
+                        swal.toast(err instanceof Error ? err.message : 'Google Drive connect failed', 'danger');
+                      } finally {
+                        setConnectingDrive(false);
+                      }
+                    }}
+                    className="glow-lime inline-flex items-center gap-1.5 rounded-xl bg-[#C8FF00] px-4 py-2 text-xs font-extrabold text-slate-950 hover:bg-[#d8ff40] cursor-pointer"
+                  >
+                    {connectingDrive ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Cloud className="h-3.5 w-3.5" />}
+                    {langUI === 'bn' ? 'এখনই Google Drive কানেক্ট করুন' : 'Connect Google Drive Now'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+      </DetailModal>
 
       {/* ================= BACKUP RETENTION & AUTO-CLEANUP POLICY MODAL ================= */}
       <DetailModal
