@@ -137,52 +137,46 @@ def _fc_match_font(pattern: str) -> str:
     return found
 
 
+_BUNDLED_FONTS_DIR = Path(__file__).resolve().parent.parent / "assets" / "fonts"
+
+
 def _load_font(size: int, bold: bool = False, language: str = "en", text: str = "") -> ImageFont.FreeTypeFont:
     """
-    Cross-platform font loader with guaranteed Bengali support (zero tofu boxes!) and Raqm/HarfBuzz shaping.
-    Automatically switches to Bengali font whenever `language == 'bn'` OR `text` contains Bengali Unicode.
+    Bulletproof cross-platform font loader with bundled Hind Siliguri + Noto Sans Bengali TTFs.
+    ZERO tofu boxes on Linux Docker, Windows, or macOS — NEVER accidentally loads Latin-only NotoSans/DejaVu for Bengali!
     """
     use_bn = (language == "bn") or _has_bengali(text)
     candidates: List[str] = []
 
     if use_bn:
-        if os.name == "nt":
+        # 1. Bundled open-source Bengali+Latin TTF fonts FIRST (100% guaranteed present & identical on every OS!)
+        if bold:
             candidates.extend(
                 [
-                    r"C:\Windows\Fonts\NirmalaB.ttf" if bold else r"C:\Windows\Fonts\Nirmala.ttf",
-                    r"C:\Windows\Fonts\Vrindab.ttf" if bold else r"C:\Windows\Fonts\Vrinda.ttf",
-                    r"C:\Windows\Fonts\ARIALUNI.TTF",
+                    str(_BUNDLED_FONTS_DIR / "HindSiliguri-Bold.ttf"),
+                    str(_BUNDLED_FONTS_DIR / "NotoSansBengali-Bold.ttf"),
+                    str(_BUNDLED_FONTS_DIR / "HindSiliguri-Regular.ttf"),
                 ]
             )
         else:
-            # Dynamically resolve real installed Bengali font via fontconfig (never accidentally picks DejaVuSans!)
-            for pat in (
-                "Noto Sans Bengali:bold" if bold else "Noto Sans Bengali:regular",
-                ":lang=bn:weight=bold" if bold else ":lang=bn",
-                "Lohit Bengali",
-                "Noto Serif Bengali:bold" if bold else "Noto Serif Bengali",
-            ):
-                p = _fc_match_font(pat)
-                if p and "dejavu" not in p.lower():
-                    candidates.append(p)
             candidates.extend(
                 [
-                    "/usr/share/fonts/truetype/noto/NotoSansBengali-Bold.ttf" if bold else "/usr/share/fonts/truetype/noto/NotoSansBengali-Regular.ttf",
-                    "/usr/share/fonts/truetype/noto/NotoSansBengaliUI-Bold.ttf" if bold else "/usr/share/fonts/truetype/noto/NotoSansBengaliUI-Regular.ttf",
-                    "/usr/share/fonts/opentype/noto/NotoSansBengali-Bold.ttf" if bold else "/usr/share/fonts/opentype/noto/NotoSansBengali-Regular.ttf",
-                    "/usr/share/fonts/truetype/lohit-bengali/Lohit-Bengali.ttf",
-                    "/usr/share/fonts/truetype/noto/NotoSerifBengali-Bold.ttf",
+                    str(_BUNDLED_FONTS_DIR / "HindSiliguri-Regular.ttf"),
+                    str(_BUNDLED_FONTS_DIR / "HindSiliguri-Bold.ttf"),
+                    str(_BUNDLED_FONTS_DIR / "NotoSansBengali-Bold.ttf"),
                 ]
             )
-            # Final fallback: glob /usr/share/fonts for ANY *Bengali* or *Lohit* font file
-            if not any(Path(c).is_file() for c in candidates):
-                for root_dir in ("/usr/share/fonts", "/usr/local/share/fonts"):
-                    rp = Path(root_dir)
-                    if rp.exists():
-                        for fp in rp.rglob("*.ttf"):
-                            if "bengali" in fp.name.lower() or "bangla" in fp.name.lower():
-                                candidates.append(str(fp))
-                                break
+
+        # 2. OS Bengali fallbacks (STRICTLY filtered so Latin-only NotoSans/DejaVu can NEVER sneak in!)
+        if os.name == "nt":
+            candidates.append(r"C:\Windows\Fonts\NirmalaB.ttf" if bold else r"C:\Windows\Fonts\Nirmala.ttf")
+        else:
+            for pat in (":lang=bn:weight=bold" if bold else ":lang=bn", "Lohit Bengali"):
+                p = _fc_match_font(pat)
+                pl = p.lower()
+                if p and any(k in pl for k in ("bengali", "bangla", "lohit", "siliguri", "kalpurush")):
+                    candidates.append(p)
+            candidates.append("/usr/share/fonts/truetype/lohit-bengali/Lohit-Bengali.ttf")
     else:
         if os.name == "nt":
             candidates.extend(
@@ -192,10 +186,7 @@ def _load_font(size: int, bold: bool = False, language: str = "en", text: str = 
                 ]
             )
         else:
-            for pat in (
-                "Noto Sans:bold" if bold else "Noto Sans:regular",
-                "DejaVu Sans:bold" if bold else "DejaVu Sans",
-            ):
+            for pat in ("Noto Sans:bold" if bold else "Noto Sans:regular", "DejaVu Sans:bold" if bold else "DejaVu Sans"):
                 p = _fc_match_font(pat)
                 if p:
                     candidates.append(p)
@@ -203,10 +194,10 @@ def _load_font(size: int, bold: bool = False, language: str = "en", text: str = 
                 [
                     "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
                     "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-                    "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
-                    "/System/Library/Fonts/Helvetica.ttc",
                 ]
             )
+        # Bundled HindSiliguri also has crisp geometric Latin glyphs as fallback
+        candidates.append(str(_BUNDLED_FONTS_DIR / ("HindSiliguri-Bold.ttf" if bold else "HindSiliguri-Regular.ttf")))
 
     layout_kw = {"layout_engine": ImageFont.Layout.RAQM} if _HAS_RAQM else {}
     for path in candidates:
@@ -469,11 +460,11 @@ def _draw_scene_visual_stage(
         # Bold Play/Lightning Bolt icon inside center ring
         bolt = [(cx + 8, cy - 34), (cx - 24, cy + 4), (cx - 2, cy + 4), (cx - 10, cy + 36), (cx + 26, cy - 4), (cx + 4, cy - 4)]
         draw.polygon(bolt, fill=(10, 14, 20, 255))
-        # Satellite data pills left & right
-        _draw_rounded_rect(draw, (x1 + 36, cy - 34, cx - 165, cy + 34), radius=18, fill=(255, 255, 255, 18), outline=(*orb_a, 170), width=2)
-        draw.line([(cx - 165, cy), (cx - 108, cy)], fill=(*orb_a, 180), width=3)
-        _draw_rounded_rect(draw, (cx + 165, cy - 34, x2 - 36, cy + 34), radius=18, fill=(255, 255, 255, 18), outline=(*orb_b, 170), width=2)
-        draw.line([(cx + 108, cy), (cx + 165, cy)], fill=(*orb_b, 180), width=3)
+        # Satellite data pills left & right (dark glass fill matching theme)
+        _draw_rounded_rect(draw, (x1 + 36, cy - 34, cx - 165, cy + 34), radius=18, fill=theme["panel_bg"], outline=(*orb_a, 195), width=2)
+        draw.line([(cx - 165, cy), (cx - 108, cy)], fill=(*orb_a, 195), width=3)
+        _draw_rounded_rect(draw, (cx + 165, cy - 34, x2 - 36, cy + 34), radius=18, fill=theme["panel_bg"], outline=(*orb_b, 195), width=2)
+        draw.line([(cx + 108, cy), (cx + 165, cy)], fill=(*orb_b, 195), width=3)
         f_mini = _load_font(26, bold=True, language="en")
         draw.text((x1 + 66, cy - 16), "01", font=f_mini, fill=(*orb_a, 255))
         draw.text((cx + 195, cy - 16), "2s", font=f_mini, fill=(*orb_b, 255))
@@ -541,14 +532,10 @@ def _draw_scene_visual_stage(
             draw.ellipse((px - 8, py - 8, px + 8, py + 8), fill=(255, 255, 255, 255), outline=(*accent, 255), width=3)
 
     else:
-        # SCENE 5 (CTA / BRAND SPOTLIGHT): Clean Geometric Shield / Rocket Checkmark + Glowing CTA Pill
-        draw.ellipse((cx - 110, cy - 110, cx + 110, cy + 110), fill=(*accent, 34), outline=(*accent, 200), width=4)
-        draw.ellipse((cx - 68, cy - 68, cx + 68, cy + 68), fill=(*accent, 245))
-        draw.line([(cx - 28, cy + 2), (cx - 6, cy + 26), (cx + 34, cy - 22)], fill=(10, 14, 20, 255), width=11)
-        f_cta = _load_font(28, bold=True, language=language, text=metric_badge)
-        cb = draw.textbbox((0, 0), metric_badge[:24], font=f_cta)
-        cw = cb[2] - cb[0]
-        draw.text((cx - cw // 2, y2 - 64), metric_badge[:24], font=f_cta, fill=(*accent, 255))
+        # SCENE 5 (CTA / BRAND SPOTLIGHT): Clean Geometric Spotlight Checkmark Ring
+        draw.ellipse((cx - 122, cy - 122, cx + 122, cy + 122), fill=theme["panel_bg"], outline=(*accent, 210), width=4)
+        draw.ellipse((cx - 76, cy - 76, cx + 76, cy + 76), fill=(*accent, 250))
+        draw.line([(cx - 32, cy + 2), (cx - 6, cy + 30), (cx + 38, cy - 26)], fill=(10, 14, 20, 255), width=12)
 
 
 def _apply_vertical_vignette(base_img: Image.Image) -> Image.Image:
@@ -599,9 +586,15 @@ async def _try_generate_ai_image(
 
                 client = genai.Client(api_key=api_key)
                 cand_models: List[str] = []
-                if img_model and not img_model.startswith("imagen-3.0"):
+                if img_model:
                     cand_models.append(img_model)
-                for m_def in ("gemini-3.1-flash-lite-image", "gemini-2.5-flash-image", "gemini-3.1-flash-image"):
+                for m_def in (
+                    "gemini-2.5-flash-image",
+                    "gemini-3.1-flash-lite-image",
+                    "gemini-3.1-flash-image",
+                    "imagen-4.0-fast-generate-001",
+                    "imagen-3.0-generate-002",
+                ):
                     if m_def not in cand_models:
                         cand_models.append(m_def)
 
@@ -618,15 +611,34 @@ async def _try_generate_ai_image(
                                 tag = f"gemini_image:{m}" + (" [fallback]" if idx > 0 else "")
                                 return Image.open(BytesIO(img_bytes)).convert("RGBA"), tag
                         else:
-                            res = client.models.generate_content(
-                                model=m,
-                                contents=full_prompt,
-                                config=types.GenerateContentConfig(
+                            # Try with ImageConfig(9:16) first; gracefully retry with ["TEXT", "IMAGE"] if needed
+                            res = None
+                            for cfg_try in (
+                                lambda: types.GenerateContentConfig(
                                     response_modalities=["IMAGE"],
                                     image_config=types.ImageConfig(aspect_ratio="9:16"),
                                 ),
-                            )
-                            for part in (getattr(res, "parts", None) or []):
+                                lambda: types.GenerateContentConfig(response_modalities=["TEXT", "IMAGE"]),
+                            ):
+                                try:
+                                    res = client.models.generate_content(
+                                        model=m,
+                                        contents=full_prompt,
+                                        config=cfg_try(),
+                                    )
+                                    break
+                                except Exception as c_exc:
+                                    last_err = f"{m}: {str(c_exc)[:75]}"
+                                    continue
+                            if res is None:
+                                continue
+                            # Support BOTH newer `res.parts` AND canonical `res.candidates[0].content.parts`!
+                            parts_list = list(getattr(res, "parts", None) or [])
+                            if not parts_list and getattr(res, "candidates", None):
+                                cand0 = res.candidates[0]
+                                content0 = getattr(cand0, "content", None)
+                                parts_list = list(getattr(content0, "parts", None) or [])
+                            for part in parts_list:
                                 inline = getattr(part, "inline_data", None)
                                 if inline and getattr(inline, "data", None):
                                     raw_bytes = inline.data
@@ -635,7 +647,7 @@ async def _try_generate_ai_image(
                                     tag = f"gemini_image:{m}" + (" [fallback]" if idx > 0 else "")
                                     return Image.open(BytesIO(raw_bytes)).convert("RGBA"), tag
                     except Exception as m_exc:
-                        last_err = f"{m}: {str(m_exc)[:70]}"
+                        last_err = f"{m}: {str(m_exc)[:75]}"
                         continue
 
             if ptype == "openai" and api_key:
@@ -753,65 +765,159 @@ async def render_scene_frame(
         img.convert("RGB").save(out_path, "PNG", optimize=True)
         return {"scene": scene_idx + 1, "source": rendered_source, "path": str(out_path)}
 
-    # 2. DYNAMIC MULTI-THEME CINEMATIC STUDIO ENGINE (Unique theme per video + 5 distinct layouts per scene!)
+    # 2. DYNAMIC MULTI-THEME EDITORIAL ENGINE (5 STRUCTURALLY DIFFERENT LAYOUTS — ZERO REPETITIVE BOX!)
     theme = _pick_video_theme(reel_title, style, scene_idx)
     img = _create_cinematic_backdrop(theme, accent, scene_idx)
     draw = ImageDraw.Draw(img, "RGBA")
 
     _draw_top_handle(draw, handle, accent)
 
-    # Top Reel Title (wrapped max 2 lines with proper Bengali font!)
+    # Top subtle series eyebrow
     title_str = reel_title.upper() if eff_lang == "en" else reel_title
-    wrapped_title = textwrap.wrap(title_str, width=28)[:2]
-    ty = 165
+    wrapped_title = textwrap.wrap(title_str, width=30)[:2]
+    f_eyebrow = _load_font(34, bold=True, language=eff_lang, text=reel_title)
+    ty = 160
     for line in wrapped_title:
-        bbox = draw.textbbox((0, 0), line, font=font_title)
+        bbox = draw.textbbox((0, 0), line, font=f_eyebrow)
         lw = bbox[2] - bbox[0]
-        draw.text(((W - lw) // 2, ty), line, font=font_title, fill=theme["ink"])
-        ty += 58
+        draw.text(((W - lw) // 2, ty), line, font=f_eyebrow, fill=theme["muted"])
+        ty += 46
 
-    # Modern Frosted Studio Card (distinct theme palette & clean modern proportions)
-    card_box = (68, 315, W - 68, 1295)
-    _draw_rounded_rect(
-        draw,
-        card_box,
-        radius=38,
-        fill=theme["card_bg"],
-        outline=(*accent, 185),
-        width=3,
-    )
+    slot = scene_idx % 5
+    f_hero_big = _load_font(62, bold=True, language=eff_lang, text=headline)
 
-    # Step pill + metric badge
+    # Step & Metric floating pill bar
     sb = draw.textbbox((0, 0), step_label[:22], font=font_badge)
     sb_w = min(460, (sb[2] - sb[0]) + 48)
-    _draw_rounded_rect(draw, (112, 358, 112 + sb_w, 420), radius=20, fill=theme["panel_bg"], outline=(*theme["orb_a"], 175), width=2)
-    draw.text((136, 371), step_label[:22], font=font_badge, fill=(*accent, 255))
-
     mb_bbox = draw.textbbox((0, 0), metric_badge[:18], font=font_badge)
     mb_w = min(360, (mb_bbox[2] - mb_bbox[0]) + 44)
-    _draw_rounded_rect(draw, (W - 112 - mb_w, 358, W - 112, 420), radius=22, fill=(*accent, 255))
-    draw.text((W - 112 - mb_w + 22, 371), metric_badge[:18], font=font_badge, fill=(10, 14, 20, 255))
 
-    # Card headline
-    h_lines = textwrap.wrap(headline, width=25)[:2]
-    hy = 456
-    for line in h_lines:
-        draw.text((112, hy), line, font=font_card_head, fill=theme["ink"])
-        hy += 64
+    if slot == 0:
+        # LAYOUT 0 (HERO HOOK POSTER — NO outer box! Giant bold centered headline + full-bleed glowing radar)
+        _draw_rounded_rect(draw, ((W - sb_w) // 2, 285, (W + sb_w) // 2, 345), radius=28, fill=theme["panel_bg"], outline=(*accent, 210), width=2)
+        draw.text(((W - (sb[2] - sb[0])) // 2, 297), step_label[:22], font=font_badge, fill=(*accent, 255))
 
-    # Story-driven per-scene infographic stage (NEVER identical across scenes!)
-    stage_box = (112, 608, W - 112, 988)
-    _draw_rounded_rect(draw, stage_box, radius=28, fill=(8, 13, 24, 185), outline=(255, 255, 255, 36), width=2)
-    _draw_scene_visual_stage(draw, style, scene_idx, accent, theme, stage_box, metric_badge, eff_lang)
+        h_lines = textwrap.wrap(headline, width=20)[:3]
+        hy = 385
+        for line in h_lines:
+            lb = draw.textbbox((0, 0), line, font=f_hero_big)
+            draw.text(((W - (lb[2] - lb[0])) // 2, hy), line, font=f_hero_big, fill=theme["ink"])
+            hy += 76
 
-    # Crisp bullet points
-    by = 1022
-    for b in bullets:
-        _draw_rounded_rect(draw, (112, by, W - 112, by + 86), radius=22, fill=theme["panel_bg"], outline=(255, 255, 255, 32), width=2)
-        draw.ellipse((138, by + 23, 178, by + 63), fill=(*accent, 255))
-        draw.line([(149, by + 43), (156, by + 51), (169, by + 34)], fill=(10, 14, 20, 255), width=5)
-        draw.text((202, by + 22), b[:42], font=font_bullet, fill=theme["ink"])
-        by += 106
+        # Open floating spotlight visual (no heavy border!)
+        _draw_scene_visual_stage(draw, style, 0, accent, theme, (80, 650, W - 80, 1020), metric_badge, eff_lang)
+
+        # Two sleek floating glass takeaway chips
+        by = 1055
+        for b in bullets:
+            _draw_rounded_rect(draw, (86, by, W - 86, by + 84), radius=42, fill=theme["card_bg"], outline=(*accent, 140), width=2)
+            draw.ellipse((112, by + 22, 152, by + 62), fill=(*accent, 255))
+            draw.line([(123, by + 42), (130, by + 50), (143, by + 33)], fill=(10, 14, 20, 255), width=5)
+            draw.text((174, by + 21), b[:42], font=font_bullet, fill=theme["ink"])
+            by += 104
+
+    elif slot == 1:
+        # LAYOUT 1 (OPEN SPLIT CONTRAST — headline directly on canvas + bold side-by-side comparison cards!)
+        _draw_rounded_rect(draw, (76, 285, 76 + sb_w, 345), radius=22, fill=theme["panel_bg"], outline=(244, 63, 94, 190), width=2)
+        draw.text((100, 297), step_label[:22], font=font_badge, fill=(251, 113, 133, 255))
+        _draw_rounded_rect(draw, (W - 76 - mb_w, 285, W - 76, 345), radius=22, fill=(*accent, 255))
+        draw.text((W - 76 - mb_w + 22, 297), metric_badge[:18], font=font_badge, fill=(10, 14, 20, 255))
+
+        h_lines = textwrap.wrap(headline, width=24)[:2]
+        hy = 385
+        for line in h_lines:
+            draw.text((76, hy), line, font=font_card_head, fill=theme["ink"])
+            hy += 66
+
+        _draw_scene_visual_stage(draw, style, 1, accent, theme, (40, 560, W - 40, 960), metric_badge, eff_lang)
+
+        # Compact bottom insight strip
+        by = 1015
+        for b in bullets:
+            _draw_rounded_rect(draw, (76, by, W - 76, by + 86), radius=22, fill=theme["card_bg"], outline=(255, 255, 255, 40), width=2)
+            draw.rounded_rectangle((76, by + 18, 86, by + 68), radius=4, fill=(*accent, 255))
+            draw.text((112, by + 22), b[:44], font=font_bullet, fill=theme["ink"])
+            by += 106
+
+    elif slot == 2:
+        # LAYOUT 2 (3-STEP SYSTEM ARCHITECTURE — wide clean glass banner + open 3-node diagram)
+        _draw_rounded_rect(draw, (76, 285, 76 + sb_w, 345), radius=22, fill=theme["panel_bg"], outline=(*theme["orb_a"], 200), width=2)
+        draw.text((100, 297), step_label[:22], font=font_badge, fill=(*theme["orb_a"], 255))
+        _draw_rounded_rect(draw, (W - 76 - mb_w, 285, W - 76, 345), radius=22, fill=(*accent, 255))
+        draw.text((W - 76 - mb_w + 22, 297), metric_badge[:18], font=font_badge, fill=(10, 14, 20, 255))
+
+        h_lines = textwrap.wrap(headline, width=24)[:2]
+        hy = 385
+        for line in h_lines:
+            draw.text((76, hy), line, font=font_card_head, fill=theme["ink"])
+            hy += 66
+
+        _draw_rounded_rect(draw, (68, 565, W - 68, 945), radius=34, fill=theme["card_bg"], outline=(*theme["orb_a"], 150), width=3)
+        _draw_scene_visual_stage(draw, style, 2, accent, theme, (88, 585, W - 88, 925), metric_badge, eff_lang)
+
+        # Two side-by-side feature cards below workflow
+        if bullets:
+            bw = (W - 160) // max(1, len(bullets))
+            for bi, b in enumerate(bullets):
+                bx1 = 68 + bi * (bw + 24)
+                bx2 = bx1 + bw
+                _draw_rounded_rect(draw, (bx1, 985, bx2, 1210), radius=28, fill=theme["panel_bg"], outline=(*accent, 140), width=2)
+                draw.ellipse((bx1 + 26, 1012, bx1 + 66, 1052), fill=(*accent, 255))
+                draw.text((bx1 + 37, 1017), str(bi + 1), font=_load_font(26, bold=True, language="en"), fill=(10, 14, 20, 255))
+                blines = textwrap.wrap(b, width=18)[:2]
+                bly = 1074
+                for bl in blines:
+                    draw.text((bx1 + 26, bly), bl, font=font_bullet, fill=theme["ink"])
+                    bly += 46
+
+    elif slot == 3:
+        # LAYOUT 3 (DATA & GROWTH PROOF — Giant Metric Callout + Full-Width Growth Chart!)
+        f_metric_huge = _load_font(76, bold=True, language=eff_lang, text=metric_badge)
+        mh = draw.textbbox((0, 0), metric_badge[:16], font=f_metric_huge)
+        draw.text(((W - (mh[2] - mh[0])) // 2, 285), metric_badge[:16], font=f_metric_huge, fill=(*accent, 255))
+
+        h_lines = textwrap.wrap(headline, width=25)[:2]
+        hy = 398
+        for line in h_lines:
+            lb = draw.textbbox((0, 0), line, font=font_card_head)
+            draw.text(((W - (lb[2] - lb[0])) // 2, hy), line, font=font_card_head, fill=theme["ink"])
+            hy += 64
+
+        _draw_rounded_rect(draw, (68, 565, W - 68, 975), radius=34, fill=theme["card_bg"], outline=(*accent, 175), width=3)
+        _draw_scene_visual_stage(draw, style, 3, accent, theme, (88, 585, W - 88, 955), metric_badge, eff_lang)
+
+        by = 1015
+        for b in bullets:
+            _draw_rounded_rect(draw, (76, by, W - 76, by + 84), radius=24, fill=theme["panel_bg"], outline=(255, 255, 255, 36), width=2)
+            draw.ellipse((104, by + 22, 144, by + 62), fill=(*accent, 255))
+            draw.line([(115, by + 42), (122, by + 50), (135, by + 33)], fill=(10, 14, 20, 255), width=5)
+            draw.text((168, by + 21), b[:42], font=font_bullet, fill=theme["ink"])
+            by += 104
+
+    else:
+        # LAYOUT 4 (BRAND SPOTLIGHT & CTA POSTER — clean centered spotlight + glowing lime CTA pill!)
+        _draw_scene_visual_stage(draw, style, 4, accent, theme, (100, 310, W - 100, 680), metric_badge, eff_lang)
+
+        h_lines = textwrap.wrap(headline, width=22)[:2]
+        hy = 720
+        for line in h_lines:
+            lb = draw.textbbox((0, 0), line, font=f_hero_big)
+            draw.text(((W - (lb[2] - lb[0])) // 2, hy), line, font=f_hero_big, fill=theme["ink"])
+            hy += 76
+
+        # Prominent glowing CTA button pill
+        cta_txt = metric_badge[:24]
+        f_cta_btn = _load_font(38, bold=True, language=eff_lang, text=cta_txt)
+        cb = draw.textbbox((0, 0), cta_txt, font=f_cta_btn)
+        cta_w = min(W - 140, (cb[2] - cb[0]) + 110)
+        _draw_rounded_rect(draw, ((W - cta_w) // 2, 920, (W + cta_w) // 2, 1015), radius=46, fill=(*accent, 255))
+        draw.text(((W - (cb[2] - cb[0])) // 2, 940), cta_txt, font=f_cta_btn, fill=(10, 14, 20, 255))
+
+        by = 1065
+        for b in bullets:
+            bb = draw.textbbox((0, 0), b[:42], font=font_bullet)
+            draw.text(((W - (bb[2] - bb[0])) // 2, by), b[:42], font=font_bullet, fill=theme["muted"])
+            by += 56
 
     # Progress stepper dots beneath card (leaves clean space at y=1400..1720 for kinetic captions!)
     dot_y = 1350

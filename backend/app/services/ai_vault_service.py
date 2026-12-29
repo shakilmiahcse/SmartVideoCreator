@@ -30,9 +30,10 @@ PROVIDER_CATALOG: Dict[str, Dict[str, Any]] = {
                 {"id": "gemini-flash-latest", "label": "Gemini Flash Latest (Auto-Updated)"},
             ],
             "image": [
-                {"id": "gemini-3.1-flash-lite-image", "label": "Gemini 3.1 Flash-Lite Image (Fast · 9:16 Native Art)"},
+                {"id": "gemini-2.5-flash-image", "label": "Gemini 2.5 Flash Image (Fast · 9:16 Native Art · Rec)"},
+                {"id": "gemini-3.1-flash-lite-image", "label": "Gemini 3.1 Flash-Lite Image (Next-Gen 9:16 Art)"},
                 {"id": "gemini-3.1-flash-image", "label": "Gemini 3.1 Flash Image (Studio 9:16 Art)"},
-                {"id": "gemini-2.5-flash-image", "label": "Gemini 2.5 Flash Image (Reliable Native Art)"},
+                {"id": "imagen-4.0-fast-generate-001", "label": "Google Imagen 4 Fast (Photo/Editorial Art)"},
             ],
         },
     },
