@@ -284,12 +284,36 @@ export const ScriptPipelineModal: React.FC<ScriptPipelineModalProps> = ({
 
   const startEditing = (item: PipelineQueueItem) => {
     setEditingId(item.id);
-    setEditTitle(item.title || '');
-    setEditTopic(item.topic || '');
+    setEditTitle(item.title || item.topic || '');
+    setEditTopic(item.topic || item.title || '');
     setEditHook(item.hook || '');
     setEditCta(item.cta_keyword || 'GUIDE');
     setEditLang(item.language === 'en' ? 'en' : 'bn');
-    setEditBeats(item.script_beats.length > 0 ? [...item.script_beats] : ['', '', '', '', '']);
+    const existingBeats = (item.script_beats || []).filter((b) => (b || '').trim().length > 0);
+    if (existingBeats.length > 0) {
+      setEditBeats([...existingBeats]);
+    } else {
+      const t = item.title || item.topic || '';
+      const h = item.hook || '';
+      const cta = item.cta_keyword || 'GUIDE';
+      setEditBeats(
+        item.language === 'en'
+          ? [
+              `Hook (0-3s): ${h || `The hidden mistake people make with ${t}`}`,
+              `Problem: Why manual steps slow down ${t}.`,
+              `Solution: 2 practical steps to automate ${t}.`,
+              `Proof: Clear before-and-after result for ${t}.`,
+              `CTA: Save this video and comment '${cta}' for the checklist.`,
+            ]
+          : [
+              `হুক (০-৩ সেকেন্ড): ${h || `${t} নিয়ে প্রতিদিনের সবচেয়ে বড় ভুল!`}`,
+              `আসল সমস্যা: ম্যানুয়াল কাজে ${t}-এ কীভাবে সময় ও খরচ নষ্ট হয়।`,
+              `স্মার্ট সমাধান: ${t} সহজ করার ২টি কার্যকর ধাপ।`,
+              `ফলাফল: আগে বনাম পরে — বাস্তব উন্নতির প্রমাণ।`,
+              `অ্যাকশন (CTA): ফ্রি গাইড পেতে কমেন্টে লিখুন '${cta}'।`,
+            ]
+      );
+    }
     setExpandedIds((prev) => ({ ...prev, [item.id]: true }));
   };
 

@@ -156,6 +156,9 @@ DEFAULT_SETTINGS: Dict[str, Dict[str, Any]] = {
     "openai_model": {"value": "gpt-4o-mini", "category": "api_ai", "secret": False, "label": "OpenAI Model", "recommended": "gpt-4o-mini"},
     "primary_llm": {"value": "claude", "category": "api_ai", "secret": False, "label": "Primary Script & Agent Brain", "recommended": "claude"},
     "ai_credentials_json": {"value": "[]", "category": "api_ai", "secret": True, "label": "Dynamic AI Credentials Vault", "recommended": "Connect 1 or more AI keys dynamically"},
+    "ai_priority_order_json": {"value": "[]", "category": "api_ai", "secret": False, "label": "Global AI Provider Priority", "recommended": "[]"},
+    "ai_priority_by_cap_json": {"value": "{}", "category": "api_ai", "secret": False, "label": "Per-Capability Model Priority", "recommended": "{}"},
+    "disabled_legacy_creds_json": {"value": "[]", "category": "api_ai", "secret": False, "label": "Paused Legacy AI Credentials", "recommended": "[]"},
     "agent_routing_json": {"value": "{}", "category": "strategy", "secret": False, "label": "Per-Agent Model & Failover Routing", "recommended": "Capability-filtered Primary + Fallback chain"},
 
     # 2. Voiceover / TTS

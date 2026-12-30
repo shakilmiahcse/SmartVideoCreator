@@ -35,6 +35,39 @@ def _jaccard_overlap_score(a_tokens: set[str], b_tokens: set[str]) -> Tuple[int,
     return score, shared[:5]
 
 
+def _build_default_beats_from_topic(
+    title: str,
+    topic: str,
+    hook: str,
+    cta_keyword: str,
+    language: str,
+    notes: str = "",
+) -> List[str]:
+    """Builds a meaningful, editable 5-beat starter blueprint when a legacy/Brand-Scan topic has no stored beats yet."""
+    t = (title or topic or "এই বিষয়টি").strip()
+    h = (hook or "").strip()
+    cta = (cta_keyword or "GUIDE").strip()
+    note_clean = (notes or "").strip()
+    if note_clean.lower().startswith(("brand scan", "dual analytics", "viral outlier")):
+        note_clean = ""
+
+    if (language or "").lower() == "bn":
+        return [
+            f"হুক (০-৩ সেকেন্ড): {h if h else f'{t} নিয়ে বেশিরভাগ মানুষ যে ভুলটা প্রতিদিন করছেন!'}",
+            f"আসল সমস্যা: ম্যানুয়াল কাজের কারণে {t}-এ সময়, খরচ ও কাজের মান কীভাবে নষ্ট হচ্ছে।",
+            f"স্মার্ট সমাধান: {note_clean if note_clean else f'{t} সহজ করতে ২টি কার্যকর ধাপ ও অটোমেশন পদ্ধতি।'}",
+            f"বাস্তব ফলাফল: আগে বনাম পরে — সঠিকভাবে {t} চালু করলে সময় বাঁচে ও কাজের গতি দ্বিগুণ হয়।",
+            f"অ্যাকশন (CTA): পুরো চেকলিস্ট ও গাইড পেতে ভিডিওটি সেভ করুন এবং কমেন্টে লিখুন '{cta}'।",
+        ]
+    return [
+        f"Hook (0-3s): {h if h else f'The #1 hidden mistake people make with {t} every single day!'}",
+        f"The Real Bottleneck: Why manual workflows slow down {t} and quietly drain time and budget.",
+        f"Practical Fix: {note_clean if note_clean else f'2 simple, immediately actionable steps to streamline {t}.'}",
+        f"Before vs After Proof: How switching to a smart workflow transforms {t} with measurable results.",
+        f"Organic CTA: Save this video for later and comment '{cta}' to get the free step-by-step checklist.",
+    ]
+
+
 def _parse_script_outline(raw: Optional[str], default_cta: str = "GUIDE") -> Dict[str, Any]:
     """Parses stored script_outline JSON (or plain text) into structured beats & CTA."""
     text = (raw or "").strip()
@@ -510,6 +543,16 @@ def get_script_pipeline_queue(
                 hook_source = "auto_craft"
 
         outline = _parse_script_outline(row.get("script_outline"), default_cta=default_cta)
+        beats = outline["beats"]
+        if not beats:
+            beats = _build_default_beats_from_topic(
+                title=title_txt,
+                topic=topic_txt,
+                hook=saved_hook,
+                cta_keyword=outline["cta_keyword"],
+                language=lang,
+                notes=str(row.get("notes") or ""),
+            )
         slot_info = upcoming_slots[idx] if idx < len(upcoming_slots) else None
 
         queued_items.append(
@@ -521,7 +564,7 @@ def get_script_pipeline_queue(
                 "hook": saved_hook,
                 "hook_id": hook_id,
                 "hook_source": hook_source,
-                "script_beats": outline["beats"],
+                "script_beats": beats,
                 "cta_keyword": outline["cta_keyword"],
                 "niche": row.get("niche") or brand_niche,
                 "language": lang,

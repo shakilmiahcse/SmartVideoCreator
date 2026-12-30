@@ -12,6 +12,7 @@ import {
   Eye,
   EyeOff,
   FileText,
+  GripVertical,
   Image as ImageIcon,
   KeyRound,
   Layers,
@@ -106,6 +107,23 @@ export const DynamicAiVaultPanel: React.FC<Props> = ({
   const [showCustomSlug, setShowCustomSlug] = useState(false);
   const [priorityOpen, setPriorityOpen] = useState(false);
   const [providersOpen, setProvidersOpen] = useState(false);
+  const [localPriorities, setLocalPriorities] = useState<{ text: string[]; image: string[]; voice: string[] }>({
+    text: priorities?.text || [],
+    image: priorities?.image || [],
+    voice: priorities?.voice || [],
+  });
+  const [dragState, setDragState] = useState<{ cap: 'text' | 'image' | 'voice'; credId: string } | null>(null);
+  const [dragOverState, setDragOverState] = useState<{ cap: 'text' | 'image' | 'voice'; credId: string } | null>(null);
+
+  useEffect(() => {
+    if (priorities) {
+      setLocalPriorities({
+        text: priorities.text || [],
+        image: priorities.image || [],
+        voice: priorities.voice || [],
+      });
+    }
+  }, [priorities]);
 
   const catalogList = useMemo(() => Object.values(catalog), [catalog]);
   const selectedCat = catalog[providerType] || catalogList[0];
@@ -332,6 +350,27 @@ export const DynamicAiVaultPanel: React.FC<Props> = ({
     }
   };
 
+  const commitCapOrder = async (cap: 'text' | 'image' | 'voice', nextIds: string[], label: string) => {
+    // Optimistically update UI immediately so rows swap instantaneously!
+    setLocalPriorities((prev) => ({ ...prev, [cap]: nextIds }));
+    setSavingOrder(true);
+    try {
+      const res = await api.saveAiCredentialPriority(nextIds, cap);
+      if (res.priorities) {
+        setLocalPriorities(res.priorities);
+      }
+      swal.toast(
+        langUI === 'bn' ? `${label} প্রায়োরিটি আপডেট হয়েছে ✓` : `${label} priority updated ✓`,
+        'success'
+      );
+      onChanged();
+    } catch (err) {
+      swal.toast(err instanceof Error ? err.message : 'Reorder failed', 'danger');
+    } finally {
+      setSavingOrder(false);
+    }
+  };
+
   const handleMoveCapPriority = async (cap: 'text' | 'image' | 'voice', credId: string, dir: 'up' | 'down') => {
     const chain = activePriorityChains.find((r) => r.cap === cap);
     if (!chain) return;
@@ -342,19 +381,27 @@ export const DynamicAiVaultPanel: React.FC<Props> = ({
     if (targetIdx < 0 || targetIdx >= ids.length) return;
     const next = [...ids];
     [next[idx], next[targetIdx]] = [next[targetIdx], next[idx]];
-    setSavingOrder(true);
-    try {
-      await api.saveAiCredentialPriority(next, cap);
-      swal.toast(
-        langUI === 'bn' ? `${chain.title} প্রায়োরিটি আপডেট হয়েছে ✓` : `${chain.title} priority updated ✓`,
-        'success'
-      );
-      onChanged();
-    } catch (err) {
-      swal.toast(err instanceof Error ? err.message : 'Reorder failed', 'danger');
-    } finally {
-      setSavingOrder(false);
+    await commitCapOrder(cap, next, chain.title);
+  };
+
+  const handleDropCapPriority = async (cap: 'text' | 'image' | 'voice', targetCredId: string) => {
+    setDragOverState(null);
+    if (!dragState || dragState.cap !== cap || dragState.credId === targetCredId) {
+      setDragState(null);
+      return;
     }
+    const chain = activePriorityChains.find((r) => r.cap === cap);
+    const sourceId = dragState.credId;
+    setDragState(null);
+    if (!chain) return;
+    const ids = chain.items.map((x) => x.id);
+    const fromIdx = ids.indexOf(sourceId);
+    const toIdx = ids.indexOf(targetCredId);
+    if (fromIdx < 0 || toIdx < 0) return;
+    const next = [...ids];
+    const [moved] = next.splice(fromIdx, 1);
+    next.splice(toIdx, 0, moved);
+    await commitCapOrder(cap, next, chain.title);
   };
 
   const modelsForCap = (cap: 'text' | 'image' | 'voice'): LiveProviderModelItem[] => {
@@ -391,7 +438,7 @@ export const DynamicAiVaultPanel: React.FC<Props> = ({
   const activePriorityChains = useMemo(() => {
     const activeCreds = credentials.filter((c) => c.enabled && c.configured);
     const build = (cap: 'text' | 'image' | 'voice', localLabel: string) => {
-      const capOrder = priorities?.[cap] || [];
+      const capOrder = localPriorities[cap] || [];
       const rankMap = new Map(capOrder.map((id, i) => [id, i]));
       const capable = activeCreds
         .filter((c) => c.capabilities.includes(cap))
@@ -421,7 +468,7 @@ export const DynamicAiVaultPanel: React.FC<Props> = ({
       { cap: 'image' as const, title: langUI === 'bn' ? 'ইমেজ জেন' : 'Image Gen', ...build('image', langUI === 'bn' ? 'লোকাল FFmpeg' : 'Local FFmpeg') },
       { cap: 'voice' as const, title: langUI === 'bn' ? 'ভয়েস TTS' : 'Voice TTS', ...build('voice', 'Free Edge-TTS') },
     ];
-  }, [credentials, priorities, catalog, langUI]);
+  }, [credentials, localPriorities, catalog, langUI]);
 
   return (
     <div className="space-y-5">
@@ -533,56 +580,88 @@ export const DynamicAiVaultPanel: React.FC<Props> = ({
                       </div>
 
                       <div className="space-y-1">
-                        {row.items.map((it, idx) => (
-                          <div
-                            key={it.id}
-                            className={`flex items-center justify-between gap-1.5 rounded-lg border px-2 py-1 text-[10px] ${
-                              idx === 0
-                                ? 'border-[#C8FF00]/50 bg-[#C8FF00]/10'
-                                : 'border-slate-800 bg-[#0A0D14]'
-                            }`}
-                          >
-                            <div className="flex items-center gap-1.5 min-w-0">
-                              <span
-                                className={`shrink-0 rounded px-1 py-0.2 font-mono text-[9px] font-black ${
-                                  idx === 0 ? 'bg-[#C8FF00] text-slate-950' : 'bg-slate-800 text-slate-300'
-                                }`}
-                              >
-                                #{idx + 1}
-                              </span>
-                              <div className="min-w-0">
-                                <div className="truncate font-bold text-white leading-tight">{it.name}</div>
-                                {it.shortModel && (
-                                  <div className="truncate font-mono text-[9px] text-slate-400 leading-tight">
-                                    {it.shortModel}
-                                  </div>
+                        {row.items.map((it, idx) => {
+                          const isDragging = dragState?.cap === row.cap && dragState.credId === it.id;
+                          const isDropTarget =
+                            dragOverState?.cap === row.cap &&
+                            dragOverState.credId === it.id &&
+                            dragState?.credId !== it.id;
+                          return (
+                            <div
+                              key={it.id}
+                              draggable={row.items.length > 1}
+                              onDragStart={(e) => {
+                                e.stopPropagation();
+                                setDragState({ cap: row.cap, credId: it.id });
+                              }}
+                              onDragEnd={() => {
+                                setDragState(null);
+                                setDragOverState(null);
+                              }}
+                              onDragOver={(e) => {
+                                if (dragState?.cap !== row.cap) return;
+                                e.preventDefault();
+                                setDragOverState({ cap: row.cap, credId: it.id });
+                              }}
+                              onDrop={(e) => {
+                                e.preventDefault();
+                                handleDropCapPriority(row.cap, it.id);
+                              }}
+                              className={`flex items-center justify-between gap-1.5 rounded-lg border px-2 py-1 text-[10px] transition ${
+                                isDropTarget
+                                  ? 'border-[#C8FF00] ring-2 ring-[#C8FF00]/45 bg-[#C8FF00]/15'
+                                  : isDragging
+                                  ? 'opacity-45 border-dashed border-[#C8FF00]'
+                                  : idx === 0
+                                  ? 'border-[#C8FF00]/50 bg-[#C8FF00]/10'
+                                  : 'border-slate-800 bg-[#0A0D14]'
+                              } ${row.items.length > 1 ? 'cursor-grab active:cursor-grabbing' : ''}`}
+                            >
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                {row.items.length > 1 && (
+                                  <GripVertical className="h-3 w-3 shrink-0 text-slate-500" />
                                 )}
+                                <span
+                                  className={`shrink-0 rounded px-1 py-0.2 font-mono text-[9px] font-black ${
+                                    idx === 0 ? 'bg-[#C8FF00] text-slate-950' : 'bg-slate-800 text-slate-300'
+                                  }`}
+                                >
+                                  #{idx + 1}
+                                </span>
+                                <div className="min-w-0">
+                                  <div className="truncate font-bold text-white leading-tight">{it.name}</div>
+                                  {it.shortModel && (
+                                    <div className="truncate font-mono text-[9px] text-slate-400 leading-tight">
+                                      {it.shortModel}
+                                    </div>
+                                  )}
+                                </div>
                               </div>
+                              {row.items.length > 1 && (
+                                <div className="flex shrink-0 items-center gap-0.5">
+                                  <button
+                                    type="button"
+                                    disabled={idx === 0 || savingOrder}
+                                    onClick={() => handleMoveCapPriority(row.cap, it.id, 'up')}
+                                    className="rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-[#C8FF00] disabled:opacity-25 cursor-pointer"
+                                    title="Move Up"
+                                  >
+                                    <ArrowUp className="h-3 w-3" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={idx === row.items.length - 1 || savingOrder}
+                                    onClick={() => handleMoveCapPriority(row.cap, it.id, 'down')}
+                                    className="rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-[#C8FF00] disabled:opacity-25 cursor-pointer"
+                                    title="Move Down"
+                                  >
+                                    <ArrowDown className="h-3 w-3" />
+                                  </button>
+                                </div>
+                              )}
                             </div>
-                            {row.items.length > 1 && (
-                              <div className="flex shrink-0 items-center gap-0.5">
-                                <button
-                                  type="button"
-                                  disabled={idx === 0 || savingOrder}
-                                  onClick={() => handleMoveCapPriority(row.cap, it.id, 'up')}
-                                  className="rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-[#C8FF00] disabled:opacity-25 cursor-pointer"
-                                  title="Move Up"
-                                >
-                                  <ArrowUp className="h-3 w-3" />
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={idx === row.items.length - 1 || savingOrder}
-                                  onClick={() => handleMoveCapPriority(row.cap, it.id, 'down')}
-                                  className="rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-[#C8FF00] disabled:opacity-25 cursor-pointer"
-                                  title="Move Down"
-                                >
-                                  <ArrowDown className="h-3 w-3" />
-                                </button>
-                              </div>
-                            )}
-                          </div>
-                        ))}
+                          );
+                        })}
                         <div className="flex items-center gap-1.5 rounded-lg border border-dashed border-slate-800 px-2 py-1 text-[9.5px] text-slate-400">
                           <ArrowRight className="h-2.5 w-2.5 text-slate-500" />
                           <span>Fallback: {row.localLabel}</span>
