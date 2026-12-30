@@ -124,6 +124,8 @@ export const IntelligenceEvolutionHub: React.FC<Props> = ({
   const [brandFocus, setBrandFocus] = useState('');
   const [rollingBackId, setRollingBackId] = useState<number | null>(null);
   const pollRef = useRef<number | null>(null);
+  const pollInFlightRef = useRef(false);
+  const notifiedRunIdRef = useRef<number | null>(null);
 
   const loadOverview = async () => {
     try {
@@ -227,35 +229,51 @@ export const IntelligenceEvolutionHub: React.FC<Props> = ({
   useEffect(() => {
     loadOverview();
     return () => {
-      if (pollRef.current) window.clearInterval(pollRef.current);
+      if (pollRef.current) window.clearTimeout(pollRef.current);
+      pollRef.current = null;
     };
   }, []);
 
+  const stopPolling = () => {
+    if (pollRef.current) window.clearTimeout(pollRef.current);
+    pollRef.current = null;
+    pollInFlightRef.current = false;
+  };
+
   const startPolling = (runId: number) => {
-    if (pollRef.current) window.clearInterval(pollRef.current);
-    pollRef.current = window.setInterval(async () => {
+    stopPolling();
+    const tick = async () => {
+      if (pollInFlightRef.current) return;
+      pollInFlightRef.current = true;
       try {
         const st = await api.getIntelligenceRun(runId);
         setActiveRun(st);
         if (st.status === 'completed' || st.status === 'failed') {
-          if (pollRef.current) window.clearInterval(pollRef.current);
-          pollRef.current = null;
+          stopPolling();
           setRunning(false);
-          await loadOverview();
-          onCompleted?.();
-          if (st.status === 'completed') {
-            swal.toast(
-              langUI === 'bn'
-                ? 'স্মার্ট গ্রোথ বিশ্লেষণ ও অটো-স্কিল আপডেট সম্পন্ন হয়েছে'
-                : 'Smart growth analysis & auto-skill update complete',
-              'success'
-            );
+          if (notifiedRunIdRef.current !== runId) {
+            notifiedRunIdRef.current = runId;
+            await loadOverview();
+            onCompleted?.();
+            if (st.status === 'completed') {
+              swal.toast(
+                langUI === 'bn'
+                  ? 'স্মার্ট গ্রোথ বিশ্লেষণ ও অটো-স্কিল আপডেট সম্পন্ন হয়েছে'
+                  : 'Smart growth analysis & auto-skill update complete',
+                'success'
+              );
+            }
           }
+          return;
         }
       } catch {
         // ignore transient poll error
+      } finally {
+        pollInFlightRef.current = false;
       }
-    }, 420);
+      pollRef.current = window.setTimeout(tick, 900);
+    };
+    pollRef.current = window.setTimeout(tick, 750);
   };
 
   const handleRunNow = async () => {

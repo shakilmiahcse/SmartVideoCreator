@@ -177,7 +177,8 @@ DEFAULT_SETTINGS: Dict[str, Dict[str, Any]] = {
 
     # 3. Video, Visuals & Kinetic Captions Engine
     "image_provider": {"value": "motion_cards", "category": "video", "secret": False, "label": "Visual Rendering Engine", "recommended": "motion_cards"},
-    "default_visual_style": {"value": "motion_cards", "category": "video", "secret": False, "label": "Default Visual Style Preset", "recommended": "motion_cards"},
+    "default_visual_style": {"value": "auto_adaptive", "category": "video", "secret": False, "label": "Default Visual Style Preset", "recommended": "auto_adaptive (Trend AI)"},
+    "video_theme_mode": {"value": "auto_mix", "category": "video", "secret": False, "label": "Video Brightness / Theme Mode", "recommended": "auto_mix (Light + Dark)"},
     "video_resolution": {"value": "1080x1920", "category": "video", "secret": False, "label": "Export Resolution & Aspect Ratio", "recommended": "1080x1920 (9:16 Vertical HD)"},
     "video_fps": {"value": "30", "category": "video", "secret": False, "label": "Frame Rate (FPS)", "recommended": "30 FPS"},
     "video_crf": {"value": "21", "category": "video", "secret": False, "label": "Encoding Quality (CRF)", "recommended": "21 (Balanced HD)"},

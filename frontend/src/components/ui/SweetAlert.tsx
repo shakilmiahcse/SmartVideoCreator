@@ -1,8 +1,58 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AlertTriangle, CheckCircle2, HelpCircle, Info, Trash2, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, HelpCircle, Info, Trash2, Volume2, VolumeX, X } from 'lucide-react';
 
 export type SwalVariant = 'warning' | 'danger' | 'success' | 'info' | 'question';
+
+// Clean, subtle MacBook-style Web Audio notification chime (zero external audio file needed!)
+let _sharedAudioCtx: AudioContext | null = null;
+function playAlertChime(variant: SwalVariant) {
+  try {
+    if (typeof window === 'undefined') return;
+    if (localStorage.getItem('reelforge_sound_muted') === '1') return;
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    if (!_sharedAudioCtx) _sharedAudioCtx = new AudioCtx();
+    const ctx = _sharedAudioCtx;
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
+
+    const now = ctx.currentTime;
+    const playTone = (freq: number, startOffset: number, duration: number, peakGain: number, type: OscillatorType = 'sine') => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now + startOffset);
+      gain.gain.setValueAtTime(0.0001, now + startOffset);
+      gain.gain.exponentialRampToValueAtTime(peakGain, now + startOffset + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + startOffset + duration);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + startOffset);
+      osc.stop(now + startOffset + duration + 0.02);
+    };
+
+    if (variant === 'success') {
+      // Pleasant ascending crystal chime (C6 -> E6 -> G6)
+      playTone(1046.5, 0.0, 0.16, 0.065, 'sine');
+      playTone(1318.5, 0.075, 0.22, 0.07, 'sine');
+    } else if (variant === 'danger') {
+      // Soft low double alert (D4 -> B3)
+      playTone(293.66, 0.0, 0.14, 0.06, 'triangle');
+      playTone(246.94, 0.11, 0.18, 0.055, 'triangle');
+    } else if (variant === 'warning') {
+      // Gentle two-note attention chime (E5 -> D5)
+      playTone(659.25, 0.0, 0.12, 0.055, 'sine');
+      playTone(587.33, 0.095, 0.16, 0.05, 'sine');
+    } else {
+      // Soft single warm pop (A5)
+      playTone(880.0, 0.0, 0.16, 0.055, 'sine');
+    }
+  } catch {
+    // Browser autoplay policies may block sound before user gesture — fail silently
+  }
+}
 
 export interface SwalConfirmOptions {
   title: string;
@@ -36,6 +86,27 @@ export const useSwal = () => {
 export const SweetAlertProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [dialog, setDialog] = useState<(SwalConfirmOptions & { resolve: (v: boolean) => void }) | null>(null);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [muted, setMuted] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('reelforge_sound_muted') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const recentToastMapRef = useRef<Map<string, number>>(new Map());
+
+  const toggleMute = () => {
+    setMuted((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('reelforge_sound_muted', next ? '1' : '0');
+      } catch {
+        // ignore
+      }
+      if (!next) playAlertChime('info');
+      return next;
+    });
+  };
 
   const confirm = useCallback((opts: SwalConfirmOptions) => {
     return new Promise<boolean>((resolve) => {
@@ -44,11 +115,32 @@ export const SweetAlertProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   }, []);
 
   const toast = useCallback((title: string, variant: SwalVariant = 'success') => {
-    const id = Date.now() + Math.random();
-    setToasts((prev) => [...prev, { id, title, variant }]);
+    const cleanTitle = (title || '').trim();
+    if (!cleanTitle) return;
+    const dedupKey = `${variant}::${cleanTitle}`;
+    const now = Date.now();
+    const lastTs = recentToastMapRef.current.get(dedupKey) || 0;
+    // Strict deduplication: ignore identical toast fired repeatedly within 4 seconds!
+    if (now - lastTs < 4000) return;
+    recentToastMapRef.current.set(dedupKey, now);
+    // Clean stale entries occasionally
+    if (recentToastMapRef.current.size > 40) {
+      for (const [k, ts] of recentToastMapRef.current.entries()) {
+        if (now - ts > 10000) recentToastMapRef.current.delete(k);
+      }
+    }
+
+    playAlertChime(variant);
+
+    const id = now + Math.random();
+    setToasts((prev) => {
+      // Never stack identical messages visibly & cap max 3 toasts on screen
+      const withoutDup = prev.filter((t) => !(t.title === cleanTitle && t.variant === variant));
+      return [...withoutDup.slice(-2), { id, title: cleanTitle, variant }];
+    });
     setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3400);
+    }, 3600);
   }, []);
 
   const closeDialog = (result: boolean) => {
@@ -152,8 +244,17 @@ export const SweetAlertProvider: React.FC<{ children: React.ReactNode }> = ({ ch
             {renderIcon(t.variant, 'sm')}
             <span>{t.title}</span>
             <button
+              type="button"
+              onClick={toggleMute}
+              title={muted ? 'Unmute alert chime' : 'Mute alert chime'}
+              className="ml-1 text-slate-500 hover:text-[#C8FF00] cursor-pointer"
+            >
+              {muted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+            </button>
+            <button
+              type="button"
               onClick={() => setToasts((prev) => prev.filter((x) => x.id !== t.id))}
-              className="ml-1 text-slate-500 hover:text-white cursor-pointer"
+              className="text-slate-500 hover:text-white cursor-pointer"
             >
               <X className="h-3.5 w-3.5" />
             </button>

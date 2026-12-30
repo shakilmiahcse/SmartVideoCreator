@@ -1238,6 +1238,20 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
                   <option value="cats">Mascot Cats</option>
                 </select>
               </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-300">
+                  {langUI === 'bn' ? 'ভিডিও থিম (লাইট / ডার্ক)' : 'Video Brightness / Theme'}
+                </label>
+                <select
+                  value={form.video_theme_mode || 'auto_mix'}
+                  onChange={(e) => setVal('video_theme_mode', e.target.value)}
+                  className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3 py-2 text-xs text-white"
+                >
+                  <option value="auto_mix">Auto Mix (Bright Light + Dark Studio)</option>
+                  <option value="light">Bright Daylight / Light Studio</option>
+                  <option value="dark">Dark Cinematic Studio</option>
+                </select>
+              </div>
             </div>
 
             <label className="flex items-center justify-between rounded-xl border border-slate-800 bg-[#0A0D14] px-3.5 py-3 text-xs font-semibold text-slate-200 cursor-pointer">

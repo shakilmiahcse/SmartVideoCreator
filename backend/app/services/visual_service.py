@@ -20,10 +20,67 @@ W, H = 1080, 1920
 _FONT_PATH_CACHE: Dict[str, str] = {}
 _HAS_RAQM = bool(features.check("raqm"))
 
-# 6 Distinct Cinematic Video Themes (rotated per video so every video has a fresh visual identity!)
+# 7 Distinct Video Themes — 4 Bright Daylight Studio + 3 Dark Cinematic (so videos are NEVER stuck in dark mode!)
 _VIDEO_THEMES: List[Dict[str, Any]] = [
     {
+        "name": "apple_daylight",
+        "is_light": True,
+        "bg_top": (248, 250, 255),
+        "bg_bot": (230, 240, 253),
+        "orb_a": (56, 189, 248),
+        "orb_b": (132, 204, 22),
+        "card_bg": (255, 255, 255, 242),
+        "panel_bg": (241, 245, 253, 246),
+        "ink": (15, 23, 42, 255),
+        "muted": (71, 85, 105, 240),
+        "accent_ink": (77, 124, 15, 255),
+        "pattern": "aurora_rings",
+    },
+    {
+        "name": "warm_ivory_editorial",
+        "is_light": True,
+        "bg_top": (255, 251, 244),
+        "bg_bot": (253, 238, 222),
+        "orb_a": (251, 146, 60),
+        "orb_b": (244, 63, 94),
+        "card_bg": (255, 255, 255, 242),
+        "panel_bg": (255, 247, 237, 246),
+        "ink": (28, 25, 23, 255),
+        "muted": (87, 83, 78, 240),
+        "accent_ink": (194, 65, 12, 255),
+        "pattern": "soft_bokeh",
+    },
+    {
+        "name": "mint_studio_light",
+        "is_light": True,
+        "bg_top": (242, 253, 248),
+        "bg_bot": (220, 247, 236),
+        "orb_a": (16, 185, 129),
+        "orb_b": (14, 165, 233),
+        "card_bg": (255, 255, 255, 242),
+        "panel_bg": (236, 253, 245, 246),
+        "ink": (6, 48, 38, 255),
+        "muted": (52, 92, 82, 240),
+        "accent_ink": (4, 120, 87, 255),
+        "pattern": "diagonal_beams",
+    },
+    {
+        "name": "lavender_creator_light",
+        "is_light": True,
+        "bg_top": (249, 246, 255),
+        "bg_bot": (235, 231, 254),
+        "orb_a": (139, 92, 246),
+        "orb_b": (56, 189, 248),
+        "card_bg": (255, 255, 255, 242),
+        "panel_bg": (245, 243, 255, 246),
+        "ink": (30, 27, 75, 255),
+        "muted": (79, 70, 125, 240),
+        "accent_ink": (109, 40, 217, 255),
+        "pattern": "wave_arcs",
+    },
+    {
         "name": "midnight_sapphire",
+        "is_light": False,
         "bg_top": (9, 15, 34),
         "bg_bot": (15, 29, 58),
         "orb_a": (56, 189, 248),
@@ -32,10 +89,12 @@ _VIDEO_THEMES: List[Dict[str, Any]] = [
         "panel_bg": (22, 34, 62, 240),
         "ink": (248, 250, 252, 255),
         "muted": (195, 212, 236, 235),
+        "accent_ink": (200, 255, 0, 255),
         "pattern": "aurora_rings",
     },
     {
         "name": "emerald_fintech",
+        "is_light": False,
         "bg_top": (6, 24, 22),
         "bg_bot": (11, 38, 36),
         "orb_a": (16, 185, 129),
@@ -44,34 +103,12 @@ _VIDEO_THEMES: List[Dict[str, Any]] = [
         "panel_bg": (16, 44, 42, 240),
         "ink": (245, 255, 252, 255),
         "muted": (185, 228, 215, 235),
+        "accent_ink": (52, 211, 153, 255),
         "pattern": "diagonal_beams",
     },
     {
-        "name": "warm_editorial",
-        "bg_top": (28, 12, 28),
-        "bg_bot": (44, 18, 30),
-        "orb_a": (251, 146, 60),
-        "orb_b": (244, 63, 94),
-        "card_bg": (34, 17, 32, 232),
-        "panel_bg": (48, 25, 44, 240),
-        "ink": (255, 248, 246, 255),
-        "muted": (236, 204, 212, 235),
-        "pattern": "soft_bokeh",
-    },
-    {
-        "name": "royal_violet",
-        "bg_top": (17, 11, 38),
-        "bg_bot": (32, 16, 62),
-        "orb_a": (168, 85, 247),
-        "orb_b": (56, 189, 248),
-        "card_bg": (24, 17, 50, 230),
-        "panel_bg": (34, 25, 68, 240),
-        "ink": (250, 247, 255, 255),
-        "muted": (212, 200, 240, 235),
-        "pattern": "wave_arcs",
-    },
-    {
         "name": "obsidian_carbon",
+        "is_light": False,
         "bg_top": (12, 15, 22),
         "bg_bot": (22, 28, 40),
         "orb_a": (200, 255, 0),
@@ -80,19 +117,8 @@ _VIDEO_THEMES: List[Dict[str, Any]] = [
         "panel_bg": (26, 34, 50, 242),
         "ink": (248, 250, 252, 255),
         "muted": (195, 208, 226, 235),
+        "accent_ink": (200, 255, 0, 255),
         "pattern": "dot_matrix",
-    },
-    {
-        "name": "ocean_slate",
-        "bg_top": (8, 22, 34),
-        "bg_bot": (16, 42, 58),
-        "orb_a": (34, 211, 238),
-        "orb_b": (59, 130, 246),
-        "card_bg": (12, 30, 44, 230),
-        "panel_bg": (18, 42, 60, 240),
-        "ink": (244, 251, 255, 255),
-        "muted": (186, 222, 238, 235),
-        "pattern": "aurora_rings",
     },
 ]
 
@@ -107,11 +133,11 @@ _STYLE_ART_PROMPTS: Dict[str, str] = {
 }
 
 _SCENE_COMPOSITION_DIRECTIVES: List[str] = [
-    "Dramatic attention-grabbing hero close-up visual with strong depth of field and glowing focal point",
-    "Dynamic split-contrast scene illustrating chaos/friction transforming into clarity, moody tension lighting",
-    "Clean futuristic structured workspace showing smooth connected workflow and precision execution",
-    "Uplifting breakthrough moment with soaring upward light trails, achievement and growth energy",
-    "Sleek confident studio closing composition with warm inviting rim light and clean minimal space",
+    "Bright eye-catching sunlit hero close-up visual with natural depth of field, vibrant editorial colors, and crisp focal point",
+    "Dynamic bright-to-contrast visual storytelling showing friction transforming into effortless clarity, natural studio lighting",
+    "Clean modern airy sunlit workspace or real-world scene showing smooth workflow and precision execution",
+    "Uplifting golden-hour breakthrough moment with energetic warm light, real human confidence and growth momentum",
+    "Clean minimalist studio closing composition with warm inviting daylight and uncluttered breathing room",
 ]
 
 
@@ -282,10 +308,19 @@ def _hex_to_rgb(hex_color: str, fallback: Tuple[int, int, int] = (200, 255, 0)) 
     return fallback
 
 
-def _pick_video_theme(seed_text: str, style: str, scene_idx: int) -> Dict[str, Any]:
-    """Deterministically picks a rich visual theme per video (shifting subtly per scene) so no two videos look identical."""
+def _pick_video_theme(seed_text: str, style: str, scene_idx: int, theme_mode: str = "auto_mix") -> Dict[str, Any]:
+    """Picks a rich Bright Daylight OR Dark Cinematic theme per video honoring user's `video_theme_mode`."""
+    mode = (theme_mode or "auto_mix").strip().lower()
+    if mode == "light":
+        pool = [t for t in _VIDEO_THEMES if t.get("is_light")]
+    elif mode == "dark":
+        pool = [t for t in _VIDEO_THEMES if not t.get("is_light")]
+    else:
+        pool = _VIDEO_THEMES
+    if not pool:
+        pool = _VIDEO_THEMES
     digest = int(hashlib.md5(f"{seed_text}:{style}".encode("utf-8", errors="ignore")).hexdigest()[:8], 16)
-    return _VIDEO_THEMES[(digest + (scene_idx // 3)) % len(_VIDEO_THEMES)]
+    return pool[(digest + (scene_idx // 3)) % len(pool)]
 
 
 def _draw_rounded_rect(
@@ -327,37 +362,45 @@ def _create_cinematic_backdrop(theme: Dict[str, Any], accent: Tuple[int, int, in
     glow = glow.filter(ImageFilter.GaussianBlur(radius=120))
     img = Image.alpha_composite(img, glow)
 
-    # Subtle theme-specific geometric texture (NOT always a grid!)
+    # Subtle theme-specific geometric texture (adaptive ink for Light vs Dark studio backdrops!)
     tex = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     td = ImageDraw.Draw(tex, "RGBA")
+    is_light = bool(theme.get("is_light"))
+    line_rgba = (15, 23, 42, 18) if is_light else (255, 255, 255, 16)
+    dot_rgba = (15, 23, 42, 24) if is_light else (255, 255, 255, 22)
     pat = theme.get("pattern", "aurora_rings")
     if pat == "aurora_rings":
         cx, cy = W // 2 + shift_x // 2, 760 + (scene_idx * 40)
         for rad in (220, 360, 520, 700):
-            td.ellipse((cx - rad, cy - rad, cx + rad, cy + rad), outline=(255, 255, 255, 16), width=2)
+            td.ellipse((cx - rad, cy - rad, cx + rad, cy + rad), outline=line_rgba, width=2)
     elif pat == "diagonal_beams":
         for offset in range(-H, W + H, 150):
-            td.line([(offset, 0), (offset + 520, H)], fill=(255, 255, 255, 11), width=2)
+            td.line([(offset, 0), (offset + 520, H)], fill=line_rgba, width=2)
     elif pat == "soft_bokeh":
         for i in range(9):
             bx = (110 + i * 117 + scene_idx * 85) % (W - 80)
             by = (160 + i * 193 + scene_idx * 120) % (H - 120)
             br = 28 + (i % 4) * 24
-            td.ellipse((bx - br, by - br, bx + br, by + br), fill=(255, 255, 255, 12), outline=(*accent, 22), width=2)
+            td.ellipse((bx - br, by - br, bx + br, by + br), fill=line_rgba, outline=(*orb_a, 35), width=2)
     elif pat == "wave_arcs":
         for k in range(5):
             y_base = 240 + k * 340 + (scene_idx * 25)
             pts = [(x, int(y_base + math.sin(x / 170.0 + k + scene_idx) * 48)) for x in range(0, W + 40, 40)]
-            td.line(pts, fill=(255, 255, 255, 16), width=2)
+            td.line(pts, fill=line_rgba, width=2)
     else:
         for gx in range(54, W, 72):
             for gy in range(54, H, 72):
-                td.ellipse((gx - 2, gy - 2, gx + 2, gy + 2), fill=(255, 255, 255, 22))
+                td.ellipse((gx - 2, gy - 2, gx + 2, gy + 2), fill=dot_rgba)
     return Image.alpha_composite(img, tex)
 
 
-def _draw_top_handle(draw: ImageDraw.ImageDraw, handle: str, accent: Tuple[int, int, int]) -> None:
-    """Right-aligns the brand handle pill cleanly so long names NEVER clip off the right edge."""
+def _draw_top_handle(
+    draw: ImageDraw.ImageDraw,
+    handle: str,
+    accent: Tuple[int, int, int],
+    is_light: bool = False,
+) -> None:
+    """Right-aligns the brand handle pill cleanly with high contrast on both Light & Dark video frames."""
     clean = (handle or "@STUDIO").strip().upper()[:24]
     f_handle = _load_font(25, bold=True, language="en")
     tb = draw.textbbox((0, 0), clean, font=f_handle)
@@ -365,9 +408,13 @@ def _draw_top_handle(draw: ImageDraw.ImageDraw, handle: str, accent: Tuple[int, 
     pill_w = tw + 54
     x2 = W - 68
     x1 = max(260, x2 - pill_w)
-    _draw_rounded_rect(draw, (x1, 72, x2, 122), radius=24, fill=(10, 14, 24, 175), outline=(255, 255, 255, 45), width=2)
-    draw.ellipse((x1 + 18, 90, x1 + 32, 104), fill=(*accent, 255))
-    draw.text((x1 + 42, 82), clean, font=f_handle, fill=(235, 242, 252, 240))
+    fill_bg = (255, 255, 255, 232) if is_light else (10, 14, 24, 175)
+    outline_c = (15, 23, 42, 42) if is_light else (255, 255, 255, 45)
+    txt_c = (15, 23, 42, 245) if is_light else (235, 242, 252, 240)
+    dot_c = (77, 124, 15, 255) if is_light else (*accent, 255)
+    _draw_rounded_rect(draw, (x1, 72, x2, 122), radius=24, fill=fill_bg, outline=outline_c, width=2)
+    draw.ellipse((x1 + 18, 90, x1 + 32, 104), fill=dot_c)
+    draw.text((x1 + 42, 82), clean, font=f_handle, fill=txt_c)
 
 
 def _draw_scene_visual_stage(
@@ -541,16 +588,16 @@ def _draw_scene_visual_stage(
 
 
 def _apply_vertical_vignette(base_img: Image.Image) -> Image.Image:
-    """Adds smooth cinematic dark top & bottom gradient bands so headlines & karaoke captions pop cleanly."""
+    """Adds a light, airy caption-readability scrim on bottom without darkening bright daylight scenes."""
     overlay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     od = ImageDraw.Draw(overlay)
-    for y in range(0, 380, 4):
-        alpha = int(195 * (1.0 - (y / 380.0)) ** 1.35)
-        od.rectangle((0, y, W, y + 4), fill=(6, 10, 18, alpha))
-    for y in range(1040, H, 4):
-        progress = (y - 1040) / float(H - 1040)
-        alpha = int(225 * (progress ** 1.15))
-        od.rectangle((0, y, W, y + 4), fill=(6, 10, 18, alpha))
+    for y in range(0, 260, 4):
+        alpha = int(105 * (1.0 - (y / 260.0)) ** 1.5)
+        od.rectangle((0, y, W, y + 4), fill=(8, 12, 22, alpha))
+    for y in range(1180, H, 4):
+        progress = (y - 1180) / float(H - 1180)
+        alpha = int(175 * (progress ** 1.2))
+        od.rectangle((0, y, W, y + 4), fill=(8, 12, 22, alpha))
     return Image.alpha_composite(base_img.convert("RGBA"), overlay)
 
 
@@ -564,6 +611,18 @@ async def _try_generate_ai_image(
     from app.services.ai_vault_service import resolve_capability_chain
 
     art_dir = (settings.get("agent_prompt_visual") or "").strip()
+    theme_mode = (settings.get("video_theme_mode") or "auto_mix").strip().lower()
+    lighting_dir = (
+        "Bright sunlit daylight editorial look, crisp airy lighting, clean modern bright tones."
+        if theme_mode == "light"
+        else "Sleek cinematic dark studio lighting with bold neon highlights."
+        if theme_mode == "dark"
+        else (
+            "Bright natural daylight editorial lighting, clean vibrant colors."
+            if scene_idx % 2 == 0
+            else "Warm golden-hour modern lifestyle lighting, crisp cinematic depth."
+        )
+    )
     s_clean = (style or "auto_adaptive").strip()
     if s_clean.startswith("custom:"):
         custom_art = s_clean.split("custom:", 1)[1].strip()
@@ -573,9 +632,9 @@ async def _try_generate_ai_image(
     comp_hint = _SCENE_COMPOSITION_DIRECTIVES[scene_idx % len(_SCENE_COMPOSITION_DIRECTIVES)]
     # In auto_adaptive or custom mode, put the scene's own creative prompt FIRST so strong AI models have full artistic freedom!
     if s_clean == "auto_adaptive" or s_clean.startswith("custom:"):
-        full_prompt = f"Scene visual: {prompt}. Style guidance: {style_hint}. {comp_hint}. {art_dir}".strip()
+        full_prompt = f"Scene visual: {prompt}. Lighting: {lighting_dir} Style guidance: {style_hint}. {comp_hint}. {art_dir}".strip()
     else:
-        full_prompt = f"{style_hint}. {comp_hint}. {art_dir} Scene concept: {prompt}".strip()
+        full_prompt = f"{style_hint}. {lighting_dir} {comp_hint}. {art_dir} Scene concept: {prompt}".strip()
     chain = resolve_capability_chain(settings, "visual")
     errs: List[str] = []
 
@@ -839,12 +898,15 @@ async def render_scene_frame(
         img.convert("RGB").save(out_path, "PNG", optimize=True)
         return {"scene": scene_idx + 1, "source": rendered_source, "path": str(out_path)}
 
-    # 2. DYNAMIC MULTI-THEME EDITORIAL ENGINE (5 STRUCTURALLY DIFFERENT LAYOUTS — ZERO REPETITIVE BOX!)
-    theme = _pick_video_theme(reel_title, style, scene_idx)
+    # 2. DYNAMIC MULTI-THEME EDITORIAL ENGINE (7 BRIGHT LIGHT & DARK THEMES · 5 LAYOUTS!)
+    theme_mode = (settings.get("video_theme_mode") or "auto_mix").strip().lower()
+    theme = _pick_video_theme(reel_title, style, scene_idx, theme_mode=theme_mode)
+    is_light_theme = bool(theme.get("is_light"))
+    accent_ink = theme.get("accent_ink") or (*accent, 255)
     img = _create_cinematic_backdrop(theme, accent, scene_idx)
     draw = ImageDraw.Draw(img, "RGBA")
 
-    _draw_top_handle(draw, handle, accent)
+    _draw_top_handle(draw, handle, accent, is_light=is_light_theme)
 
     # Top subtle series eyebrow
     title_str = reel_title.upper() if eff_lang == "en" else reel_title
@@ -868,8 +930,8 @@ async def render_scene_frame(
 
     if slot == 0:
         # LAYOUT 0 (HERO HOOK POSTER — NO outer box! Giant bold centered headline + full-bleed glowing radar)
-        _draw_rounded_rect(draw, ((W - sb_w) // 2, 285, (W + sb_w) // 2, 345), radius=28, fill=theme["panel_bg"], outline=(*accent, 210), width=2)
-        draw.text(((W - (sb[2] - sb[0])) // 2, 297), step_label[:22], font=font_badge, fill=(*accent, 255))
+        _draw_rounded_rect(draw, ((W - sb_w) // 2, 285, (W + sb_w) // 2, 345), radius=28, fill=theme["panel_bg"], outline=accent_ink, width=2)
+        draw.text(((W - (sb[2] - sb[0])) // 2, 297), step_label[:22], font=font_badge, fill=accent_ink)
 
         h_lines = textwrap.wrap(headline, width=20)[:3]
         hy = 385
@@ -1017,7 +1079,7 @@ async def render_scene_frame(
         contact_bits = [x for x in (website.replace("https://", "").replace("http://", ""), phone) if x]
         line2 = "  ·  ".join(contact_bits)[:64]
         fb1 = draw.textbbox((0, 0), line1, font=f_out1)
-        draw.text(((W - (fb1[2] - fb1[0])) // 2, 1785), line1, font=f_out1, fill=(*accent, 240))
+        draw.text(((W - (fb1[2] - fb1[0])) // 2, 1785), line1, font=f_out1, fill=accent_ink)
         if line2:
             f_out2 = _load_font(22, bold=False, language="en")
             fb2 = draw.textbbox((0, 0), line2, font=f_out2)
@@ -1026,7 +1088,8 @@ async def render_scene_frame(
         footer_text = f"SCENE {scene_idx + 1}/{total_scenes}  ·  {theme['name'].replace('_', ' ').upper()}  ·  {handle.upper()[:22]}"
         f_foot = _load_font(22, bold=False, language="en")
         fb = draw.textbbox((0, 0), footer_text, font=f_foot)
-        draw.text(((W - (fb[2] - fb[0])) // 2, 1815), footer_text, font=f_foot, fill=(200, 212, 232, 165))
+        foot_c = (71, 85, 105, 190) if is_light_theme else (200, 212, 232, 165)
+        draw.text(((W - (fb[2] - fb[0])) // 2, 1815), footer_text, font=f_foot, fill=foot_c)
 
     img = _composite_brand_logo(img, settings, is_cover=False)
     img.convert("RGB").save(out_path, "PNG", optimize=True)
@@ -1044,20 +1107,24 @@ def render_cover_thumbnail(
     accent = _hex_to_rgb(settings.get("accent_color", "#C8FF00"))
     handle = settings.get("brand_handle", "@REELFORGE.AI")
     eff_lang = "bn" if (language == "bn" or _has_bengali(f"{cover_headline} {topic}")) else "en"
-    theme = _pick_video_theme(topic or cover_headline, style, 0)
+    theme_mode = (settings.get("video_theme_mode") or "auto_mix").strip().lower()
+    theme = _pick_video_theme(topic or cover_headline, style, 0, theme_mode=theme_mode)
+    is_light_cover = bool(theme.get("is_light"))
+    accent_ink = theme.get("accent_ink") or (*accent, 255)
 
     hero_bg = out_path.parent / "hero_ai_bg.png"
-    if hero_bg.is_file():
+    has_hero = hero_bg.is_file()
+    if has_hero:
         with Image.open(hero_bg) as h_im:
             img = ImageOps.fit(h_im.convert("RGBA"), (W, H), method=Image.Resampling.LANCZOS)
-        scrim = Image.new("RGBA", (W, H), (8, 12, 22, 130))
+        scrim = Image.new("RGBA", (W, H), (8, 12, 22, 95))
         img = Image.alpha_composite(img, scrim)
         img = _apply_vertical_vignette(img)
         draw = ImageDraw.Draw(img, "RGBA")
     else:
         img = _create_cinematic_backdrop(theme, accent, 0)
         draw = ImageDraw.Draw(img, "RGBA")
-        _draw_rounded_rect(draw, (64, 240, W - 64, H - 260), radius=46, fill=theme["card_bg"], outline=(*accent, 220), width=4)
+        _draw_rounded_rect(draw, (64, 240, W - 64, H - 260), radius=46, fill=theme["card_bg"], outline=accent_ink, width=4)
 
     font_tag = _load_font(30, bold=True, language="en")
     font_big = _load_font(78, bold=True, language=eff_lang, text=cover_headline)
@@ -1069,21 +1136,25 @@ def render_cover_thumbnail(
     _draw_rounded_rect(draw, ((W - pill_w) // 2, 315, (W + pill_w) // 2, 382), radius=30, fill=(*accent, 255))
     draw.text(((W - (tb[2] - tb[0])) // 2, 329), clean_h, font=font_tag, fill=(10, 14, 20, 255))
 
-    if not hero_bg.is_file():
+    if not has_hero:
         _draw_scene_visual_stage(draw, style, 0, accent, theme, (130, 445, W - 130, 810), "WATCH NOW", eff_lang)
+
+    title_ink = (255, 255, 255, 255) if has_hero else theme["ink"]
+    sub_ink = (230, 238, 250, 235) if has_hero else theme["muted"]
+    slogan_ink = (*accent, 245) if has_hero else accent_ink
 
     lines = textwrap.wrap(cover_headline, width=16)[:3]
     cy = 890
     for line in lines:
         lb = draw.textbbox((0, 0), line, font=font_big)
-        draw.text(((W - (lb[2] - lb[0])) // 2, cy), line, font=font_big, fill=(255, 255, 255, 255))
+        draw.text(((W - (lb[2] - lb[0])) // 2, cy), line, font=font_big, fill=title_ink)
         cy += 102
 
     sub_lines = textwrap.wrap(topic, width=30)[:2]
     sy = cy + 36
     for line in sub_lines:
         sb = draw.textbbox((0, 0), line, font=font_sub)
-        draw.text(((W - (sb[2] - sb[0])) // 2, sy), line, font=font_sub, fill=theme["muted"])
+        draw.text(((W - (sb[2] - sb[0])) // 2, sy), line, font=font_sub, fill=sub_ink)
         sy += 52
 
     if (settings.get("show_brand_outro", "true") or "true").lower() == "true":
@@ -1091,7 +1162,7 @@ def render_cover_thumbnail(
         if slogan:
             s_font = _load_font(28, bold=True, language=eff_lang, text=slogan)
             sb = draw.textbbox((0, 0), slogan[:48], font=s_font)
-            draw.text(((W - (sb[2] - sb[0])) // 2, H - 355), slogan[:48], font=s_font, fill=(*accent, 240))
+            draw.text(((W - (sb[2] - sb[0])) // 2, H - 355), slogan[:48], font=s_font, fill=slogan_ink)
 
     img = _composite_brand_logo(img, settings, is_cover=True)
     img.convert("RGB").save(out_path, "PNG", optimize=True)

@@ -156,6 +156,9 @@ export const ReelStudioView: React.FC<Props> = ({
   const [niche, setNiche] = useState(settingsMap.default_niche || 'AI Automation & Tech');
   const [language, setLanguage] = useState<'en' | 'bn'>(settingsMap.default_language === 'bn' ? 'bn' : 'en');
   const [style, setStyle] = useState(settingsMap.default_visual_style || 'auto_adaptive');
+  const [videoTone, setVideoTone] = useState<'auto_mix' | 'light' | 'dark'>(
+    (settingsMap.video_theme_mode as 'auto_mix' | 'light' | 'dark') || 'auto_mix'
+  );
   const [customStylePrompt, setCustomStylePrompt] = useState('');
   const [showPresetStyles, setShowPresetStyles] = useState(false);
   const [ctaKeyword, setCtaKeyword] = useState(settingsMap.default_cta_keyword || 'AGENT');
@@ -948,24 +951,50 @@ export const ReelStudioView: React.FC<Props> = ({
           </div>
 
           {/* Dynamic Trend-Adaptive Visual Direction (Zero Fixed-Style Lock-In!) */}
-          <div className="space-y-2 rounded-2xl border border-slate-800 bg-[#0A0D14]/75 p-3">
+          <div className="space-y-2 rounded-2xl border border-slate-800 bg-[#0A0D14] p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-[11px] font-extrabold text-white">
                 {langUI === 'bn' ? '৩. ভিজুয়াল ডিরেকশন (ফিক্সড নয় · ট্রেন্ড অনুযায়ী)' : '3. Visual Direction (Adaptive · Not Locked)'}
               </span>
-              <button
-                type="button"
-                onClick={() => setShowPresetStyles((s) => !s)}
-                className="text-[10.5px] font-bold text-[#C8FF00] hover:underline cursor-pointer"
-              >
-                {showPresetStyles
-                  ? langUI === 'bn'
-                    ? 'প্রিসেট লুকান'
-                    : 'Hide Presets'
-                  : langUI === 'bn'
-                  ? 'নির্দিষ্ট স্টাইল বাছুন'
-                  : 'Pick Specific Style'}
-              </button>
+              <div className="flex items-center gap-2">
+                {/* Video Brightness / Theme Mode Toggle (Auto Mix | Bright Light | Dark) */}
+                <div className="inline-flex rounded-lg border border-slate-800 bg-[#10141F] p-0.5 text-[10px]">
+                  {(
+                    [
+                      { id: 'auto_mix', label: langUI === 'bn' ? 'অটো মিক্স' : 'Auto Mix' },
+                      { id: 'light', label: langUI === 'bn' ? 'লাইট' : 'Light' },
+                      { id: 'dark', label: langUI === 'bn' ? 'ডার্ক' : 'Dark' },
+                    ] as const
+                  ).map((tm) => (
+                    <button
+                      key={tm.id}
+                      type="button"
+                      onClick={() => {
+                        setVideoTone(tm.id);
+                        api.updateSettings({ video_theme_mode: tm.id }).catch(() => {});
+                      }}
+                      className={`rounded-md px-2 py-0.5 font-bold transition cursor-pointer ${
+                        videoTone === tm.id ? 'bg-[#C8FF00] text-slate-950' : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {tm.label}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowPresetStyles((s) => !s)}
+                  className="text-[10.5px] font-bold text-[#C8FF00] hover:underline cursor-pointer"
+                >
+                  {showPresetStyles
+                    ? langUI === 'bn'
+                      ? 'প্রিসেট লুকান'
+                      : 'Hide Presets'
+                    : langUI === 'bn'
+                    ? 'প্রিসেট'
+                    : 'Presets'}
+                </button>
+              </div>
             </div>
 
             {/* Top 3 Freedom Modes: Auto-Adaptive (Trend AI) | Human Realistic | Custom Direction */}
