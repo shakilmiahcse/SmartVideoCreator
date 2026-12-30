@@ -380,6 +380,19 @@ export const api = {
     request<{ ok: boolean; credentials: DynamicAiCredential[] }>(`/api/ai-credentials/${encodeURIComponent(credId)}`, {
       method: 'DELETE',
     }),
+  toggleAiCredential: (credId: string, enabled: boolean) =>
+    request<{ ok: boolean; enabled: boolean; credentials: DynamicAiCredential[] }>(
+      `/api/ai-credentials/${encodeURIComponent(credId)}/toggle`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ enabled }),
+      }
+    ),
+  saveAiCredentialPriority: (orderedIds: string[]) =>
+    request<{ ok: boolean; credentials: DynamicAiCredential[] }>('/api/ai-credentials/priority', {
+      method: 'POST',
+      body: JSON.stringify({ ordered_ids: orderedIds }),
+    }),
   getOAuthStatus: () =>
     request<{
       youtube: { app_ready: boolean; redirect_uri: string };

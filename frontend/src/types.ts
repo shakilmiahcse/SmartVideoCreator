@@ -97,6 +97,7 @@ export interface LiveProviderModelItem {
   label: string;
   sublabel?: string;
   price?: string;
+  is_free?: boolean;
   context?: string;
   modalities?: Array<'text' | 'image' | 'voice'>;
 }

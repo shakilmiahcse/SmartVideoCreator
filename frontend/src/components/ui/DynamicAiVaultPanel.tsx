@@ -1,5 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  ArrowDown,
+  ArrowRight,
+  ArrowUp,
   CheckCircle2,
   Cpu,
   Edit3,
@@ -7,12 +10,14 @@ import {
   Eye,
   EyeOff,
   FileText,
+  GripVertical,
   Image as ImageIcon,
   KeyRound,
   Layers,
   Loader2,
   Mic,
   Plus,
+  Power,
   RefreshCw,
   ShieldCheck,
   Trash2,
@@ -91,6 +96,11 @@ export const DynamicAiVaultPanel: React.FC<Props> = ({
   const [saving, setSaving] = useState(false);
   const [testBanner, setTestBanner] = useState<{ ok: boolean; msg: string } | null>(null);
   const [testingCardId, setTestingCardId] = useState<string | null>(null);
+  const [togglingId, setTogglingId] = useState<string | null>(null);
+  const [savingOrder, setSavingOrder] = useState(false);
+  const [dragCredId, setDragCredId] = useState<string | null>(null);
+  const [dragOverCredId, setDragOverCredId] = useState<string | null>(null);
+  const [freeOnlyFilter, setFreeOnlyFilter] = useState(false);
 
   const catalogList = useMemo(() => Object.values(catalog), [catalog]);
   const selectedCat = catalog[providerType] || catalogList[0];
@@ -294,20 +304,129 @@ export const DynamicAiVaultPanel: React.FC<Props> = ({
     }
   };
 
-  const modelsForCap = (cap: 'text' | 'image' | 'voice'): LiveProviderModelItem[] => {
-    const live = liveCatalog?.models?.[cap];
-    if (live && live.length > 0) return live;
-    return (selectedCat?.models?.[cap] || []).map((m) => ({
-      id: m.id,
-      label: m.label,
-      sublabel: m.id,
-      price: undefined,
-    }));
+  const handleToggleEnabled = async (cred: DynamicAiCredential) => {
+    const nextEnabled = !cred.enabled;
+    setTogglingId(cred.id);
+    try {
+      await api.toggleAiCredential(cred.id, nextEnabled);
+      swal.toast(
+        nextEnabled
+          ? langUI === 'bn'
+            ? `"${cred.name}" চালু করা হয়েছে ✓`
+            : `"${cred.name}" enabled & active ✓`
+          : langUI === 'bn'
+          ? `"${cred.name}" সাময়িকভাবে বন্ধ রাখা হয়েছে (Key সুরক্ষিত আছে)`
+          : `"${cred.name}" paused (API key safely kept)`,
+        nextEnabled ? 'success' : 'info'
+      );
+      onChanged();
+    } catch (err) {
+      swal.toast(err instanceof Error ? err.message : 'Toggle failed', 'danger');
+    } finally {
+      setTogglingId(null);
+    }
   };
 
-  const textModelsList = useMemo(() => modelsForCap('text'), [liveCatalog, selectedCat]);
-  const imageModelsList = useMemo(() => modelsForCap('image'), [liveCatalog, selectedCat]);
-  const voiceModelsList = useMemo(() => modelsForCap('voice'), [liveCatalog, selectedCat]);
+  const handleMovePriority = async (credId: string, dir: 'up' | 'down') => {
+    const ids = credentials.map((c) => c.id);
+    const idx = ids.indexOf(credId);
+    if (idx < 0) return;
+    const targetIdx = dir === 'up' ? idx - 1 : idx + 1;
+    if (targetIdx < 0 || targetIdx >= ids.length) return;
+    const next = [...ids];
+    [next[idx], next[targetIdx]] = [next[targetIdx], next[idx]];
+    setSavingOrder(true);
+    try {
+      await api.saveAiCredentialPriority(next);
+      swal.toast(langUI === 'bn' ? 'প্রায়োরিটি অর্ডার আপডেট হয়েছে ✓' : 'Priority order updated ✓', 'success');
+      onChanged();
+    } catch (err) {
+      swal.toast(err instanceof Error ? err.message : 'Reorder failed', 'danger');
+    } finally {
+      setSavingOrder(false);
+    }
+  };
+
+  const handleDropPriority = async (targetId: string) => {
+    setDragOverCredId(null);
+    if (!dragCredId || dragCredId === targetId) {
+      setDragCredId(null);
+      return;
+    }
+    const ids = credentials.map((c) => c.id);
+    const from = ids.indexOf(dragCredId);
+    const to = ids.indexOf(targetId);
+    setDragCredId(null);
+    if (from < 0 || to < 0) return;
+    const next = [...ids];
+    const [moved] = next.splice(from, 1);
+    next.splice(to, 0, moved);
+    setSavingOrder(true);
+    try {
+      await api.saveAiCredentialPriority(next);
+      swal.toast(langUI === 'bn' ? 'ড্র্যাগ করে প্রায়োরিটি সেভ হয়েছে ✓' : 'Priority order saved ✓', 'success');
+      onChanged();
+    } catch (err) {
+      swal.toast(err instanceof Error ? err.message : 'Reorder failed', 'danger');
+    } finally {
+      setSavingOrder(false);
+    }
+  };
+
+  const modelsForCap = (cap: 'text' | 'image' | 'voice'): LiveProviderModelItem[] => {
+    const live = liveCatalog?.models?.[cap];
+    const base: LiveProviderModelItem[] =
+      live && live.length > 0
+        ? live
+        : (selectedCat?.models?.[cap] || []).map((m) => ({
+            id: m.id,
+            label: m.label,
+            sublabel: m.id,
+            price: undefined,
+            is_free: false,
+          }));
+    if (freeOnlyFilter && live && live.length > 0) {
+      const onlyFree = base.filter((m) => m.is_free || (m.price || '').toUpperCase() === 'FREE' || m.id.endsWith(':free'));
+      if (onlyFree.length > 0) return onlyFree;
+    }
+    return base;
+  };
+
+  const textModelsList = useMemo(() => modelsForCap('text'), [liveCatalog, selectedCat, freeOnlyFilter]);
+  const imageModelsList = useMemo(() => modelsForCap('image'), [liveCatalog, selectedCat, freeOnlyFilter]);
+  const voiceModelsList = useMemo(() => modelsForCap('voice'), [liveCatalog, selectedCat, freeOnlyFilter]);
+  const freeTextCount = useMemo(
+    () =>
+      (liveCatalog?.models?.text || []).filter(
+        (m) => m.is_free || (m.price || '').toUpperCase() === 'FREE' || m.id.endsWith(':free')
+      ).length,
+    [liveCatalog]
+  );
+
+  // Live visual execution priority chains per role (reflects ON/OFF toggles & exact #1 -> #2 -> #3 order!)
+  const activePriorityChains = useMemo(() => {
+    const activeCreds = credentials.filter((c) => c.enabled && c.configured);
+    const build = (cap: 'text' | 'image' | 'voice', localLabel: string) => {
+      const items = activeCreds
+        .filter((c) => c.capabilities.includes(cap))
+        .map((c) => ({
+          id: c.id,
+          name: c.name.replace(/\s*\(.*?\)\s*/g, '').trim() || c.name,
+          model:
+            cap === 'image'
+              ? c.image_model || ''
+              : cap === 'voice'
+              ? c.voice_model || (c.provider_type === 'elevenlabs' ? c.default_model : '')
+              : c.default_model || '',
+        }));
+      return { items, localLabel };
+    };
+    return [
+      { cap: 'text' as const, title: langUI === 'bn' ? 'AI রাইটার / স্ক্রিপ্ট' : 'AI Writer', ...build('text', langUI === 'bn' ? 'লোকাল ফ্রি' : 'Local Free') },
+      { cap: 'image' as const, title: langUI === 'bn' ? 'ভিজুয়াল / ইমেজ' : 'Image Gen', ...build('image', langUI === 'bn' ? 'লোকাল FFmpeg' : 'Local FFmpeg') },
+      { cap: 'voice' as const, title: langUI === 'bn' ? 'ভয়েসওভার TTS' : 'Voice TTS', ...build('voice', 'Free Edge-TTS') },
+    ];
+  }, [credentials, langUI]);
 
   return (
     <div className="space-y-5">
@@ -354,6 +473,64 @@ export const DynamicAiVaultPanel: React.FC<Props> = ({
           </div>
         </div>
 
+        {/* Visual Priority Execution Flow Map (Shows exact #1 -> #2 -> #3 order across connected brands!) */}
+        {credentials.length > 0 && (
+          <div className="rounded-2xl border border-slate-800 bg-[#0A0D14] p-3.5 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] font-extrabold text-white">
+                {langUI === 'bn'
+                  ? 'লাইভ প্রায়োরিটি অর্ডার (কোনটার পর কোনটা চলবে — কার্ড ড্র্যাগ বা ↑↓ করে বদলান)'
+                  : 'Live Execution Priority Order (#1 Runs First · Drag Cards or Use ↑↓ to Change)'}
+              </span>
+              {savingOrder && (
+                <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[#C8FF00]">
+                  <Loader2 className="h-3 w-3 animate-spin" /> Saving...
+                </span>
+              )}
+            </div>
+            <div className="grid grid-cols-1 gap-2 lg:grid-cols-3">
+              {activePriorityChains.map((row) => {
+                const meta = CAPABILITY_BADGE[row.cap];
+                const Icon = meta.icon;
+                return (
+                  <div
+                    key={row.cap}
+                    className="rounded-xl border border-slate-800/90 bg-[#10141F] px-3 py-2 space-y-1.5"
+                  >
+                    <div className="flex items-center gap-1.5 text-[10.5px] font-extrabold">
+                      <span className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[9.5px] ${meta.cls}`}>
+                        <Icon className="h-3 w-3" />
+                        {row.title}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1 text-[10px]">
+                      {row.items.map((it, idx) => (
+                        <React.Fragment key={it.id}>
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-bold ${
+                              idx === 0
+                                ? 'bg-[#C8FF00] text-slate-950'
+                                : 'border border-slate-700 bg-[#0A0D14] text-slate-200'
+                            }`}
+                            title={it.model || it.name}
+                          >
+                            <span className="font-mono text-[9px]">#{idx + 1}</span>
+                            <span className="max-w-[110px] truncate">{it.name}</span>
+                          </span>
+                          <ArrowRight className="h-3 w-3 shrink-0 text-slate-500" />
+                        </React.Fragment>
+                      ))}
+                      <span className="rounded-md border border-dashed border-slate-700 px-1.5 py-0.5 font-semibold text-slate-400">
+                        {row.localLabel}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         {/* Connected Credentials Grid */}
         {credentials.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-slate-700 bg-[#0A0D14] px-5 py-8 text-center space-y-2">
@@ -371,39 +548,136 @@ export const DynamicAiVaultPanel: React.FC<Props> = ({
           </div>
         ) : (
           <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-            {credentials.map((cred) => {
+            {credentials.map((cred, idx) => {
               const cat = catalog[cred.provider_type];
               const usedBy = usageCountMap[cred.id] || 0;
+              const isPaused = !cred.enabled;
+              const isDragTarget = dragOverCredId === cred.id && dragCredId !== cred.id;
               return (
                 <div
                   key={cred.id}
-                  className="rounded-2xl border border-slate-800 bg-[#0A0D14] p-4 space-y-3 transition hover:border-slate-700"
+                  draggable
+                  onDragStart={() => setDragCredId(cred.id)}
+                  onDragEnd={() => {
+                    setDragCredId(null);
+                    setDragOverCredId(null);
+                  }}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    if (dragCredId !== cred.id) setDragOverCredId(cred.id);
+                  }}
+                  onDrop={() => handleDropPriority(cred.id)}
+                  className={`rounded-2xl border bg-[#0A0D14] p-4 space-y-3 transition ${
+                    isDragTarget
+                      ? 'border-[#C8FF00] ring-2 ring-[#C8FF00]/40'
+                      : isPaused
+                      ? 'border-slate-800/70 opacity-65'
+                      : idx === 0
+                      ? 'border-[#C8FF00]/50 shadow-sm'
+                      : 'border-slate-800 hover:border-slate-700'
+                  }`}
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="truncate text-sm font-extrabold text-white">{cred.name}</span>
-                        <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/35 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-400">
-                          <CheckCircle2 className="h-3 w-3" />
-                          {langUI === 'bn' ? 'কানেক্টেড' : 'Connected'}
-                        </span>
-                      </div>
-                      <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
-                        <span>{cat?.name || cred.provider_type}</span>
-                        {cred.default_model && (
-                          <span className="rounded bg-[#10141F] px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
-                            {cred.default_model}
+                    <div className="flex items-start gap-2 min-w-0">
+                      <span
+                        className="mt-1 shrink-0 cursor-grab text-slate-500 hover:text-[#C8FF00]"
+                        title={langUI === 'bn' ? 'ড্র্যাগ করে প্রায়োরিটি বদলান' : 'Drag to reorder priority'}
+                      >
+                        <GripVertical className="h-4 w-4" />
+                      </span>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={`rounded-md px-1.5 py-0.5 font-mono text-[10px] font-black ${
+                              isPaused
+                                ? 'bg-slate-800 text-slate-400'
+                                : idx === 0
+                                ? 'bg-[#C8FF00] text-slate-950'
+                                : 'border border-slate-700 bg-[#10141F] text-slate-300'
+                            }`}
+                          >
+                            {isPaused ? 'OFF' : idx === 0 ? '#1 PRIMARY' : `#${idx + 1} BACKUP`}
                           </span>
-                        )}
+                          <span className="truncate text-sm font-extrabold text-white">{cred.name}</span>
+                          {isPaused ? (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/35 bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold text-amber-400">
+                              <Power className="h-2.5 w-2.5" />
+                              {langUI === 'bn' ? 'বন্ধ আছে' : 'Paused'}
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/35 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-400">
+                              <CheckCircle2 className="h-3 w-3" />
+                              {langUI === 'bn' ? 'চালু' : 'Active'}
+                            </span>
+                          )}
+                        </div>
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400">
+                          <span>{cat?.name || cred.provider_type}</span>
+                          {cred.default_model && (
+                            <span className="rounded bg-[#10141F] px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
+                              {cred.default_model}
+                            </span>
+                          )}
+                        </div>
                       </div>
                     </div>
 
                     <div className="flex shrink-0 items-center gap-1">
+                      {/* Priority Up / Down */}
+                      {credentials.length > 1 && (
+                        <div className="flex items-center rounded-lg border border-slate-800 bg-[#10141F] p-0.5">
+                          <button
+                            type="button"
+                            disabled={idx === 0 || savingOrder}
+                            onClick={() => handleMovePriority(cred.id, 'up')}
+                            className="rounded p-1 text-slate-400 hover:text-[#C8FF00] disabled:opacity-30 cursor-pointer"
+                            title={langUI === 'bn' ? 'প্রায়োরিটি উপরে তুলুন' : 'Move Priority Up'}
+                          >
+                            <ArrowUp className="h-3 w-3" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx === credentials.length - 1 || savingOrder}
+                            onClick={() => handleMovePriority(cred.id, 'down')}
+                            className="rounded p-1 text-slate-400 hover:text-[#C8FF00] disabled:opacity-30 cursor-pointer"
+                            title={langUI === 'bn' ? 'প্রায়োরিটি নিচে নামান' : 'Move Priority Down'}
+                          >
+                            <ArrowDown className="h-3 w-3" />
+                          </button>
+                        </div>
+                      )}
+                      {/* Instant ON / OFF Pause Toggle (Keeps API Key Safe!) */}
+                      <button
+                        type="button"
+                        disabled={togglingId === cred.id}
+                        onClick={() => handleToggleEnabled(cred)}
+                        className={`inline-flex h-8 items-center gap-1 rounded-lg border px-2 text-[10.5px] font-extrabold transition cursor-pointer ${
+                          isPaused
+                            ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20'
+                            : 'border-amber-500/35 bg-amber-500/10 text-amber-400 hover:bg-amber-500/20'
+                        }`}
+                        title={
+                          isPaused
+                            ? langUI === 'bn'
+                              ? 'আবার চালু করুন'
+                              : 'Resume / Enable provider'
+                            : langUI === 'bn'
+                            ? 'Key না মুছে সাময়িকভাবে বন্ধ রাখুন'
+                            : 'Pause / Disconnect temporarily (keeps API key)'
+                        }
+                      >
+                        {togglingId === cred.id ? (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : (
+                          <Power className="h-3 w-3" />
+                        )}
+                        <span>{isPaused ? (langUI === 'bn' ? 'চালু' : 'ON') : langUI === 'bn' ? 'বন্ধ' : 'Pause'}</span>
+                      </button>
                       <button
                         type="button"
                         disabled={testingCardId === cred.id}
                         onClick={() => handleCardTest(cred)}
-                        className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-700 bg-[#10141F] px-2.5 text-[11px] font-bold text-slate-200 hover:border-[#C8FF00]/60 hover:text-[#C8FF00] cursor-pointer"
+                        className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-700 bg-[#10141F] px-2 text-[11px] font-bold text-slate-200 hover:border-[#C8FF00]/60 hover:text-[#C8FF00] cursor-pointer"
                         title="Live test connection"
                       >
                         {testingCardId === cred.id ? (
@@ -411,7 +685,7 @@ export const DynamicAiVaultPanel: React.FC<Props> = ({
                         ) : (
                           <Zap className="h-3 w-3 text-[#C8FF00]" />
                         )}
-                        <span>{langUI === 'bn' ? 'টেস্ট' : 'Test'}</span>
+                        <span className="hidden sm:inline">{langUI === 'bn' ? 'টেস্ট' : 'Test'}</span>
                       </button>
                       <button
                         type="button"
@@ -425,7 +699,7 @@ export const DynamicAiVaultPanel: React.FC<Props> = ({
                         type="button"
                         onClick={() => handleDelete(cred)}
                         className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-400 hover:bg-rose-500/20 cursor-pointer"
-                        title="Delete credential"
+                        title="Delete credential permanently"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -716,23 +990,38 @@ export const DynamicAiVaultPanel: React.FC<Props> = ({
                   ? 'প্রতিটি কাজের জন্য মডেল বেছে নিন (সার্চযোগ্য)'
                   : 'Choose Models Per Capability (Search All Live Models)'}
               </span>
-              {['openrouter', 'openai', 'groq', 'deepseek', 'openai_compatible'].includes(providerType) && (
-                <button
-                  type="button"
-                  disabled={loadingModels}
-                  onClick={() => loadLiveModels(providerType, editingId, baseUrl, true)}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-[#10141F] px-2.5 py-1 text-[10.5px] font-bold text-[#C8FF00] hover:border-[#C8FF00]/60 cursor-pointer"
-                >
-                  <RefreshCw className={`h-3 w-3 ${loadingModels ? 'animate-spin' : ''}`} />
-                  {loadingModels
-                    ? langUI === 'bn'
-                      ? 'মডেল লোড হচ্ছে...'
-                      : 'Loading models...'
-                    : langUI === 'bn'
-                    ? 'লাইভ লিস্ট রিফ্রেশ'
-                    : 'Refresh Live Models'}
-                </button>
-              )}
+              <div className="flex flex-wrap items-center gap-1.5">
+                {freeTextCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setFreeOnlyFilter((f) => !f)}
+                    className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[10.5px] font-extrabold transition cursor-pointer ${
+                      freeOnlyFilter
+                        ? 'border-emerald-500 bg-emerald-500 text-slate-950'
+                        : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20'
+                    }`}
+                  >
+                    <span>{langUI === 'bn' ? `শুধু ফ্রি (${freeTextCount})` : `Free Only (${freeTextCount})`}</span>
+                  </button>
+                )}
+                {['openrouter', 'openai', 'groq', 'deepseek', 'openai_compatible'].includes(providerType) && (
+                  <button
+                    type="button"
+                    disabled={loadingModels}
+                    onClick={() => loadLiveModels(providerType, editingId, baseUrl, true)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-[#10141F] px-2.5 py-1 text-[10.5px] font-bold text-[#C8FF00] hover:border-[#C8FF00]/60 cursor-pointer"
+                  >
+                    <RefreshCw className={`h-3 w-3 ${loadingModels ? 'animate-spin' : ''}`} />
+                    {loadingModels
+                      ? langUI === 'bn'
+                        ? 'মডেল লোড হচ্ছে...'
+                        : 'Loading models...'
+                      : langUI === 'bn'
+                      ? 'রিফ্রেশ'
+                      : 'Refresh'}
+                  </button>
+                )}
+              </div>
             </div>
 
             {enabledCaps.includes('text') && textModelsList.length > 0 && (

@@ -1572,6 +1572,78 @@ async def save_ai_credential(
     }
 
 
+class CredentialToggleRequest(BaseModel):
+    enabled: bool
+
+
+class CredentialPriorityRequest(BaseModel):
+    ordered_ids: List[str]
+
+
+@app.patch("/api/ai-credentials/{cred_id}/toggle")
+async def toggle_ai_credential(
+    cred_id: str,
+    body: CredentialToggleRequest,
+    user: Dict[str, Any] = Depends(require_approved_user),
+) -> Dict[str, Any]:
+    """Pause / Resume any AI credential (dynamic or legacy) without deleting its saved API key."""
+    settings = get_all_settings(raw=True, user_id=user["id"])
+    legacy_slot = next((row for row in LEGACY_KEY_MAP if row[0] == cred_id), None)
+    if legacy_slot:
+        try:
+            dl = json.loads(settings.get("disabled_legacy_creds_json") or "[]")
+            if not isinstance(dl, list):
+                dl = []
+        except Exception:
+            dl = []
+        dl_set = {str(x) for x in dl}
+        if body.enabled:
+            dl_set.discard(cred_id)
+        else:
+            dl_set.add(cred_id)
+        update_settings({"disabled_legacy_creds_json": json.dumps(sorted(dl_set))}, user_id=user["id"])
+    else:
+        try:
+            raw_list = json.loads(settings.get("ai_credentials_json") or "[]")
+            if not isinstance(raw_list, list):
+                raw_list = []
+        except Exception:
+            raw_list = []
+        found = False
+        for item in raw_list:
+            if isinstance(item, dict) and str(item.get("id") or "") == cred_id:
+                item["enabled"] = bool(body.enabled)
+                found = True
+                break
+        if not found:
+            raise HTTPException(status_code=404, detail="Credential not found")
+        update_settings({"ai_credentials_json": json.dumps(raw_list, ensure_ascii=False)}, user_id=user["id"])
+
+    fresh = get_all_settings(raw=True, user_id=user["id"])
+    return {
+        "ok": True,
+        "enabled": bool(body.enabled),
+        "credentials": get_dynamic_credentials(fresh, mask_keys=True),
+        "agent_models": resolve_agent_model_map(fresh),
+    }
+
+
+@app.post("/api/ai-credentials/priority")
+async def save_ai_credential_priority(
+    body: CredentialPriorityRequest,
+    user: Dict[str, Any] = Depends(require_approved_user),
+) -> Dict[str, Any]:
+    """Saves exact execution priority order (#1 -> #2 -> #3) across connected AI providers."""
+    clean_ids = [str(x).strip() for x in (body.ordered_ids or []) if str(x).strip()]
+    update_settings({"ai_priority_order_json": json.dumps(clean_ids)}, user_id=user["id"])
+    fresh = get_all_settings(raw=True, user_id=user["id"])
+    return {
+        "ok": True,
+        "credentials": get_dynamic_credentials(fresh, mask_keys=True),
+        "agent_models": resolve_agent_model_map(fresh),
+    }
+
+
 @app.delete("/api/ai-credentials/{cred_id}")
 async def delete_ai_credential(
     cred_id: str,

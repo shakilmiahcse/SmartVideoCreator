@@ -238,6 +238,22 @@ def get_dynamic_credentials(settings: Dict[str, str], mask_keys: bool = False) -
     seen_ids = {str(c.get("id") or "") for c in raw_list}
     seen_provider_keys = {(str(c.get("provider_type") or ""), str(c.get("api_key") or "").strip()) for c in raw_list}
 
+    disabled_legacy: set = set()
+    try:
+        dl = json.loads(settings.get("disabled_legacy_creds_json") or "[]")
+        if isinstance(dl, list):
+            disabled_legacy = {str(x) for x in dl}
+    except Exception:
+        pass
+
+    priority_order: List[str] = []
+    try:
+        po = json.loads(settings.get("ai_priority_order_json") or "[]")
+        if isinstance(po, list):
+            priority_order = [str(x) for x in po]
+    except Exception:
+        pass
+
     out: List[Dict[str, Any]] = []
     for c in raw_list:
         ptype = str(c.get("provider_type") or "openai_compatible").strip().lower()
@@ -296,11 +312,17 @@ def get_dynamic_credentials(settings: Dict[str, str], mask_keys: bool = False) -
                     else "eleven_multilingual_v2"
                 ),
                 "capabilities": list(cat["capabilities"]),
-                "enabled": True,
+                "supported_capabilities": list(cat["capabilities"]),
+                "enabled": leg_id not in disabled_legacy,
                 "status": "verified",
                 "is_legacy": True,
             }
         )
+
+    # Respect user-configured priority order cleanly (enabled first in saved order, then remaining)
+    if priority_order:
+        rank_map = {cid: idx for idx, cid in enumerate(priority_order)}
+        out.sort(key=lambda item: (rank_map.get(item["id"], 9999), 0 if item["enabled"] else 1))
 
     return out
 
@@ -397,8 +419,23 @@ def resolve_capability_chain(
     elif prim_id != "auto" and prim_id in by_id:
         push_cred(by_id[prim_id], prim_model, "primary")
     elif prim_id == "auto":
-        # Auto pick best matching connected credential using global preference
-        if capability == "text":
+        # Respect user's explicit Visual Priority Order first if configured!
+        custom_order: List[str] = []
+        try:
+            po = json.loads(settings.get("ai_priority_order_json") or "[]")
+            if isinstance(po, list):
+                custom_order = [str(x) for x in po]
+        except Exception:
+            pass
+
+        if custom_order:
+            # creds is ALREADY sorted by ai_priority_order_json in get_dynamic_credentials()!
+            for c in creds:
+                push_cred(c, "", "auto")
+            if not chain:
+                chain.append({"kind": "local", "tier": "auto"})
+                return chain
+        elif capability == "text":
             pref = (settings.get("primary_llm") or "claude").strip().lower()
             pref_order = [pref, "claude", "gemini", "openrouter", "openai", "groq", "deepseek", "openai_compatible"]
             for pt in pref_order:
@@ -407,8 +444,6 @@ def resolve_capability_chain(
                         push_cred(c, "", "auto")
         elif capability == "image":
             img_pref = (settings.get("image_provider") or "auto").strip().lower()
-            # In Auto mode, ALWAYS leverage connected image-capable cloud credentials (Gemini / OpenRouter / OpenAI) first!
-            # Users who explicitly want local vector cards can pick "Local Built-in HD Motion Cards" in Visual Agent routing.
             pref_order = (
                 ["openai", "openrouter", "gemini"]
                 if img_pref == "openai_image"
@@ -423,7 +458,6 @@ def resolve_capability_chain(
                 return chain
         elif capability == "voice":
             tts_pref = (settings.get("tts_provider") or "auto").strip().lower()
-            # In Auto mode, honor connected Studio Voice credentials (ElevenLabs -> Gemini -> OpenAI -> OpenRouter) with Edge-TTS safety net!
             pref_order = (
                 ["openai", "openrouter", "elevenlabs", "gemini"]
                 if tts_pref == "openai_tts"
@@ -647,17 +681,13 @@ async def fetch_live_provider_models(
         pricing = item.get("pricing") if isinstance(item.get("pricing"), dict) else {}
         p_in = _fmt_price_per_m(pricing.get("prompt")) if pricing else ""
         p_out = _fmt_price_per_m(pricing.get("completion")) if pricing else ""
-        price_str = ""
-        if p_in == "Free" and (not p_out or p_out == "Free"):
-            price_str = "Free"
-        elif p_in and p_out:
-            price_str = f"{p_in} in · {p_out} out"
-        elif p_in:
-            price_str = p_in
+        low_id = mid.lower()
+        is_free = low_id.endswith(":free") or (p_in == "Free" and (not p_out or p_out == "Free"))
+        short_badge = "FREE" if is_free else (p_in or p_out or "")
+        price_detail = "Free" if is_free else (f"In {p_in} · Out {p_out}" if (p_in and p_out) else (p_in or p_out))
 
         ctx_len = int(item.get("context_length") or 0)
         ctx_tag = f"{ctx_len // 1000}K" if ctx_len >= 1000 else ""
-        low_id = mid.lower()
 
         is_img = "image" in out_mods or any(
             tok in low_id for tok in ("image", "flux", "dall-e", "imagen", "sdxl", "recraft", "ideogram", "seedream")
@@ -665,13 +695,14 @@ async def fetch_live_provider_models(
         is_aud = "audio" in out_mods or any(tok in low_id for tok in ("-audio", "tts-1", "gpt-audio"))
         is_txt = ("text" in out_mods) or (not out_mods and not is_img and not is_aud)
 
-        meta_bits = [b for b in (price_str, ctx_tag) if b]
+        meta_bits = [b for b in (price_detail, ctx_tag) if b]
         entry = {
             "id": mid,
             "name": name,
-            "label": f"{name} ({' · '.join(meta_bits)})" if meta_bits else name,
+            "label": name,
             "sublabel": f"{mid}" + (f" · {' · '.join(meta_bits)}" if meta_bits else ""),
-            "price": price_str,
+            "price": short_badge,
+            "is_free": is_free,
             "context": ctx_tag,
             "modalities": [
                 m

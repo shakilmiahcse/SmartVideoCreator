@@ -134,15 +134,23 @@ export const Select2: React.FC<Props> = ({
           open ? 'border-[#C8FF00] ring-2 ring-[#C8FF00]/20' : 'border-slate-800 hover:border-slate-700'
         }`}
       >
-        <div className="flex min-w-0 items-center gap-2">
+        <div className="flex min-w-0 items-center gap-1.5">
           {selected ? (
             <>
               {selected.badge && (
-                <span className="shrink-0 rounded bg-[#C8FF00]/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#C8FF00]">
+                <span
+                  className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-[9.5px] font-extrabold ${
+                    selected.badge.toUpperCase() === 'FREE'
+                      ? 'border border-emerald-500/35 bg-emerald-500/15 text-emerald-500 dark:text-emerald-400'
+                      : 'bg-[#C8FF00]/15 text-[#C8FF00]'
+                  }`}
+                >
                   {selected.badge}
                 </span>
               )}
-              <span className="truncate font-semibold text-white">{selected.label}</span>
+              <span className="line-clamp-2 text-[11.5px] font-semibold leading-snug text-white">
+                {selected.label}
+              </span>
             </>
           ) : (
             <span className="truncate text-slate-400">{placeholder}</span>
@@ -216,17 +224,27 @@ export const Select2: React.FC<Props> = ({
                           : 'text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800/70'
                       }`}
                     >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-start gap-1.5">
                           {opt.badge && (
-                            <span className="shrink-0 rounded bg-slate-900 px-1.5 py-0.5 font-mono text-[9px] font-bold text-[#C8FF00]">
+                            <span
+                              className={`mt-0.5 shrink-0 rounded px-1.5 py-0.5 font-mono text-[9px] font-extrabold ${
+                                opt.badge.toUpperCase() === 'FREE'
+                                  ? 'border border-emerald-500/35 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                  : 'bg-slate-900 text-[#C8FF00]'
+                              }`}
+                            >
                               {opt.badge}
                             </span>
                           )}
-                          <span className="truncate font-semibold">{opt.label}</span>
+                          <span className="min-w-0 flex-1 whitespace-normal break-words text-[11px] font-semibold leading-snug">
+                            {opt.label}
+                          </span>
                         </div>
                         {opt.sublabel && (
-                          <div className="mt-0.5 truncate text-[10px] text-slate-400">{opt.sublabel}</div>
+                          <div className="mt-0.5 whitespace-normal break-all text-[9.5px] leading-tight text-slate-400">
+                            {opt.sublabel}
+                          </div>
                         )}
                       </div>
                       {isSel && <Check className="h-3.5 w-3.5 shrink-0" />}
