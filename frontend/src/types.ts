@@ -82,10 +82,38 @@ export interface DynamicAiCredential {
   base_url: string;
   voice_id: string;
   default_model: string;
+  image_model?: string;
+  voice_model?: string;
   capabilities: Array<'text' | 'image' | 'voice'>;
+  supported_capabilities?: Array<'text' | 'image' | 'voice'>;
   enabled: boolean;
   status: string;
   is_legacy?: boolean;
+}
+
+export interface LiveProviderModelItem {
+  id: string;
+  name?: string;
+  label: string;
+  sublabel?: string;
+  price?: string;
+  context?: string;
+  modalities?: Array<'text' | 'image' | 'voice'>;
+}
+
+export interface LiveProviderModelsResponse {
+  ok: boolean;
+  provider_type: string;
+  live_fetched: boolean;
+  cached?: boolean;
+  total: number;
+  counts?: { text: number; image: number; voice: number };
+  models: {
+    text?: LiveProviderModelItem[];
+    image?: LiveProviderModelItem[];
+    voice?: LiveProviderModelItem[];
+  };
+  error?: string;
 }
 
 export interface ProviderCatalogEntry {

@@ -64,6 +64,37 @@ async def execute_reel_pipeline(
                 planned_beats = [str(b).strip() for b in (parsed_out.get("beats") or []) if str(b).strip()]
         except Exception:
             pass
+
+    # Pull latest Competitor & Own Viral Visual Trend DNA so Auto-Adaptive mode matches what actually wins!
+    trend_visual_bits: List[str] = []
+    try:
+        uid_q = reel_dict.get("user_id") or 1
+        ws_q = reel_dict.get("workspace_id") or 1
+        run_row = conn.execute(
+            "SELECT summary_json FROM intelligence_runs WHERE user_id = ? AND workspace_id = ? ORDER BY id DESC LIMIT 1",
+            (uid_q, ws_q),
+        ).fetchone()
+        if run_row and (run_row["summary_json"] or "").strip():
+            sj = json.loads(run_row["summary_json"])
+            if isinstance(sj, dict):
+                gap = str(sj.get("gap_diagnosis") or "").strip()
+                if gap:
+                    trend_visual_bits.append(f"Latest Competitor Gap Insight: {gap}")
+                pats = sj.get("winning_patterns") or []
+                if isinstance(pats, list) and pats:
+                    trend_visual_bits.append("Winning Competitor Patterns: " + "; ".join(str(p) for p in pats[:4]))
+        out_rows = conn.execute(
+            "SELECT account_handle, title, platform, multiplier FROM research_outliers WHERE user_id = ? AND workspace_id = ? ORDER BY multiplier DESC LIMIT 4",
+            (uid_q, ws_q),
+        ).fetchall()
+        if out_rows:
+            trend_visual_bits.append(
+                "Top Competitor Viral Videos: "
+                + "; ".join(f"{r['account_handle']} ({r['multiplier']}x {r['platform']}): {r['title']}" for r in out_rows)
+            )
+    except Exception:
+        pass
+    trend_visual_context = "\n".join(f"- {b}" for b in trend_visual_bits)
     conn.close()
 
     work_dir = MEDIA_DIR / f"reel_{reel_id}"
@@ -88,7 +119,7 @@ async def execute_reel_pipeline(
             },
         )
 
-        # STEP 2: Script Agent (Claude / Gemini / OpenAI / Local)
+        # STEP 2: Script Agent (Claude / Gemini / OpenRouter / OpenAI / Local)
         t0 = time.perf_counter()
         current_step_key = "script_agent"
         _update_reel(reel_id, current_step="script_agent", progress=25)
@@ -102,6 +133,7 @@ async def execute_reel_pipeline(
             lessons=lessons,
             cta_keyword=reel_dict["cta_keyword"],
             planned_beats=planned_beats,
+            trend_visual_context=trend_visual_context,
         )
         resolved_hook = (script_data.get("hook") or "").strip()
         if not resolved_hook or resolved_hook.startswith("AUTO_TAILOR::"):

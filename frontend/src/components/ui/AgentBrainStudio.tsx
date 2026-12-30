@@ -1,4 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { api } from '../../api';
+import type { LiveProviderModelItem } from '../../types';
+import { Select2 } from './Select2';
 import {
   AlertTriangle,
   ArrowRight,
@@ -264,11 +267,38 @@ export const AgentBrainStudio: React.FC<Props> = ({
   const getCapableCreds = (cap: 'text' | 'image' | 'voice') =>
     credentials.filter((c) => c.enabled && c.configured && c.capabilities.includes(cap));
 
-  const getModelsForCred = (credId: string, cap: 'text' | 'image' | 'voice') => {
+  const [liveByProvider, setLiveByProvider] = useState<
+    Record<string, { text?: LiveProviderModelItem[]; image?: LiveProviderModelItem[]; voice?: LiveProviderModelItem[] }>
+  >({});
+
+  useEffect(() => {
+    const typesToFetch = Array.from(
+      new Set(
+        credentials
+          .filter((c) => c.enabled && c.configured && ['openrouter', 'groq', 'deepseek', 'openai_compatible'].includes(c.provider_type))
+          .map((c) => c.provider_type)
+      )
+    );
+    typesToFetch.forEach((pt) => {
+      if (liveByProvider[pt]) return;
+      api
+        .getLiveProviderModels({ provider_type: pt })
+        .then((res) => {
+          if (res.ok && res.models) {
+            setLiveByProvider((prev) => ({ ...prev, [pt]: res.models }));
+          }
+        })
+        .catch(() => {});
+    });
+  }, [credentials]);
+
+  const getModelsForCred = (credId: string, cap: 'text' | 'image' | 'voice'): LiveProviderModelItem[] => {
     const cred = credentials.find((c) => c.id === credId);
     if (!cred) return [];
+    const live = liveByProvider[cred.provider_type]?.[cap];
+    if (live && live.length > 0) return live;
     const cat = catalog[cred.provider_type];
-    return cat?.models?.[cap] || [];
+    return (cat?.models?.[cap] || []).map((m) => ({ id: m.id, label: m.label, sublabel: m.id }));
   };
 
   const badgeLabelForRole = (roleId: AgentRoleId) => {
@@ -693,28 +723,25 @@ export const AgentBrainStudio: React.FC<Props> = ({
                             : 'Auto-picks best model from active credential'}
                         </div>
                       ) : primSupportsCustomModel ? (
-                        <div className="flex gap-1.5">
-                          <select
-                            value={primModels.some((m) => m.id === route.primary_model) ? route.primary_model : '__custom__'}
-                            onChange={(e) => {
-                              if (e.target.value !== '__custom__') {
-                                updateRoleRouting(activeAgentMeta.roleId, { primary_model: e.target.value });
-                              }
-                            }}
-                            className="w-1/2 rounded-xl border border-slate-800 bg-[#10141F] px-2.5 py-2 text-xs font-semibold text-white"
-                          >
-                            {primModels.map((m) => (
-                              <option key={m.id} value={m.id}>
-                                {m.label}
-                              </option>
-                            ))}
-                            <option value="__custom__">Custom Model ID...</option>
-                          </select>
+                        <div className="space-y-1.5">
+                          <Select2
+                            allowClear={false}
+                            value={route.primary_model || primModels[0]?.id || ''}
+                            onChange={(v) => updateRoleRouting(activeAgentMeta.roleId, { primary_model: v })}
+                            placeholder={langUI === 'bn' ? 'মডেল সার্চ করুন...' : 'Search all live models...'}
+                            searchPlaceholder={langUI === 'bn' ? 'মডেল খুঁজুন (যেমন deepseek, flux, claude)...' : 'Search model (e.g. deepseek, flux, claude)...'}
+                            options={primModels.map((m) => ({
+                              value: m.id,
+                              label: m.label,
+                              sublabel: m.sublabel,
+                              badge: m.price || undefined,
+                            }))}
+                          />
                           <input
                             value={route.primary_model}
                             onChange={(e) => updateRoleRouting(activeAgentMeta.roleId, { primary_model: e.target.value })}
-                            placeholder="e.g. anthropic/claude-sonnet-4"
-                            className="w-1/2 rounded-xl border border-slate-800 bg-[#10141F] px-2.5 py-2 font-mono text-xs text-white focus:border-[#C8FF00] focus:outline-none"
+                            placeholder="Or paste exact model slug (e.g. anthropic/claude-sonnet-4)"
+                            className="w-full rounded-lg border border-slate-800 bg-[#10141F] px-2.5 py-1 font-mono text-[10.5px] text-slate-300 focus:border-[#C8FF00] focus:outline-none"
                           />
                         </div>
                       ) : (
@@ -783,11 +810,18 @@ export const AgentBrainStudio: React.FC<Props> = ({
                               : 'Uses Local Safety Net if enabled'}
                           </div>
                         ) : fbSupportsCustomModel ? (
-                          <input
-                            value={route.fallback_model}
-                            onChange={(e) => updateRoleRouting(activeAgentMeta.roleId, { fallback_model: e.target.value })}
-                            placeholder={fbModels[0]?.id || 'model-id'}
-                            className="w-full rounded-xl border border-slate-800 bg-[#10141F] px-3 py-2 font-mono text-xs text-white focus:border-[#C8FF00] focus:outline-none"
+                          <Select2
+                            allowClear={false}
+                            value={route.fallback_model || fbModels[0]?.id || ''}
+                            onChange={(v) => updateRoleRouting(activeAgentMeta.roleId, { fallback_model: v })}
+                            placeholder={langUI === 'bn' ? 'ব্যাকআপ মডেল সার্চ করুন...' : 'Search backup model...'}
+                            searchPlaceholder={langUI === 'bn' ? 'মডেল খুঁজুন...' : 'Search model...'}
+                            options={fbModels.map((m) => ({
+                              value: m.id,
+                              label: m.label,
+                              sublabel: m.sublabel,
+                              badge: m.price || undefined,
+                            }))}
                           />
                         ) : (
                           <select

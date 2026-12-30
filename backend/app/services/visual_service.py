@@ -97,6 +97,8 @@ _VIDEO_THEMES: List[Dict[str, Any]] = [
 ]
 
 _STYLE_ART_PROMPTS: Dict[str, str] = {
+    "auto_adaptive": "High-impact vertical 9:16 social reel frame with full creative freedom matching the scene concept — whether photorealistic human/lifestyle cinematography, editorial vector animation, or modern 3D product art. Crisp studio lighting, strong focal subject, strictly NO text, NO words, NO letters, NO watermarks",
+    "cinematic_human": "Photorealistic 9:16 cinema photography featuring natural expressive real humans in an authentic modern business, studio, or lifestyle setting, 35mm shallow depth of field, rich natural rim lighting, editorial film grade, strictly NO text, NO words, NO letters, NO watermarks",
     "motion_cards": "Ultra-clean modern editorial 3D SaaS visual, sleek glassmorphism light rays, crisp studio lighting, cinematic vertical 9:16 composition, strictly NO text, NO words, NO letters, NO watermarks",
     "blocky_3d": "Vibrant isometric 3D Blender / Pixar-style chunky stylized illustration, soft studio volumetric lighting, rich depth, vertical 9:16 composition, strictly NO text, NO words, NO letters",
     "stick_figures": "Modern minimalist editorial vector illustration with glowing neon accent strokes and clean geometric storytelling shapes, vertical 9:16 composition, strictly NO text, NO words, NO letters",
@@ -562,9 +564,18 @@ async def _try_generate_ai_image(
     from app.services.ai_vault_service import resolve_capability_chain
 
     art_dir = (settings.get("agent_prompt_visual") or "").strip()
-    style_hint = _STYLE_ART_PROMPTS.get(style, _STYLE_ART_PROMPTS["motion_cards"])
+    s_clean = (style or "auto_adaptive").strip()
+    if s_clean.startswith("custom:"):
+        custom_art = s_clean.split("custom:", 1)[1].strip()
+        style_hint = f"{custom_art}, vertical 9:16 high-impact visual frame, strictly NO text, NO words, NO letters, NO watermarks"
+    else:
+        style_hint = _STYLE_ART_PROMPTS.get(s_clean, _STYLE_ART_PROMPTS["auto_adaptive"])
     comp_hint = _SCENE_COMPOSITION_DIRECTIVES[scene_idx % len(_SCENE_COMPOSITION_DIRECTIVES)]
-    full_prompt = f"{style_hint}. {comp_hint}. {art_dir} Scene concept: {prompt}".strip()
+    # In auto_adaptive or custom mode, put the scene's own creative prompt FIRST so strong AI models have full artistic freedom!
+    if s_clean == "auto_adaptive" or s_clean.startswith("custom:"):
+        full_prompt = f"Scene visual: {prompt}. Style guidance: {style_hint}. {comp_hint}. {art_dir}".strip()
+    else:
+        full_prompt = f"{style_hint}. {comp_hint}. {art_dir} Scene concept: {prompt}".strip()
     chain = resolve_capability_chain(settings, "visual")
     errs: List[str] = []
 
@@ -640,6 +651,78 @@ async def _try_generate_ai_image(
                     except Exception as m_exc:
                         errs.append(f"{m}: {str(m_exc)[:110]}")
                         continue
+
+            if ptype == "openrouter" and api_key:
+                import httpx
+
+                or_base = (cred.get("base_url") or "https://openrouter.ai/api/v1").rstrip("/")
+                or_models: List[str] = []
+                if img_model:
+                    or_models.append(img_model)
+                for m_def in (
+                    "google/gemini-2.5-flash-image",
+                    "google/gemini-3.1-flash-image",
+                    "google/gemini-3-pro-image",
+                ):
+                    if m_def not in or_models:
+                        or_models.append(m_def)
+                headers = {
+                    "Authorization": f"Bearer {api_key}",
+                    "Content-Type": "application/json",
+                    "HTTP-Referer": "https://studio.awcbd.org",
+                    "X-Title": "ReelForge Creator Studio",
+                }
+                async with httpx.AsyncClient(timeout=75) as hclient:
+                    for m in or_models:
+                        try:
+                            payload_or: Dict[str, Any] = {
+                                "model": m,
+                                "messages": [{"role": "user", "content": full_prompt}],
+                                "modalities": ["image", "text"],
+                                "image_config": {"aspect_ratio": "9:16"},
+                            }
+                            resp = await hclient.post(f"{or_base}/chat/completions", headers=headers, json=payload_or)
+                            if resp.status_code != 200:
+                                errs.append(f"openrouter:{m}: HTTP {resp.status_code} {resp.text[:80]}")
+                                continue
+                            j = resp.json()
+                            msg0 = ((j.get("choices") or [{}])[0]).get("message") or {}
+                            img_url = ""
+                            imgs_arr = msg0.get("images") or []
+                            if isinstance(imgs_arr, list) and imgs_arr:
+                                first_i = imgs_arr[0]
+                                if isinstance(first_i, dict):
+                                    iu = first_i.get("image_url")
+                                    if isinstance(iu, dict):
+                                        img_url = str(iu.get("url") or "")
+                                    elif isinstance(iu, str):
+                                        img_url = iu
+                                    elif first_i.get("url"):
+                                        img_url = str(first_i["url"])
+                            if not img_url and isinstance(msg0.get("content"), list):
+                                for part in msg0["content"]:
+                                    if isinstance(part, dict) and part.get("type") == "image_url":
+                                        iu = part.get("image_url")
+                                        img_url = str(iu.get("url") if isinstance(iu, dict) else iu or "")
+                                        if img_url:
+                                            break
+                            if not img_url and isinstance(msg0.get("content"), str) and "data:image/" in msg0["content"]:
+                                m_b64 = re.search(r"data:image/[a-zA-Z0-9+.-]+;base64,[A-Za-z0-9+/=]+", msg0["content"])
+                                if m_b64:
+                                    img_url = m_b64.group(0)
+                            if img_url.startswith("data:image/"):
+                                raw_b = base64.b64decode(img_url.split(",", 1)[1])
+                                tag = f"openrouter_image:{m}" + (" [fallback]" if idx > 0 else "")
+                                return Image.open(BytesIO(raw_b)).convert("RGBA"), tag
+                            if img_url.startswith("http"):
+                                dl = await hclient.get(img_url)
+                                if dl.status_code == 200 and dl.content:
+                                    tag = f"openrouter_image:{m}" + (" [fallback]" if idx > 0 else "")
+                                    return Image.open(BytesIO(dl.content)).convert("RGBA"), tag
+                            errs.append(f"openrouter:{m}: no image returned")
+                        except Exception as or_exc:
+                            errs.append(f"openrouter:{m}: {str(or_exc)[:90]}")
+                            continue
 
             if ptype == "openai" and api_key:
                 from openai import AsyncOpenAI

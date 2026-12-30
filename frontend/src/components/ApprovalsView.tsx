@@ -58,6 +58,7 @@ export const ApprovalsView: React.FC<Props> = ({ reels, settingsMap, theme, lang
   const isLight = theme === 'light';
   const [busyId, setBusyId] = useState<number | null>(null);
   const [syncingTg, setSyncingTg] = useState(false);
+  const [approvingAll, setApprovingAll] = useState(false);
   const [sendingReport, setSendingReport] = useState(false);
   const [retryingKey, setRetryingKey] = useState<string | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -323,6 +324,44 @@ export const ApprovalsView: React.FC<Props> = ({ reels, settingsMap, theme, lang
     }
   };
 
+  const handleApproveAllVisible = async () => {
+    const targets = filteredPending;
+    if (targets.length === 0) return;
+    const ok = await swal.confirm({
+      title:
+        langUI === 'bn'
+          ? `সব ${targets.length}টি ভিডিও একসাথে অ্যাপ্রুভ করবেন?`
+          : `Approve All ${targets.length} Videos?`,
+      text:
+        langUI === 'bn'
+          ? 'প্রতিটি ভিডিও তার নির্ধারিত সময় অনুযায়ী সব সিলেক্টেড চ্যানেলে (FB, YT, IG, TikTok) শিডিউল/পাবলিশ হয়ে যাবে।'
+          : 'Each video will be scheduled or published live across all its selected channels (FB, YT, IG, TikTok).',
+      variant: 'question',
+      confirmText: langUI === 'bn' ? `সব অ্যাপ্রুভ করুন (${targets.length}) ✓` : `Approve All (${targets.length}) ✓`,
+    });
+    if (!ok) return;
+    setApprovingAll(true);
+    let doneCount = 0;
+    try {
+      for (const r of targets) {
+        await api.approveReel(r.id, { action: 'approve', scheduled_time: r.scheduled_time || configuredPublish });
+        doneCount += 1;
+      }
+      const msg =
+        langUI === 'bn'
+          ? `${doneCount}টি ভিডিও একসাথে অ্যাপ্রুভ ও শিডিউল পাইপলাইনে পাঠানো হয়েছে ✓`
+          : `${doneCount} videos approved & moved to the Schedule Pipeline ✓`;
+      setStatusNotice({ type: 'success', text: msg });
+      swal.toast(msg, 'success');
+      onRefreshAll();
+    } catch (err) {
+      swal.toast(err instanceof Error ? err.message : `Approved ${doneCount}/${targets.length}`, 'warning');
+      onRefreshAll();
+    } finally {
+      setApprovingAll(false);
+    }
+  };
+
   return (
     <div className="space-y-6 animate-fade-up">
       {/* Instant Prominent Confirmation / Live Status Banner (Eliminates Approve confusion!) */}
@@ -428,24 +467,62 @@ export const ApprovalsView: React.FC<Props> = ({ reels, settingsMap, theme, lang
           setPage(1);
         }}
         headerRight={
-          <button
-            type="button"
-            disabled={syncingTg}
-            onClick={async () => {
-              setSyncingTg(true);
-              try {
-                const res = await api.syncTelegram();
-                swal.toast(res.message, res.ok ? 'success' : 'warning');
-                if (res.imported_videos > 0 || res.approvals_processed > 0) onRefreshAll();
-              } finally {
-                setSyncingTg(false);
+          <div className="flex flex-wrap items-center gap-2">
+            {filteredPending.length > 1 && (
+              <button
+                type="button"
+                disabled={approvingAll || busyId !== null}
+                onClick={handleApproveAllVisible}
+                className="glow-lime inline-flex items-center gap-1.5 rounded-xl bg-[#C8FF00] px-3 py-1.5 text-xs font-extrabold text-slate-950 hover:bg-[#d8ff40] disabled:opacity-60 cursor-pointer"
+                title={
+                  langUI === 'bn'
+                    ? 'তালিকার সব ভিডিও একসাথে অ্যাপ্রুভ ও শিডিউল করুন'
+                    : 'Approve & schedule all waiting videos across all channels in one click'
+                }
+              >
+                {approvingAll ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
+                {approvingAll
+                  ? langUI === 'bn'
+                    ? 'অ্যাপ্রুভ হচ্ছে...'
+                    : 'Approving...'
+                  : langUI === 'bn'
+                  ? `সব অ্যাপ্রুভ (${filteredPending.length})`
+                  : `Approve All (${filteredPending.length})`}
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={syncingTg}
+              onClick={async () => {
+                setSyncingTg(true);
+                try {
+                  const res = await api.syncTelegram().catch(() => null);
+                  onRefreshAll();
+                  if (res && (res.imported_videos > 0 || res.approvals_processed > 0)) {
+                    swal.toast(res.message, 'success');
+                  } else {
+                    swal.toast(
+                      langUI === 'bn'
+                        ? 'সব চ্যানেল ও রিমোট কিউ রিফ্রেশ হয়েছে ✓'
+                        : 'Approval queue & remote actions refreshed ✓',
+                      'success'
+                    );
+                  }
+                } finally {
+                  setSyncingTg(false);
+                }
+              }}
+              title={
+                langUI === 'bn'
+                  ? 'নতুন ভিডিও, স্ট্যাটাস ও টেলিগ্রাম বটের রিমোট অ্যাপ্রুভাল সিঙ্ক করে'
+                  : 'Refreshes queue status across all channels and syncs mobile Telegram Bot approvals'
               }
-            }}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-sky-500/40 bg-sky-500/10 px-3 py-1.5 text-xs font-bold text-sky-300 hover:bg-sky-500/20 cursor-pointer"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${syncingTg ? 'animate-spin' : ''}`} />
-            {langUI === 'bn' ? 'টেলিগ্রাম সিঙ্ক' : 'Sync Telegram'}
-          </button>
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-[#0A0D14] px-3 py-1.5 text-xs font-bold text-slate-200 hover:border-[#C8FF00]/60 hover:text-[#C8FF00] cursor-pointer"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 text-[#C8FF00] ${syncingTg ? 'animate-spin' : ''}`} />
+              {langUI === 'bn' ? 'কিউ সিঙ্ক ও রিফ্রেশ' : 'Sync & Refresh'}
+            </button>
+          </div>
         }
         filterContent={
           <div className="flex flex-wrap items-center gap-2.5">

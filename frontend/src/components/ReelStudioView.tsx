@@ -155,7 +155,9 @@ export const ReelStudioView: React.FC<Props> = ({
   const [customHook, setCustomHook] = useState('');
   const [niche, setNiche] = useState(settingsMap.default_niche || 'AI Automation & Tech');
   const [language, setLanguage] = useState<'en' | 'bn'>(settingsMap.default_language === 'bn' ? 'bn' : 'en');
-  const [style, setStyle] = useState(settingsMap.default_visual_style || 'motion_cards');
+  const [style, setStyle] = useState(settingsMap.default_visual_style || 'auto_adaptive');
+  const [customStylePrompt, setCustomStylePrompt] = useState('');
+  const [showPresetStyles, setShowPresetStyles] = useState(false);
   const [ctaKeyword, setCtaKeyword] = useState(settingsMap.default_cta_keyword || 'AGENT');
   const [scheduledDate, setScheduledDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [scheduledTime, setScheduledTime] = useState(settingsMap.daily_publish_time || '19:00');
@@ -277,12 +279,18 @@ export const ReelStudioView: React.FC<Props> = ({
     e.preventDefault();
     setLaunching(true);
     try {
+      const effectiveStyle =
+        style === 'custom' && customStylePrompt.trim()
+          ? `custom:${customStylePrompt.trim()}`
+          : style === 'custom'
+          ? 'auto_adaptive'
+          : style;
       const created = await api.generateReel({
         topic: topic.trim() || undefined,
         custom_hook: customHook.trim() || undefined,
         niche,
         language,
-        style,
+        style: effectiveStyle,
         cta_keyword: ctaKeyword.trim() || 'AGENT',
         platforms: platforms.length ? platforms : ['instagram'],
         scheduled_date: scheduledDate,
@@ -939,26 +947,111 @@ export const ReelStudioView: React.FC<Props> = ({
             />
           </div>
 
-          {/* Theme-Aware Visual Style Cards (Sleek 5-in-1 Compact Row) */}
-          <div className="grid grid-cols-5 gap-1.5">
-            {styleCards.map((opt) => (
+          {/* Dynamic Trend-Adaptive Visual Direction (Zero Fixed-Style Lock-In!) */}
+          <div className="space-y-2 rounded-2xl border border-slate-800 bg-[#0A0D14]/75 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] font-extrabold text-white">
+                {langUI === 'bn' ? '৩. ভিজুয়াল ডিরেকশন (ফিক্সড নয় · ট্রেন্ড অনুযায়ী)' : '3. Visual Direction (Adaptive · Not Locked)'}
+              </span>
               <button
-                key={opt.id}
                 type="button"
-                onClick={() => setStyle(opt.id)}
-                title={opt.label}
-                className={`rounded-xl border p-1.5 text-center transition hover:-translate-y-0.5 cursor-pointer ${
-                  style === opt.id
-                    ? 'border-[#C8FF00] bg-[#C8FF00]/12'
-                    : 'border-slate-800 bg-[#0B0E17] hover:border-slate-700'
-                }`}
+                onClick={() => setShowPresetStyles((s) => !s)}
+                className="text-[10.5px] font-bold text-[#C8FF00] hover:underline cursor-pointer"
               >
-                <div className="mx-auto max-h-8 overflow-hidden flex items-center justify-center [&>svg]:h-7 [&>svg]:w-auto">
-                  {opt.svg}
-                </div>
-                <div className="mt-1 truncate text-[10px] font-bold leading-tight text-white">{opt.label}</div>
+                {showPresetStyles
+                  ? langUI === 'bn'
+                    ? 'প্রিসেট লুকান'
+                    : 'Hide Presets'
+                  : langUI === 'bn'
+                  ? 'নির্দিষ্ট স্টাইল বাছুন'
+                  : 'Pick Specific Style'}
               </button>
-            ))}
+            </div>
+
+            {/* Top 3 Freedom Modes: Auto-Adaptive (Trend AI) | Human Realistic | Custom Direction */}
+            <div className="grid grid-cols-3 gap-1.5">
+              {[
+                {
+                  id: 'auto_adaptive',
+                  title: langUI === 'bn' ? 'অটো-ট্রেন্ড AI' : 'Auto-Adaptive',
+                  sub: langUI === 'bn' ? 'কম্পিটিটর অনুযায়ী ফ্রি' : 'Follows Viral DNA',
+                },
+                {
+                  id: 'cinematic_human',
+                  title: langUI === 'bn' ? 'হিউম্যান / রিয়েল' : 'Human / Real',
+                  sub: langUI === 'bn' ? 'ফটোরিয়েলিস্টিক সিন' : 'Cinematic Photo',
+                },
+                {
+                  id: 'custom',
+                  title: langUI === 'bn' ? 'কাস্টম স্টাইল' : 'Custom Style',
+                  sub: langUI === 'bn' ? 'নিজের মতো লিখুন' : 'Free Direction',
+                },
+              ].map((m) => {
+                const active = style === m.id;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setStyle(m.id)}
+                    className={`rounded-xl border px-2.5 py-2 text-left transition cursor-pointer ${
+                      active
+                        ? 'border-[#C8FF00] bg-[#C8FF00]/15'
+                        : 'border-slate-800 bg-[#10141F] hover:border-slate-700'
+                    }`}
+                  >
+                    <div className={`truncate text-[11px] font-extrabold ${active ? 'text-[#C8FF00]' : 'text-white'}`}>
+                      {m.title}
+                    </div>
+                    <div className="truncate text-[9.5px] text-slate-400">{m.sub}</div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {style === 'auto_adaptive' && (
+              <div className="rounded-lg border border-emerald-500/25 bg-emerald-500/8 px-2.5 py-1.5 text-[10.5px] text-slate-300 leading-relaxed">
+                {langUI === 'bn'
+                  ? 'কম্পিটিটর ও আপনার ট্রেন্ডিং ভিডিও বিশ্লেষণ করে AI মডেল নিজেই প্রতি সিনে হিউম্যান, ভেক্টর, ৩ডি বা অ্যানিমেশন বেছে নেবে (ক্লাউড ইমেজ মডেল চালু না থাকলে লোকাল FFmpeg ফলব্যাক কাজ করবে)।'
+                  : 'AI freely chooses Human, Vector, 3D, or Animation per scene based on competitor & own viral trends (falls back to local FFmpeg only if no cloud image model is active).'}
+              </div>
+            )}
+
+            {style === 'custom' && (
+              <input
+                value={customStylePrompt}
+                onChange={(e) => setCustomStylePrompt(e.target.value)}
+                placeholder={
+                  langUI === 'bn'
+                    ? 'যেকোনো ভিজুয়াল স্টাইল লিখুন (যেমন: আধুনিক ঢাকা অফিসে ফাউন্ডার + ক্লিন সফটওয়্যার ডেমো)...'
+                    : 'Describe any visual look (e.g. Modern Dhaka founder in office + crisp SaaS demo, moody cinema)...'
+                }
+                className="w-full rounded-xl border border-slate-700 bg-[#10141F] px-3 py-2 text-xs text-white placeholder-slate-500 focus:border-[#C8FF00] focus:outline-none"
+              />
+            )}
+
+            {/* Optional Classic Graphic Presets (Collapsed by default unless picked or expanded!) */}
+            {(showPresetStyles || styleCards.some((c) => c.id === style)) && (
+              <div className="grid grid-cols-5 gap-1.5 pt-1">
+                {styleCards.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setStyle(opt.id)}
+                    title={opt.label}
+                    className={`rounded-xl border p-1.5 text-center transition hover:-translate-y-0.5 cursor-pointer ${
+                      style === opt.id
+                        ? 'border-[#C8FF00] bg-[#C8FF00]/12'
+                        : 'border-slate-800 bg-[#0B0E17] hover:border-slate-700'
+                    }`}
+                  >
+                    <div className="mx-auto max-h-8 overflow-hidden flex items-center justify-center [&>svg]:h-7 [&>svg]:w-auto">
+                      {opt.svg}
+                    </div>
+                    <div className="mt-1 truncate text-[10px] font-bold leading-tight text-white">{opt.label}</div>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Compact Branded Channels & Schedule Row */}

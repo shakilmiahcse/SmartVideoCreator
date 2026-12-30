@@ -1402,8 +1402,34 @@ class DynamicCredentialInput(BaseModel):
     base_url: str = ""
     voice_id: str = ""
     default_model: str = ""
+    image_model: str = ""
+    voice_model: str = ""
+    enabled_capabilities: Optional[List[str]] = None
     enabled: bool = True
     skip_verify: bool = False
+
+
+@app.get("/api/ai-credentials/live-models")
+async def get_provider_live_models(
+    provider_type: str = "openrouter",
+    cred_id: str = "",
+    base_url: str = "",
+    force: bool = False,
+    user: Dict[str, Any] = Depends(require_approved_user),
+) -> Dict[str, Any]:
+    """Fetches the live full model catalog (e.g. 460+ OpenRouter text/image/audio models) for searchable UI selection."""
+    from app.services.ai_vault_service import fetch_live_provider_models
+
+    settings = get_all_settings(raw=True, user_id=user["id"])
+    creds = get_dynamic_credentials(settings, mask_keys=False)
+    match = None
+    if cred_id:
+        match = next((c for c in creds if c["id"] == cred_id), None)
+    if not match:
+        match = next((c for c in creds if c["provider_type"] == provider_type and c.get("api_key")), None)
+    api_key = match["api_key"] if match else ""
+    eff_base = (base_url or (match.get("base_url") if match else "") or "").strip()
+    return await fetch_live_provider_models(provider_type, api_key=api_key, base_url=eff_base, force_refresh=force)
 
 
 @app.get("/api/ai-credentials")
@@ -1499,6 +1525,12 @@ async def save_ai_credential(
             raw_list = []
 
         cred_id = body.id or f"cred_{ptype}_{uuid.uuid4().hex[:6]}"
+        supported_caps = list(PROVIDER_CATALOG[ptype]["capabilities"])
+        chosen_caps = (
+            [c for c in body.enabled_capabilities if c in supported_caps]
+            if body.enabled_capabilities
+            else supported_caps
+        ) or supported_caps
         record = {
             "id": cred_id,
             "name": (body.name or PROVIDER_CATALOG[ptype]["name"]).strip(),
@@ -1507,6 +1539,9 @@ async def save_ai_credential(
             "base_url": base_url,
             "voice_id": (body.voice_id or "").strip(),
             "default_model": (body.default_model or "").strip(),
+            "image_model": (body.image_model or "").strip(),
+            "voice_model": (body.voice_model or "").strip(),
+            "enabled_capabilities": chosen_caps,
             "enabled": bool(body.enabled),
             "status": "verified",
             "last_verified_at": utc_iso(),

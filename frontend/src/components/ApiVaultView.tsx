@@ -1218,10 +1218,12 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-300">Default Look</label>
                 <select
-                  value={form.default_visual_style || 'motion_cards'}
+                  value={form.default_visual_style || 'auto_adaptive'}
                   onChange={(e) => setVal('default_visual_style', e.target.value)}
                   className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3 py-2 text-xs text-white"
                 >
+                  <option value="auto_adaptive">Auto-Adaptive (Trend AI · Human / Vector / 3D)</option>
+                  <option value="cinematic_human">Photorealistic Human & Lifestyle</option>
                   <option value="motion_cards">Motion Cards</option>
                   <option value="blocky_3d">Blocky 3D</option>
                   <option value="stick_figures">Stick Figures</option>
@@ -1963,6 +1965,8 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
                           onChange={(e) => updateSlot(slot.id, { style: e.target.value })}
                           className="w-full rounded-lg border border-slate-800 bg-[#080B12] px-2 py-1.5 text-[11px] text-white"
                         >
+                          <option value="auto_adaptive">Auto-Adaptive (Trend AI)</option>
+                          <option value="cinematic_human">Human / Realistic</option>
                           <option value="motion_cards">Motion Cards</option>
                           <option value="blocky_3d">Blocky 3D</option>
                           <option value="stick_figures">Stick Figures</option>

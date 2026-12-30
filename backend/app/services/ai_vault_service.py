@@ -44,8 +44,8 @@ PROVIDER_CATALOG: Dict[str, Dict[str, Any]] = {
     "openrouter": {
         "id": "openrouter",
         "name": "OpenRouter (1 Key → All Models)",
-        "tagline": "Single API key unlocks Claude, Gemini, GPT-4o, DeepSeek & Llama",
-        "capabilities": ["text"],
+        "tagline": "Single API key unlocks 450+ Text, Image & Audio models (DeepSeek, Claude, Gemini, FLUX, GPT)",
+        "capabilities": ["text", "image", "voice"],
         "requires_key": True,
         "supports_base_url": True,
         "default_base_url": "https://openrouter.ai/api/v1",
@@ -58,6 +58,16 @@ PROVIDER_CATALOG: Dict[str, Dict[str, Any]] = {
                 {"id": "anthropic/claude-sonnet-4", "label": "Claude Sonnet via OpenRouter (Best Creative Hooks)"},
                 {"id": "openai/gpt-4o-mini", "label": "GPT-4o Mini via OpenRouter"},
                 {"id": "meta-llama/llama-3.3-70b-instruct", "label": "Llama 3.3 70B via OpenRouter"},
+            ],
+            "image": [
+                {"id": "google/gemini-2.5-flash-image", "label": "Gemini 2.5 Flash Image via OpenRouter (Fast · 9:16)"},
+                {"id": "google/gemini-3.1-flash-image", "label": "Gemini 3.1 Flash Image via OpenRouter (Next-Gen Art)"},
+                {"id": "google/gemini-3-pro-image", "label": "Gemini 3 Pro Image via OpenRouter (Studio Realism)"},
+                {"id": "black-forest-labs/flux.2-pro", "label": "FLUX.2 Pro via OpenRouter (Photorealistic & Editorial)"},
+            ],
+            "voice": [
+                {"id": "openai/gpt-audio-mini", "label": "GPT Audio Mini via OpenRouter (Low-Cost EN + বাংলা)"},
+                {"id": "openai/gpt-audio", "label": "GPT Audio via OpenRouter (Studio Natural Voice)"},
             ],
         },
     },
@@ -233,6 +243,13 @@ def get_dynamic_credentials(settings: Dict[str, str], mask_keys: bool = False) -
         ptype = str(c.get("provider_type") or "openai_compatible").strip().lower()
         cat = PROVIDER_CATALOG.get(ptype, PROVIDER_CATALOG["openai_compatible"])
         key = str(c.get("api_key") or "").strip()
+        raw_caps = c.get("enabled_capabilities")
+        if isinstance(raw_caps, list) and raw_caps:
+            eff_caps = [str(x) for x in raw_caps if str(x) in cat["capabilities"]]
+            if not eff_caps:
+                eff_caps = list(cat["capabilities"])
+        else:
+            eff_caps = list(cat["capabilities"])
         entry = {
             "id": str(c.get("id") or f"cred_{uuid.uuid4().hex[:8]}"),
             "name": str(c.get("name") or cat["name"]).strip(),
@@ -242,7 +259,10 @@ def get_dynamic_credentials(settings: Dict[str, str], mask_keys: bool = False) -
             "base_url": str(c.get("base_url") or cat.get("default_base_url") or "").strip(),
             "voice_id": str(c.get("voice_id") or "").strip(),
             "default_model": str(c.get("default_model") or "").strip(),
-            "capabilities": list(cat["capabilities"]),
+            "image_model": str(c.get("image_model") or "").strip(),
+            "voice_model": str(c.get("voice_model") or "").strip(),
+            "capabilities": eff_caps,
+            "supported_capabilities": list(cat["capabilities"]),
             "enabled": bool(c.get("enabled", True)),
             "status": str(c.get("status") or "verified"),
             "is_legacy": False,
@@ -327,6 +347,10 @@ def _default_model_for(cred: Dict[str, Any], capability: str) -> str:
     ptype = cred["provider_type"]
     cat = PROVIDER_CATALOG.get(ptype, PROVIDER_CATALOG["openai_compatible"])
     models = cat.get("models", {}).get(capability) or []
+    if capability == "image" and cred.get("image_model"):
+        return str(cred["image_model"]).strip()
+    if capability == "voice" and cred.get("voice_model"):
+        return str(cred["voice_model"]).strip()
     if cred.get("default_model"):
         # Only use cred's default_model if it matches capability (or text-only provider)
         if capability == "text" or any(m["id"] == cred["default_model"] for m in models):
@@ -383,12 +407,12 @@ def resolve_capability_chain(
                         push_cred(c, "", "auto")
         elif capability == "image":
             img_pref = (settings.get("image_provider") or "auto").strip().lower()
-            # In Auto mode, ALWAYS leverage connected image-capable cloud credentials (Gemini / OpenAI) first!
+            # In Auto mode, ALWAYS leverage connected image-capable cloud credentials (Gemini / OpenRouter / OpenAI) first!
             # Users who explicitly want local vector cards can pick "Local Built-in HD Motion Cards" in Visual Agent routing.
             pref_order = (
-                ["openai", "gemini"]
+                ["openai", "openrouter", "gemini"]
                 if img_pref == "openai_image"
-                else ["gemini", "openai"]
+                else ["gemini", "openrouter", "openai"]
             )
             for pt in pref_order:
                 for c in creds:
@@ -399,11 +423,11 @@ def resolve_capability_chain(
                 return chain
         elif capability == "voice":
             tts_pref = (settings.get("tts_provider") or "auto").strip().lower()
-            # In Auto mode, honor connected Studio Voice credentials (ElevenLabs -> OpenAI -> Gemini TTS) with Edge-TTS safety net!
+            # In Auto mode, honor connected Studio Voice credentials (ElevenLabs -> Gemini -> OpenAI -> OpenRouter) with Edge-TTS safety net!
             pref_order = (
-                ["openai", "elevenlabs", "gemini"]
+                ["openai", "openrouter", "elevenlabs", "gemini"]
                 if tts_pref == "openai_tts"
-                else ["elevenlabs", "gemini", "openai"]
+                else ["elevenlabs", "gemini", "openai", "openrouter"]
             )
             for pt in pref_order:
                 for c in creds:
@@ -527,3 +551,164 @@ async def verify_dynamic_credential(cred: Dict[str, Any]) -> Dict[str, Any]:
 
 def utc_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+_LIVE_MODELS_CACHE: Dict[str, Tuple[float, Dict[str, Any]]] = {}
+
+
+def _fmt_price_per_m(raw_val: Any) -> str:
+    try:
+        v = float(raw_val or 0)
+        if v <= 0:
+            return "Free"
+        per_m = v * 1_000_000
+        if per_m < 0.01:
+            return f"${per_m:.4f}/1M"
+        if per_m < 1.0:
+            return f"${per_m:.2f}/1M"
+        return f"${per_m:.1f}/1M"
+    except Exception:
+        return ""
+
+
+async def fetch_live_provider_models(
+    provider_type: str,
+    api_key: str = "",
+    base_url: str = "",
+    force_refresh: bool = False,
+) -> Dict[str, Any]:
+    """Fetches ALL live models from OpenRouter (460+ text/image/audio), OpenAI, Groq, DeepSeek, or local Ollama."""
+    import time
+
+    ptype = (provider_type or "").strip().lower()
+    cat = PROVIDER_CATALOG.get(ptype, PROVIDER_CATALOG["openai_compatible"])
+    eff_url = (base_url or cat.get("default_base_url") or "").strip().rstrip("/")
+
+    # For providers without a standard /models catalog endpoint, return curated models cleanly
+    if ptype not in ("openrouter", "openai", "groq", "deepseek", "openai_compatible") or not eff_url:
+        return {
+            "ok": True,
+            "provider_type": ptype,
+            "live_fetched": False,
+            "total": sum(len(v) for v in (cat.get("models") or {}).values()),
+            "models": cat.get("models") or {"text": []},
+        }
+
+    cache_key = f"{ptype}:{eff_url}"
+    now = time.time()
+    if not force_refresh and cache_key in _LIVE_MODELS_CACHE:
+        ts, payload = _LIVE_MODELS_CACHE[cache_key]
+        if now - ts < 600:
+            return {**payload, "cached": True}
+
+    headers = {"Content-Type": "application/json"}
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+    if ptype == "openrouter":
+        headers["HTTP-Referer"] = "https://studio.awcbd.org"
+        headers["X-Title"] = "ReelForge Creator Studio"
+
+    text_models: List[Dict[str, Any]] = []
+    image_models: List[Dict[str, Any]] = []
+    voice_models: List[Dict[str, Any]] = []
+
+    try:
+        async with httpx.AsyncClient(timeout=20) as client:
+            r = await client.get(f"{eff_url}/models", headers=headers)
+            if r.status_code != 200:
+                return {
+                    "ok": False,
+                    "provider_type": ptype,
+                    "live_fetched": False,
+                    "error": f"HTTP {r.status_code}",
+                    "total": sum(len(v) for v in (cat.get("models") or {}).values()),
+                    "models": cat.get("models") or {"text": []},
+                }
+            raw_items = r.json().get("data") or []
+    except Exception as exc:
+        return {
+            "ok": False,
+            "provider_type": ptype,
+            "live_fetched": False,
+            "error": str(exc)[:140],
+            "total": sum(len(v) for v in (cat.get("models") or {}).values()),
+            "models": cat.get("models") or {"text": []},
+        }
+
+    for item in raw_items:
+        if not isinstance(item, dict):
+            continue
+        mid = str(item.get("id") or "").strip()
+        if not mid:
+            continue
+        name = str(item.get("name") or mid).strip()
+        arch = item.get("architecture") if isinstance(item.get("architecture"), dict) else {}
+        out_mods = [str(m).lower() for m in (arch.get("output_modalities") or [])]
+        pricing = item.get("pricing") if isinstance(item.get("pricing"), dict) else {}
+        p_in = _fmt_price_per_m(pricing.get("prompt")) if pricing else ""
+        p_out = _fmt_price_per_m(pricing.get("completion")) if pricing else ""
+        price_str = ""
+        if p_in == "Free" and (not p_out or p_out == "Free"):
+            price_str = "Free"
+        elif p_in and p_out:
+            price_str = f"{p_in} in · {p_out} out"
+        elif p_in:
+            price_str = p_in
+
+        ctx_len = int(item.get("context_length") or 0)
+        ctx_tag = f"{ctx_len // 1000}K" if ctx_len >= 1000 else ""
+        low_id = mid.lower()
+
+        is_img = "image" in out_mods or any(
+            tok in low_id for tok in ("image", "flux", "dall-e", "imagen", "sdxl", "recraft", "ideogram", "seedream")
+        )
+        is_aud = "audio" in out_mods or any(tok in low_id for tok in ("-audio", "tts-1", "gpt-audio"))
+        is_txt = ("text" in out_mods) or (not out_mods and not is_img and not is_aud)
+
+        meta_bits = [b for b in (price_str, ctx_tag) if b]
+        entry = {
+            "id": mid,
+            "name": name,
+            "label": f"{name} ({' · '.join(meta_bits)})" if meta_bits else name,
+            "sublabel": f"{mid}" + (f" · {' · '.join(meta_bits)}" if meta_bits else ""),
+            "price": price_str,
+            "context": ctx_tag,
+            "modalities": [
+                m
+                for m, flag in (("text", is_txt), ("image", is_img), ("voice", is_aud))
+                if flag
+            ]
+            or ["text"],
+        }
+
+        if is_img:
+            image_models.append(entry)
+        if is_aud:
+            voice_models.append(entry)
+        if is_txt:
+            text_models.append(entry)
+
+    # Sort curated favorites first, then alphabetically for effortless discovery
+    curated_order = {
+        m["id"]: idx
+        for cap_list in (cat.get("models") or {}).values()
+        for idx, m in enumerate(cap_list)
+    }
+
+    def _sort_models(lst: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        return sorted(lst, key=lambda m: (0 if m["id"] in curated_order else 1, curated_order.get(m["id"], 999), m["id"]))
+
+    result = {
+        "ok": True,
+        "provider_type": ptype,
+        "live_fetched": True,
+        "total": len(raw_items),
+        "counts": {"text": len(text_models), "image": len(image_models), "voice": len(voice_models)},
+        "models": {
+            "text": _sort_models(text_models) or list((cat.get("models") or {}).get("text") or []),
+            "image": _sort_models(image_models) or list((cat.get("models") or {}).get("image") or []),
+            "voice": _sort_models(voice_models) or list((cat.get("models") or {}).get("voice") or []),
+        },
+    }
+    _LIVE_MODELS_CACHE[cache_key] = (now, result)
+    return {**result, "cached": False}

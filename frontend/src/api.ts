@@ -359,6 +359,9 @@ export const api = {
     base_url?: string;
     voice_id?: string;
     default_model?: string;
+    image_model?: string;
+    voice_model?: string;
+    enabled_capabilities?: Array<'text' | 'image' | 'voice'>;
     enabled?: boolean;
     skip_verify?: boolean;
   }) =>
@@ -366,6 +369,13 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(data),
     }),
+  getLiveProviderModels: (params: { provider_type: string; cred_id?: string; base_url?: string; force?: boolean }) => {
+    const qs = new URLSearchParams({ provider_type: params.provider_type });
+    if (params.cred_id) qs.set('cred_id', params.cred_id);
+    if (params.base_url) qs.set('base_url', params.base_url);
+    if (params.force) qs.set('force', 'true');
+    return request<import('./types').LiveProviderModelsResponse>(`/api/ai-credentials/live-models?${qs.toString()}`);
+  },
   deleteAiCredential: (credId: string) =>
     request<{ ok: boolean; credentials: DynamicAiCredential[] }>(`/api/ai-credentials/${encodeURIComponent(credId)}`, {
       method: 'DELETE',

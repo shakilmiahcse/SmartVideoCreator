@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   Cpu,
@@ -13,14 +13,23 @@ import {
   Loader2,
   Mic,
   Plus,
+  RefreshCw,
   ShieldCheck,
   Trash2,
   XCircle,
   Zap,
 } from 'lucide-react';
 import { api } from '../../api';
-import type { AgentRoleRouting, DynamicAiCredential, ProviderCatalogEntry, TtsVoicesCatalog } from '../../types';
+import type {
+  AgentRoleRouting,
+  DynamicAiCredential,
+  LiveProviderModelItem,
+  LiveProviderModelsResponse,
+  ProviderCatalogEntry,
+  TtsVoicesCatalog,
+} from '../../types';
 import { DetailModal } from './DetailModal';
+import { Select2 } from './Select2';
 import { useSwal } from './SweetAlert';
 
 interface Props {
@@ -72,6 +81,11 @@ export const DynamicAiVaultPanel: React.FC<Props> = ({
   const [baseUrl, setBaseUrl] = useState('');
   const [voiceId, setVoiceId] = useState('pNInz6obpgDQGcFmaJgB');
   const [defaultModel, setDefaultModel] = useState('');
+  const [imageModel, setImageModel] = useState('');
+  const [voiceModel, setVoiceModel] = useState('');
+  const [enabledCaps, setEnabledCaps] = useState<Array<'text' | 'image' | 'voice'>>(['text']);
+  const [liveCatalog, setLiveCatalog] = useState<LiveProviderModelsResponse | null>(null);
+  const [loadingModels, setLoadingModels] = useState(false);
   const [showKey, setShowKey] = useState(false);
   const [testing, setTesting] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -80,6 +94,32 @@ export const DynamicAiVaultPanel: React.FC<Props> = ({
 
   const catalogList = useMemo(() => Object.values(catalog), [catalog]);
   const selectedCat = catalog[providerType] || catalogList[0];
+
+  const loadLiveModels = async (ptype: string, credId?: string, bUrl?: string, force = false) => {
+    if (!['openrouter', 'openai', 'groq', 'deepseek', 'openai_compatible'].includes(ptype)) {
+      setLiveCatalog(null);
+      return;
+    }
+    setLoadingModels(true);
+    try {
+      const res = await api.getLiveProviderModels({
+        provider_type: ptype,
+        cred_id: credId,
+        base_url: bUrl,
+        force,
+      });
+      setLiveCatalog(res);
+    } catch {
+      setLiveCatalog(null);
+    } finally {
+      setLoadingModels(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!modalOpen) return;
+    loadLiveModels(providerType, editingId, baseUrl, false);
+  }, [modalOpen, providerType, editingId]);
 
   // Count how many agents are currently using each credential (primary or fallback)
   const usageCountMap = useMemo(() => {
@@ -108,22 +148,29 @@ export const DynamicAiVaultPanel: React.FC<Props> = ({
     setApiKey('');
     setBaseUrl(cat?.default_base_url || '');
     setVoiceId('pNInz6obpgDQGcFmaJgB');
-    const firstCap = cat?.capabilities?.[0];
-    const firstModel = firstCap ? cat?.models?.[firstCap]?.[0]?.id || '' : '';
-    setDefaultModel(firstModel);
+    setDefaultModel(cat?.models?.text?.[0]?.id || (cat?.capabilities?.[0] ? cat?.models?.[cat.capabilities[0]]?.[0]?.id || '' : ''));
+    setImageModel(cat?.models?.image?.[0]?.id || '');
+    setVoiceModel(cat?.models?.voice?.[0]?.id || '');
+    setEnabledCaps(cat?.capabilities ? [...cat.capabilities] : ['text']);
+    setLiveCatalog(null);
     setShowKey(false);
     setTestBanner(null);
     setModalOpen(true);
   };
 
   const openEditModal = (cred: DynamicAiCredential) => {
+    const cat = catalog[cred.provider_type];
     setEditingId(cred.id);
     setProviderType(cred.provider_type);
     setName(cred.name);
     setApiKey('');
-    setBaseUrl(cred.base_url || catalog[cred.provider_type]?.default_base_url || '');
+    setBaseUrl(cred.base_url || cat?.default_base_url || '');
     setVoiceId(cred.voice_id || 'pNInz6obpgDQGcFmaJgB');
-    setDefaultModel(cred.default_model || '');
+    setDefaultModel(cred.default_model || cat?.models?.text?.[0]?.id || '');
+    setImageModel(cred.image_model || cat?.models?.image?.[0]?.id || '');
+    setVoiceModel(cred.voice_model || cat?.models?.voice?.[0]?.id || '');
+    setEnabledCaps(cred.capabilities?.length ? [...cred.capabilities] : cat?.capabilities ? [...cat.capabilities] : ['text']);
+    setLiveCatalog(null);
     setShowKey(false);
     setTestBanner(null);
     setModalOpen(true);
@@ -136,9 +183,22 @@ export const DynamicAiVaultPanel: React.FC<Props> = ({
       setName(cat.name);
     }
     setBaseUrl(cat?.default_base_url || '');
-    const firstCap = cat?.capabilities?.[0];
-    setDefaultModel(firstCap ? cat?.models?.[firstCap]?.[0]?.id || '' : '');
+    setDefaultModel(cat?.models?.text?.[0]?.id || (cat?.capabilities?.[0] ? cat?.models?.[cat.capabilities[0]]?.[0]?.id || '' : ''));
+    setImageModel(cat?.models?.image?.[0]?.id || '');
+    setVoiceModel(cat?.models?.voice?.[0]?.id || '');
+    setEnabledCaps(cat?.capabilities ? [...cat.capabilities] : ['text']);
+    setLiveCatalog(null);
     setTestBanner(null);
+  };
+
+  const toggleCapability = (cap: 'text' | 'image' | 'voice') => {
+    setEnabledCaps((prev) => {
+      if (prev.includes(cap)) {
+        if (prev.length <= 1) return prev; // keep at least 1 active role
+        return prev.filter((c) => c !== cap);
+      }
+      return [...prev, cap];
+    });
   };
 
   const handleTestModal = async () => {
@@ -175,6 +235,9 @@ export const DynamicAiVaultPanel: React.FC<Props> = ({
         base_url: baseUrl.trim(),
         voice_id: voiceId.trim(),
         default_model: defaultModel.trim(),
+        image_model: imageModel.trim(),
+        voice_model: voiceModel.trim(),
+        enabled_capabilities: enabledCaps,
         enabled: true,
       });
       swal.toast(
@@ -231,11 +294,20 @@ export const DynamicAiVaultPanel: React.FC<Props> = ({
     }
   };
 
-  const primaryModels = useMemo(() => {
-    if (!selectedCat?.models) return [];
-    const cap = selectedCat.capabilities[0];
-    return (cap ? selectedCat.models[cap] : []) || [];
-  }, [selectedCat]);
+  const modelsForCap = (cap: 'text' | 'image' | 'voice'): LiveProviderModelItem[] => {
+    const live = liveCatalog?.models?.[cap];
+    if (live && live.length > 0) return live;
+    return (selectedCat?.models?.[cap] || []).map((m) => ({
+      id: m.id,
+      label: m.label,
+      sublabel: m.id,
+      price: undefined,
+    }));
+  };
+
+  const textModelsList = useMemo(() => modelsForCap('text'), [liveCatalog, selectedCat]);
+  const imageModelsList = useMemo(() => modelsForCap('image'), [liveCatalog, selectedCat]);
+  const voiceModelsList = useMemo(() => modelsForCap('voice'), [liveCatalog, selectedCat]);
 
   return (
     <div className="space-y-5">
@@ -450,7 +522,7 @@ export const DynamicAiVaultPanel: React.FC<Props> = ({
       <DetailModal
         open={modalOpen}
         onClose={() => setModalOpen(false)}
-        maxWidthClass="max-w-lg"
+        maxWidthClass="max-w-2xl"
         badge={editingId ? 'EDIT AI CREDENTIAL' : 'NEW AI CREDENTIAL'}
         title={
           editingId
@@ -500,38 +572,55 @@ export const DynamicAiVaultPanel: React.FC<Props> = ({
             </div>
           </div>
 
-          {/* Strict Capabilities Indicator */}
+          {/* Interactive Role Permissions Toggle (User decides which jobs this provider can run!) */}
           {selectedCat && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-[#0A0D14] px-3 py-2">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[10px] font-bold uppercase text-slate-400">
-                  {langUI === 'bn' ? 'যেসব কাজে উপযুক্ত:' : 'Supported Roles:'}
+            <div className="rounded-xl border border-slate-800 bg-[#0A0D14] p-3 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[10.5px] font-bold uppercase text-slate-300">
+                  {langUI === 'bn'
+                    ? 'কোন কোন কাজে ব্যবহার করবেন? (ক্লিক করে অন/অফ করুন)'
+                    : 'Enable for Roles (Click to Toggle ON/OFF):'}
                 </span>
+                {selectedCat.docs_url && (
+                  <a
+                    href={selectedCat.docs_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-[10px] font-bold text-[#C8FF00] hover:underline"
+                  >
+                    <span>{langUI === 'bn' ? 'Key নিন' : 'Get API Key'}</span>
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
                 {selectedCat.capabilities.map((cap) => {
                   const meta = CAPABILITY_BADGE[cap];
                   const Icon = meta.icon;
+                  const isOn = enabledCaps.includes(cap);
                   return (
-                    <span
+                    <button
                       key={cap}
-                      className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-bold ${meta.cls}`}
+                      type="button"
+                      onClick={() => toggleCapability(cap)}
+                      className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-bold transition cursor-pointer ${
+                        isOn
+                          ? `${meta.cls} ring-1 ring-inset ring-current`
+                          : 'border-slate-800 bg-[#10141F] text-slate-500 opacity-60 hover:opacity-90'
+                      }`}
                     >
-                      <Icon className="h-3 w-3" />
-                      {langUI === 'bn' ? meta.bn : meta.label}
-                    </span>
+                      <Icon className="h-3.5 w-3.5" />
+                      <span>{langUI === 'bn' ? meta.bn : meta.label}</span>
+                      <span className="font-mono text-[9.5px]">{isOn ? 'ON ✓' : 'OFF'}</span>
+                    </button>
                   );
                 })}
+                {liveCatalog?.live_fetched && (
+                  <span className="ml-auto inline-flex items-center gap-1 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-[10px] font-extrabold text-emerald-400">
+                    {liveCatalog.total} {langUI === 'bn' ? 'লাইভ মডেল লোড হয়েছে' : 'Live Models Loaded'}
+                  </span>
+                )}
               </div>
-              {selectedCat.docs_url && (
-                <a
-                  href={selectedCat.docs_url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 text-[10px] font-bold text-[#C8FF00] hover:underline"
-                >
-                  <span>{langUI === 'bn' ? 'Key নিন' : 'Get API Key'}</span>
-                  <ExternalLink className="h-3 w-3" />
-                </a>
-              )}
             </div>
           )}
 
@@ -619,24 +708,120 @@ export const DynamicAiVaultPanel: React.FC<Props> = ({
             );
           })()}
 
-          {primaryModels.length > 0 && (
-            <div>
-              <label className="mb-1 block text-xs font-bold text-slate-300">
-                {langUI === 'bn' ? 'ডিফল্ট মডেল' : 'Default Model'}
-              </label>
-              <select
-                value={defaultModel}
-                onChange={(e) => setDefaultModel(e.target.value)}
-                className="w-full rounded-xl border border-slate-800 bg-[#0A0D14] px-3 py-2 text-xs font-semibold text-white"
-              >
-                {primaryModels.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.label}
-                  </option>
-                ))}
-              </select>
+          {/* Dynamic Searchable Model Pickers for EVERY Enabled Capability (All 460+ Live OpenRouter Models!) */}
+          <div className="space-y-3 rounded-xl border border-slate-800 bg-[#0A0D14]/60 p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] font-extrabold text-white">
+                {langUI === 'bn'
+                  ? 'প্রতিটি কাজের জন্য মডেল বেছে নিন (সার্চযোগ্য)'
+                  : 'Choose Models Per Capability (Search All Live Models)'}
+              </span>
+              {['openrouter', 'openai', 'groq', 'deepseek', 'openai_compatible'].includes(providerType) && (
+                <button
+                  type="button"
+                  disabled={loadingModels}
+                  onClick={() => loadLiveModels(providerType, editingId, baseUrl, true)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-[#10141F] px-2.5 py-1 text-[10.5px] font-bold text-[#C8FF00] hover:border-[#C8FF00]/60 cursor-pointer"
+                >
+                  <RefreshCw className={`h-3 w-3 ${loadingModels ? 'animate-spin' : ''}`} />
+                  {loadingModels
+                    ? langUI === 'bn'
+                      ? 'মডেল লোড হচ্ছে...'
+                      : 'Loading models...'
+                    : langUI === 'bn'
+                    ? 'লাইভ লিস্ট রিফ্রেশ'
+                    : 'Refresh Live Models'}
+                </button>
+              )}
             </div>
-          )}
+
+            {enabledCaps.includes('text') && textModelsList.length > 0 && (
+              <div className="space-y-1">
+                <label className="flex items-center justify-between text-[11px] font-bold text-sky-400">
+                  <span>
+                    {langUI === 'bn' ? 'স্ক্রিপ্ট, রিসার্চ ও ফ্যাক্ট-চেক মডেল' : 'Script, Research & Fact-Check Model'}
+                  </span>
+                  <span className="font-mono text-[10px] text-slate-400">{textModelsList.length} models</span>
+                </label>
+                <Select2
+                  allowClear={false}
+                  value={defaultModel}
+                  onChange={setDefaultModel}
+                  placeholder={langUI === 'bn' ? 'মডেল সার্চ করুন (যেমন deepseek, claude, gemini)...' : 'Search models (e.g. deepseek, claude, gemini)...'}
+                  searchPlaceholder={langUI === 'bn' ? 'মডেলের নাম বা প্রোভাইডার লিখুন...' : 'Type model name or provider...'}
+                  options={textModelsList.map((m) => ({
+                    value: m.id,
+                    label: m.label,
+                    sublabel: m.sublabel,
+                    badge: m.price || undefined,
+                  }))}
+                />
+                {['openrouter', 'openai_compatible'].includes(providerType) && (
+                  <input
+                    value={defaultModel}
+                    onChange={(e) => setDefaultModel(e.target.value)}
+                    placeholder="Or type any exact model slug (e.g. deepseek/deepseek-v4.1-flash-1214)"
+                    className="w-full rounded-lg border border-slate-800 bg-[#0A0D14] px-2.5 py-1.5 font-mono text-[11px] text-slate-300 focus:border-[#C8FF00] focus:outline-none"
+                  />
+                )}
+              </div>
+            )}
+
+            {enabledCaps.includes('image') && imageModelsList.length > 0 && (
+              <div className="space-y-1">
+                <label className="flex items-center justify-between text-[11px] font-bold text-purple-400">
+                  <span>
+                    {langUI === 'bn' ? 'ইমেজ ও ভিজুয়াল জেনারেশন মডেল' : 'Image & Visual Generation Model'}
+                  </span>
+                  <span className="font-mono text-[10px] text-slate-400">{imageModelsList.length} models</span>
+                </label>
+                <Select2
+                  allowClear={false}
+                  value={imageModel || imageModelsList[0]?.id || ''}
+                  onChange={setImageModel}
+                  placeholder={langUI === 'bn' ? 'ইমেজ মডেল সার্চ করুন (যেমন flux, gemini-image, gpt-image)...' : 'Search image models (e.g. flux, gemini, gpt-image)...'}
+                  searchPlaceholder={langUI === 'bn' ? 'ইমেজ মডেলের নাম লিখুন...' : 'Type image model name...'}
+                  options={imageModelsList.map((m) => ({
+                    value: m.id,
+                    label: m.label,
+                    sublabel: m.sublabel,
+                    badge: m.price || 'IMG',
+                  }))}
+                />
+              </div>
+            )}
+
+            {enabledCaps.includes('voice') && voiceModelsList.length > 0 && (
+              <div className="space-y-1">
+                <label className="flex items-center justify-between text-[11px] font-bold text-emerald-400">
+                  <span>
+                    {langUI === 'bn' ? 'ভয়েসওভার (TTS / Audio) মডেল' : 'Voiceover (TTS / Audio) Model'}
+                  </span>
+                  <span className="font-mono text-[10px] text-slate-400">{voiceModelsList.length} models</span>
+                </label>
+                <Select2
+                  allowClear={false}
+                  value={
+                    providerType === 'elevenlabs'
+                      ? defaultModel || voiceModelsList[0]?.id || ''
+                      : voiceModel || voiceModelsList[0]?.id || ''
+                  }
+                  onChange={(v) => {
+                    if (providerType === 'elevenlabs') setDefaultModel(v);
+                    else setVoiceModel(v);
+                  }}
+                  placeholder={langUI === 'bn' ? 'ভয়েস মডেল বেছে নিন...' : 'Search voice/audio models...'}
+                  searchPlaceholder={langUI === 'bn' ? 'ভয়েস মডেলের নাম লিখুন...' : 'Type voice model name...'}
+                  options={voiceModelsList.map((m) => ({
+                    value: m.id,
+                    label: m.label,
+                    sublabel: m.sublabel,
+                    badge: m.price || 'TTS',
+                  }))}
+                />
+              </div>
+            )}
+          </div>
 
           {testBanner && (
             <div

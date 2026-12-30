@@ -416,6 +416,7 @@ async def generate_reel_script(
     lessons: List[str],
     cta_keyword: str,
     planned_beats: Optional[List[str]] = None,
+    trend_visual_context: str = "",
 ) -> Tuple[Dict[str, Any], str]:
     lang_label = (
         "Natural Spoken Bengali (Dhaka/Bangladesh conversational creator Bangla — crisp, energetic, human, NEVER robotic or stiff textbook translation; keep natural business terms like Dashboard/Billing/Report where real speakers use them)"
@@ -458,12 +459,37 @@ async def generate_reel_script(
         else f"Opening Hook to use (keep cohesive with Topic & Caption): {hook}"
     )
 
+    style_clean = (style or "auto_adaptive").strip()
+    if style_clean.startswith("custom:"):
+        custom_dir = style_clean.split("custom:", 1)[1].strip()
+        visual_style_rule = (
+            f"USER CUSTOM VISUAL DIRECTION: '{custom_dir}'. Write every `visual_prompt` in rich cinematic English faithfully matching this exact direction (strictly NO text/letters inside the artwork)."
+        )
+    elif style_clean == "auto_adaptive":
+        visual_style_rule = (
+            "AUTO-ADAPTIVE TREND VISUAL FREEDOM: You have FULL creative freedom! Based on the Competitor & Viral Trend DNA below and each scene's emotion, freely choose the BEST visual medium per scene — photorealistic human presenter/founder/customer in a real workplace or studio, cinematic B-roll/product demo, sleek vector motion graphic, or stylized 3D visual. Do NOT force repetitive cartoon templates. Write every `visual_prompt` in vivid cinematic English (strictly NO text/letters inside generated images)."
+        )
+    elif style_clean == "cinematic_human":
+        visual_style_rule = (
+            "PHOTOREALISTIC HUMAN & LIFESTYLE CINEMA: Write every `visual_prompt` as a realistic 9:16 DSLR cinema frame featuring real expressive humans (founder, team, or customer in modern workplace/retail/office setting) with shallow depth of field and natural cinematic lighting (strictly NO text/letters inside generated images)."
+        )
+    else:
+        visual_style_rule = (
+            f"VISUAL PROMPTS IN ENGLISH: Write every `visual_prompt` in vivid cinematic English describing a concrete visual scene (no text inside the generated artwork) tailored to '{style_clean}'."
+        )
+
+    trend_block = (
+        f"\nCompetitor & Own Viral Trend Visual DNA (adapt & harmonize your storytelling and visual scenes to match what wins here):\n{trend_visual_context}\n"
+        if (trend_visual_context or "").strip()
+        else ""
+    )
+
     user_prompt = f"""Create an extraordinary, high-retention vertical short video script ({scene_count} scenes, ~30–40 seconds total).
 Topic: {topic}
 Niche: {niche}
 {hook_directive}
 Language: {lang_label}
-Visual Style: {style}
+Visual Style Mode: {style_clean}
 CTA Keyword: {cta_keyword}
 Brand Tone: {brand_tone}
 Target Audience: {target_audience}
@@ -477,9 +503,9 @@ CRITICAL SCRIPTWRITING QUALITY RULES (MUST OBEY):
    - Scene 3 (THE PRACTICAL FIX): Give 2 concrete, immediately actionable rules/steps viewers can use today.
    - Scene 4 (VIVID BEFORE → AFTER PROOF): Contrast the old slow/broken way vs the smart outcome with a realistic measurable result.
    - Scene 5 (ORGANIC VALUE CTA): Zero pushy sales pitch — invite viewers to save the video or comment '{cta_keyword}' for the free breakdown/checklist.
-4. VISUAL PROMPTS IN ENGLISH: Write every `visual_prompt` in vivid cinematic English describing a concrete visual scene (no text inside the generated artwork) tailored to '{style}'.
+4. {visual_style_rule}
 5. STRICT JSON SAFETY: Use single quotes inside string text if quoting a word (never unescaped double quotes).
-
+{trend_block}
 Dynamic Content Strategy & Brand Identity (MUST follow):
 {brand_strategy_block}
 

@@ -179,6 +179,50 @@ async def _synthesize_elevenlabs(
     return duration, _estimate_word_timings(text, duration)
 
 
+async def _synthesize_openrouter_tts(
+    text: str,
+    api_key: str,
+    out_path: Path,
+    model: str = "openai/gpt-4o-audio-preview",
+    voice: str = "onyx",
+    base_url: str = "https://openrouter.ai/api/v1",
+) -> Tuple[float, List[Dict[str, Any]]]:
+    import base64
+
+    eff_base = (base_url or "https://openrouter.ai/api/v1").rstrip("/")
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json",
+        "HTTP-Referer": "https://studio.awcbd.org",
+        "X-Title": "ReelForge Creator Studio",
+    }
+    payload = {
+        "model": model or "openai/gpt-4o-audio-preview",
+        "modalities": ["text", "audio"],
+        "audio": {"voice": voice or "onyx", "format": "mp3"},
+        "messages": [
+            {
+                "role": "system",
+                "content": "You are a professional voiceover narrator. Read the user's exact text naturally, clearly, and expressively in the original language. Do not add extra words or commentary.",
+            },
+            {"role": "user", "content": text},
+        ],
+    }
+    async with httpx.AsyncClient(timeout=60) as client:
+        resp = await client.post(f"{eff_base}/chat/completions", headers=headers, json=payload)
+        resp.raise_for_status()
+        j = resp.json()
+    msg0 = ((j.get("choices") or [{}])[0]).get("message") or {}
+    audio_obj = msg0.get("audio") if isinstance(msg0.get("audio"), dict) else {}
+    b64_data = str(audio_obj.get("data") or "").strip()
+    if not b64_data:
+        raise RuntimeError(f"OpenRouter model {model} returned no audio payload")
+    raw_bytes = base64.b64decode(b64_data)
+    out_path.write_bytes(raw_bytes)
+    duration = _probe_duration(out_path)
+    return duration, _estimate_word_timings(text, duration)
+
+
 async def _synthesize_openai_tts(
     text: str,
     api_key: str,
@@ -270,6 +314,26 @@ async def synthesize_scene_audio(
                 g_model = model_spec or "gemini-3.8-flash-lite-tts"
                 dur, words = await _synthesize_gemini_tts(text, api_key, out_path, model=g_model, language=language)
                 tag = f"gemini_tts:{g_model}" + (" [fallback]" if idx > 0 else "")
+                return dur, words, tag
+
+            if ptype == "openrouter" and api_key:
+                m_parts = model_spec.split(":", 1) if model_spec else []
+                m_name = (m_parts[0] if m_parts and m_parts[0] else "") or "openai/gpt-audio-mini"
+                lang_v = (
+                    (settings.get("openai_voice_bn") or "").strip()
+                    if language == "bn"
+                    else (settings.get("openai_voice_en") or "").strip()
+                )
+                v_name = lang_v or (m_parts[1] if len(m_parts) > 1 and m_parts[1] else "") or "onyx"
+                dur, words = await _synthesize_openrouter_tts(
+                    text,
+                    api_key,
+                    out_path,
+                    model=m_name,
+                    voice=v_name,
+                    base_url=cred.get("base_url") or "https://openrouter.ai/api/v1",
+                )
+                tag = f"openrouter_tts:{m_name}:{v_name}" + (" [fallback]" if idx > 0 else "")
                 return dur, words, tag
 
             if ptype == "openai" and api_key:
