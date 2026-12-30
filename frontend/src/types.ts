@@ -198,9 +198,106 @@ export interface IntelligenceRun {
   updated_at: string;
 }
 
+export interface PipelineLinkedReel {
+  id: number;
+  title: string;
+  status: string;
+  cover_path: string;
+  video_path: string;
+  scheduled_date: string;
+  scheduled_time: string;
+  views: number;
+  verdict: string;
+  scenes_count: number;
+  scenes?: ReelScene[];
+}
+
+export interface GeneratedScriptItem {
+  order: number;
+  topic_id?: number | null;
+  hook_id?: number | null;
+  title: string;
+  topic: string;
+  hook: string;
+  script_beats?: string[];
+  cta_keyword?: string;
+  language?: string;
+  outlier_score?: number;
+  pipeline_status?: 'queued' | 'made' | 'archived';
+  pipeline_position?: number | null;
+  estimated_date?: string;
+  estimated_generate_time?: string;
+  estimated_publish_time?: string;
+  linked_reel?: PipelineLinkedReel | null;
+}
+
+export interface PipelineQueueItem {
+  position: number;
+  id: number;
+  title: string;
+  topic: string;
+  hook: string;
+  hook_id?: number | null;
+  hook_source: 'paired' | 'matched_bank' | 'auto_craft';
+  script_beats: string[];
+  cta_keyword: string;
+  niche: string;
+  language: string;
+  outlier_score: number;
+  notes: string;
+  status: string;
+  source_run_id?: number | null;
+  source_badge: string;
+  queue_order: number;
+  score: number;
+  created_at: string;
+  estimated_date: string;
+  estimated_generate_time: string;
+  estimated_publish_time: string;
+  estimated_slot_label: string;
+  estimated_day_offset: number;
+}
+
+export interface PipelineCompletedItem {
+  id: number;
+  title: string;
+  topic: string;
+  hook: string;
+  script_beats: string[];
+  cta_keyword: string;
+  niche: string;
+  language: string;
+  outlier_score: number;
+  source_run_id?: number | null;
+  source_badge: string;
+  status: string;
+  created_at: string;
+  linked_reel?: PipelineLinkedReel | null;
+}
+
+export interface PipelineQueueResponse {
+  autopilot_enabled: boolean;
+  autopilot_frequency: string;
+  active_slots: Array<{
+    id: string;
+    label: string;
+    enabled: boolean;
+    generate_time: string;
+    publish_time: string;
+    platforms: string[];
+    language: string;
+    style: string;
+  }>;
+  queued_count: number;
+  completed_count: number;
+  queued: PipelineQueueItem[];
+  completed: PipelineCompletedItem[];
+}
+
 export interface IntelligenceOverview {
   latest_run: IntelligenceRun | null;
   recent_runs?: IntelligenceRun[];
+  pipeline_queue?: PipelineQueueResponse;
   evolutions: SkillEvolutionItem[];
   brands: CompetitorBrand[];
   auto_evolve_mode: string;
@@ -253,6 +350,11 @@ export interface HookItem {
 export interface TopicItem {
   id: number;
   topic: string;
+  title?: string;
+  hook_text?: string;
+  script_outline?: string;
+  source_run_id?: number | null;
+  queue_order?: number;
   niche: string;
   status: string;
   language: string;

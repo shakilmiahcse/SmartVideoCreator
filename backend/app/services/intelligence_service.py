@@ -716,7 +716,11 @@ async def execute_three_day_intelligence(
             '"gap_score":0-100,'
             '"own_vs_brand_insight":"1 sharp sentence comparing own performance vs growing brands",'
             '"winning_patterns":["short pattern 1","short pattern 2","short pattern 3"],'
-            '"topic_hooks":[{"topic":"brand-relevant topic 1","hook":"matching 2s hook 1"},{"topic":"topic 2","hook":"matching hook 2"},{"topic":"topic 3","hook":"matching hook 3"}],'
+            '"topic_hooks":['
+            '{"title":"punchy short title 1 (<=55 chars)","topic":"brand-relevant topic 1","hook":"matching 2s hook 1","script_beats":["01 Hook: spoken opening line","02 Problem: real audience pain","03 Fix: actionable step","04 Proof: real result","05 CTA: natural closing invite"],"cta_keyword":"GUIDE"},'
+            '{"title":"punchy short title 2","topic":"brand-relevant topic 2","hook":"matching 2s hook 2","script_beats":["01 Hook: ...","02 Problem: ...","03 Fix: ...","04 Proof: ...","05 CTA: ..."],"cta_keyword":"GUIDE"},'
+            '{"title":"punchy short title 3","topic":"brand-relevant topic 3","hook":"matching 2s hook 3","script_beats":["01 Hook: ...","02 Problem: ...","03 Fix: ...","04 Proof: ...","05 CTA: ..."],"cta_keyword":"GUIDE"}'
+            '],'
             '"lesson":"1 concrete repeatable lesson",'
             '"skill_evolution":{"action":"update"|"create","target_skill_id":"id or empty","skill_name":"short name","new_instruction":"concise actionable rule <= 160 chars","reason":"why this improves reach"}'
             "}"
@@ -726,10 +730,11 @@ async def execute_three_day_intelligence(
             settings,
             system_prompt,
             user_prompt,
-            max_tokens=900,
+            max_tokens=1650,
             agent_role="analytics",
         )
 
+        default_cta = (settings.get("default_cta_keyword") or "GUIDE").strip() or "GUIDE"
         if not isinstance(parsed, dict) or not parsed.get("lesson"):
             # Built-in 0-token local dual-intelligence fallback grounded in active Brand Kit
             top_brand_handle = top_brand_outliers[0]["account_handle"] if top_brand_outliers else "@TopNicheBrand"
@@ -746,31 +751,85 @@ async def execute_three_day_intelligence(
                 "topic_hooks": (
                     [
                         {
+                            "title": f"{brand_label}: যে ১টি ভুলে সময় ও খরচ দ্বিগুণ হচ্ছে",
                             "topic": f"{brand_label}: কাস্টমারদের যে ১টি ভুলে সময় ও খরচ দ্বিগুণ হচ্ছে",
                             "hook": f"{niche}-এ কাজ করতে গিয়ে আপনিও কি এই ১টি ভুলে প্রতিদিন সময় নষ্ট করছেন?",
+                            "script_beats": [
+                                f"০১ হুক: {niche}-এ কাজ করতে গিয়ে আপনিও কি এই ১টি ভুলে প্রতিদিন সময় নষ্ট করছেন?",
+                                f"০২ সমস্যা: বেশিরভাগ টিম ম্যানুয়াল ও অগোছালো ধাপে ঘণ্টার পর ঘণ্টা নষ্ট করে।",
+                                f"০৩ সমাধান: কাজের শুরুতেই মূল বটলনেক আলাদা করে একটি সহজ চেকলিস্ট চালু করুন।",
+                                f"০৪ প্রমাণ: এতে ভুল কমে, ডেলিভারি দ্রুত হয় এবং {brand_label}-এর মতো পরিষ্কার রেজাল্ট মেলে।",
+                                f"০৫ CTA: সম্পূর্ণ গাইড পেতে সেভ করুন এবং কমেন্টে লিখুন {default_cta}।",
+                            ],
+                            "cta_keyword": default_cta,
                         },
                         {
+                            "title": f"স্মার্ট টিমগুলো কীভাবে {niche} সহজ করে নিচ্ছে",
                             "topic": f"স্মার্ট প্রতিষ্ঠানগুলো কীভাবে {niche} সহজ করে নিচ্ছে ({brand_label} গাইড)",
                             "hook": f"{top_brand_handle}-এর মতো সেরা ব্র্যান্ডগুলো কীভাবে অর্ধেক সময়ে দ্বিগুণ রেজাল্ট আনে দেখুন।",
+                            "script_beats": [
+                                f"০১ হুক: {top_brand_handle}-এর মতো সেরা ব্র্যান্ডগুলো কীভাবে অর্ধেক সময়ে দ্বিগুণ রেজাল্ট আনে দেখুন।",
+                                "০২ সমস্যা: সবাই শুধু বেশি কাজ করতে চায়, কিন্তু সঠিক সিস্টেম ছাড়া গ্রোথ আটকে থাকে।",
+                                f"০৩ সমাধান: ৩ ধাপে রুটিন কাজ স্ট্যান্ডার্ডাইজ করুন ও প্রতি সপ্তাহের ডেটা ট্র্যাক করুন।",
+                                f"০৪ প্রমাণ: টানা ২ সপ্তাহ ফলো করলেই টিমের স্পিড ও কাস্টমার ট্রাস্ট চোখে পড়ার মতো বাড়ে।",
+                                f"০৫ CTA: এই ফ্রেমওয়ার্কটি নিতে কমেন্টে লিখুন {default_cta}।",
+                            ],
+                            "cta_keyword": default_cta,
                         },
                         {
+                            "title": f"৩ ধাপে প্রতিদিনের ঝামেলা কমানোর বাস্তব ফর্মুলা",
                             "topic": f"{brand_label} ইনসাইট: ৩ ধাপে প্রতিদিনের ঝামেলা কমানোর বাস্তব ফর্মুলা",
-                            "hook": f"কাজ বারবার আটকে যাচ্ছে? আজ থেকেই এই ৩ ধাপের সহজ নিয়মটা শুরু করুন।",
+                            "hook": "কাজ বারবার আটকে যাচ্ছে? আজ থেকেই এই ৩ ধাপের সহজ নিয়মটা শুরু করুন।",
+                            "script_beats": [
+                                "০১ হুক: কাজ বারবার আটকে যাচ্ছে? আজ থেকেই এই ৩ ধাপের সহজ নিয়মটা শুরু করুন।",
+                                "০২ সমস্যা: ছোট ছোট রিপিটেড ভুল জমতে জমতে পুরো সপ্তাহের প্ল্যান নষ্ট করে।",
+                                f"০৩ সমাধান: প্রতিদিন সকালে ১টি মূল প্রায়োরিটি ঠিক করে {niche}-এর স্মার্ট রুল ফলো করুন।",
+                                "০৪ প্রমাণ: আগের চেয়ে কম চাপে নিয়মিত ও নির্ভুল আউটপুট পাওয়া সম্ভব হয়।",
+                                f"০৫ CTA: ভিডিওটি সেভ রাখুন আর চেকলিস্টের জন্য কমেন্টে লিখুন {default_cta}।",
+                            ],
+                            "cta_keyword": default_cta,
                         },
                     ]
                     if language == "bn"
                     else [
                         {
+                            "title": f"The #1 Hidden Bottleneck in {niche}",
                             "topic": f"{brand_label}: The #1 Hidden Bottleneck Costing Teams Time in {niche}",
                             "hook": f"Most organizations in {niche} lose hours every week to this one fixable mistake.",
+                            "script_beats": [
+                                f"01 Hook: Most organizations in {niche} lose hours every week to this one fixable mistake.",
+                                "02 Problem: Teams repeat manual checks without realizing where delays quietly pile up.",
+                                f"03 Fix: Standardize the first handoff step and track one clear daily outcome metric.",
+                                f"04 Proof: Teams that apply this see cleaner handoffs and faster execution within days.",
+                                f"05 CTA: Save this breakdown and comment {default_cta} for the practical checklist.",
+                            ],
+                            "cta_keyword": default_cta,
                         },
                         {
+                            "title": f"3-Step {niche} System High-Growth Teams Use",
                             "topic": f"3-Step {niche} System High-Growth Teams Use ({brand_label} Breakdown)",
                             "hook": f"Why top teams like {top_brand_handle} get {top_mult:.1f}x faster results with less effort.",
+                            "script_beats": [
+                                f"01 Hook: Why top teams like {top_brand_handle} get {top_mult:.1f}x faster results with less effort.",
+                                "02 Problem: Working harder on broken workflows only multiplies stress, not output.",
+                                f"03 Fix: Audit repetitive steps, build one repeatable template, and review weekly wins.",
+                                f"04 Proof: Consistent systems let {brand_label} audiences scale reliably without chaos.",
+                                f"05 CTA: Comment {default_cta} below and we'll share the 3-step blueprint.",
+                            ],
+                            "cta_keyword": default_cta,
                         },
                         {
+                            "title": f"Before vs After: Solving Daily Chaos in {niche}",
                             "topic": f"Before vs After: Solving Real Daily Problems in {niche}",
                             "hook": "Stop wasting effort on manual chaos — show the clear result in second 1.",
+                            "script_beats": [
+                                "01 Hook: Stop wasting effort on manual chaos — show the clear result in second 1.",
+                                "02 Problem: Scattered processes leave clients waiting and teams constantly firefighting.",
+                                f"03 Fix: Replace guesswork with one transparent workflow everyone on the team can follow.",
+                                "04 Proof: Before: missed follow-ups. After: predictable delivery and stronger client trust.",
+                                f"05 CTA: Save for your team and comment {default_cta} to get the starter sheet.",
+                            ],
+                            "cta_keyword": default_cta,
                         },
                     ]
                 ),
@@ -814,35 +873,91 @@ async def execute_three_day_intelligence(
         pair_score = round(max(16.0, top_mult or 16.0), 1)
 
         raw_pairs = parsed.get("topic_hooks") or []
-        pairs: List[Tuple[str, str]] = []
+        script_blueprints: List[Dict[str, Any]] = []
         if isinstance(raw_pairs, list) and raw_pairs:
             for item in raw_pairs[:3]:
                 if isinstance(item, dict):
                     tp_s = str(item.get("topic") or "").strip()
                     hk_s = str(item.get("hook") or "").strip()
+                    tt_s = str(item.get("title") or "").strip() or tp_s[:55]
+                    beats = [
+                        str(b).strip()
+                        for b in (item.get("script_beats") or item.get("beats") or [])
+                        if str(b).strip()
+                    ]
+                    cta_s = str(item.get("cta_keyword") or default_cta).strip() or default_cta
                     if tp_s or hk_s:
-                        pairs.append((tp_s, hk_s))
-        if not pairs:
+                        script_blueprints.append(
+                            {
+                                "title": tt_s[:80],
+                                "topic": tp_s or tt_s,
+                                "hook": hk_s,
+                                "script_beats": beats[:6],
+                                "cta_keyword": cta_s[:24],
+                            }
+                        )
+        if not script_blueprints:
             r_topics = [str(t).strip() for t in (parsed.get("new_topics") or [])[:3] if str(t).strip()]
             r_hooks = [str(h).strip() for h in (parsed.get("new_hooks") or [])[:3] if str(h).strip()]
             for i in range(max(len(r_topics), len(r_hooks))):
-                pairs.append((r_topics[i] if i < len(r_topics) else "", r_hooks[i] if i < len(r_hooks) else ""))
+                tp_s = r_topics[i] if i < len(r_topics) else ""
+                hk_s = r_hooks[i] if i < len(r_hooks) else ""
+                if tp_s or hk_s:
+                    script_blueprints.append(
+                        {
+                            "title": (tp_s or hk_s)[:65],
+                            "topic": tp_s or hk_s,
+                            "hook": hk_s,
+                            "script_beats": [],
+                            "cta_keyword": default_cta,
+                        }
+                    )
 
-        for tp_s, hk_s in pairs:
+        generated_scripts_log: List[Dict[str, Any]] = []
+        for idx, bp in enumerate(script_blueprints):
+            tp_s = bp["topic"]
+            tt_s = bp["title"] or tp_s[:55]
+            hk_s = bp["hook"]
+            beats = bp["script_beats"]
+            cta_s = bp["cta_keyword"]
+            # Slight descending priority score so items preserve exact #1, #2, #3 order in pipeline
+            item_score = round(pair_score + max(0.0, (len(script_blueprints) - idx) * 0.1), 1)
+            outline_json = json.dumps({"beats": beats, "cta_keyword": cta_s}, ensure_ascii=False)
+
+            topic_id: Optional[int] = None
+            hook_id: Optional[int] = None
+
             if tp_s:
                 dup = conn.execute(
                     "SELECT id FROM content_map WHERE user_id = ? AND workspace_id = ? AND topic = ?",
                     (user_id, workspace_id, tp_s),
                 ).fetchone()
                 if not dup:
+                    cur_t = conn.execute(
+                        """
+                        INSERT INTO content_map (
+                            user_id, workspace_id, topic, title, hook_text, script_outline,
+                            source_run_id, queue_order, niche, status, language, outlier_score, notes, created_at
+                        )
+                        VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, 'not_yet', ?, ?, 'Dual Analytics · Brand-Aligned', ?)
+                        """,
+                        (user_id, workspace_id, tp_s, tt_s, hk_s, outline_json, run_id, niche, language, item_score, now),
+                    )
+                    topic_id = int(cur_t.lastrowid)
+                    added_topics += 1
+                else:
+                    topic_id = int(dup["id"])
                     conn.execute(
                         """
-                        INSERT INTO content_map (user_id, workspace_id, topic, niche, status, language, outlier_score, notes, created_at)
-                        VALUES (?, ?, ?, ?, 'not_yet', ?, ?, 'Dual Analytics · Brand-Aligned', ?)
+                        UPDATE content_map
+                        SET title = COALESCE(NULLIF(?, ''), title),
+                            hook_text = COALESCE(NULLIF(?, ''), hook_text),
+                            script_outline = CASE WHEN ? != '' THEN ? ELSE script_outline END,
+                            source_run_id = COALESCE(source_run_id, ?)
+                        WHERE id = ?
                         """,
-                        (user_id, workspace_id, tp_s, niche, language, pair_score, now),
+                        (tt_s, hk_s, outline_json, outline_json, run_id, topic_id),
                     )
-                    added_topics += 1
             if hk_s:
                 hk_cat = f"Pair: {tp_s[:52]}" if tp_s else "Dual-Loop A/B"
                 dup = conn.execute(
@@ -850,14 +965,32 @@ async def execute_three_day_intelligence(
                     (user_id, workspace_id, hk_s),
                 ).fetchone()
                 if not dup:
-                    conn.execute(
+                    cur_h = conn.execute(
                         """
                         INSERT INTO hook_bank (user_id, workspace_id, hook_text, category, language, outlier_multiplier, is_winner, created_at)
                         VALUES (?, ?, ?, ?, ?, ?, 1, ?)
                         """,
-                        (user_id, workspace_id, hk_s, hk_cat, language, pair_score, now),
+                        (user_id, workspace_id, hk_s, hk_cat, language, item_score, now),
                     )
+                    hook_id = int(cur_h.lastrowid)
                     added_hooks += 1
+                else:
+                    hook_id = int(dup["id"])
+
+            generated_scripts_log.append(
+                {
+                    "order": idx + 1,
+                    "topic_id": topic_id,
+                    "hook_id": hook_id,
+                    "title": tt_s,
+                    "topic": tp_s,
+                    "hook": hk_s,
+                    "script_beats": beats,
+                    "cta_keyword": cta_s,
+                    "language": language,
+                    "outlier_score": item_score,
+                }
+            )
 
         lesson_txt = str(parsed.get("lesson") or "").strip()
         if lesson_txt:
@@ -973,8 +1106,8 @@ async def execute_three_day_intelligence(
             for o in top_brand_outliers
         ]
 
-        generated_topics_log = [tp for tp, _ in pairs if tp]
-        generated_hooks_log = [hk for _, hk in pairs if hk]
+        generated_topics_log = [g["topic"] for g in generated_scripts_log if g.get("topic")]
+        generated_hooks_log = [g["hook"] for g in generated_scripts_log if g.get("hook")]
 
         summary = {
             "connected_sources": connected_sources,
@@ -1002,6 +1135,7 @@ async def execute_three_day_intelligence(
             ],
             "generated_topics": generated_topics_log,
             "generated_hooks": generated_hooks_log,
+            "generated_scripts": generated_scripts_log,
         }
 
         _update_run(
@@ -1034,12 +1168,94 @@ async def execute_three_day_intelligence(
         return {"run_id": run_id, "status": "failed", "error": err_msg}
 
 
+def _enrich_run_generated_scripts(
+    run_dict: Dict[str, Any],
+    pipeline_by_topic_id: Dict[int, Dict[str, Any]],
+    pipeline_by_topic_text: Dict[str, Dict[str, Any]],
+    completed_by_topic_id: Dict[int, Dict[str, Any]],
+    completed_by_topic_text: Dict[str, Dict[str, Any]],
+) -> None:
+    """
+    Ensures every intelligence run's `summary.generated_scripts` is populated (even for legacy runs
+    that only logged `generated_topics` + `generated_hooks`) and enriched with LIVE pipeline position
+    or linked rendered reel status!
+    """
+    summary = run_dict.get("summary")
+    if not isinstance(summary, dict):
+        return
+
+    raw_scripts = summary.get("generated_scripts")
+    scripts: List[Dict[str, Any]] = []
+    if isinstance(raw_scripts, list) and raw_scripts:
+        scripts = [dict(s) for s in raw_scripts if isinstance(s, dict)]
+    else:
+        g_topics = summary.get("generated_topics") or []
+        g_hooks = summary.get("generated_hooks") or []
+        for idx in range(max(len(g_topics), len(g_hooks))):
+            tp = str(g_topics[idx]).strip() if idx < len(g_topics) else ""
+            hk = str(g_hooks[idx]).strip() if idx < len(g_hooks) else ""
+            if tp or hk:
+                scripts.append(
+                    {
+                        "order": idx + 1,
+                        "topic_id": None,
+                        "hook_id": None,
+                        "title": tp[:65] if tp else hk[:65],
+                        "topic": tp,
+                        "hook": hk,
+                        "script_beats": [],
+                        "cta_keyword": "GUIDE",
+                    }
+                )
+
+    for idx, sc in enumerate(scripts):
+        sc.setdefault("order", idx + 1)
+        tid = sc.get("topic_id")
+        tkey = (sc.get("topic") or "").strip().lower()
+        q_match = (pipeline_by_topic_id.get(int(tid)) if tid else None) or (pipeline_by_topic_text.get(tkey) if tkey else None)
+        c_match = (completed_by_topic_id.get(int(tid)) if tid else None) or (completed_by_topic_text.get(tkey) if tkey else None)
+
+        if q_match:
+            sc["pipeline_status"] = "queued"
+            sc["pipeline_position"] = q_match["position"]
+            sc["estimated_date"] = q_match.get("estimated_date", "")
+            sc["estimated_generate_time"] = q_match.get("estimated_generate_time", "")
+            sc["estimated_publish_time"] = q_match.get("estimated_publish_time", "")
+            if not sc.get("topic_id"):
+                sc["topic_id"] = q_match["id"]
+            if not sc.get("hook") and q_match.get("hook"):
+                sc["hook"] = q_match["hook"]
+            if not sc.get("script_beats") and q_match.get("script_beats"):
+                sc["script_beats"] = q_match["script_beats"]
+        elif c_match:
+            sc["pipeline_status"] = "made"
+            sc["pipeline_position"] = None
+            sc["linked_reel"] = c_match.get("linked_reel")
+            if not sc.get("topic_id"):
+                sc["topic_id"] = c_match["id"]
+            if not sc.get("script_beats") and c_match.get("script_beats"):
+                sc["script_beats"] = c_match["script_beats"]
+        else:
+            sc["pipeline_status"] = "archived"
+            sc["pipeline_position"] = None
+
+    summary["generated_scripts"] = scripts
+
+
 def get_intelligence_overview(user_id: int, workspace_id: int) -> Dict[str, Any]:
-    """Returns latest + recent intelligence runs, skill evolution history, and tracked growing brands."""
+    """Returns latest + recent intelligence runs, live ordered script pipeline, skill evolution history, and tracked growing brands."""
+    from app.services.content_selector_service import get_script_pipeline_queue
+
     settings = get_all_settings(raw=True, user_id=user_id)
+    pipeline_queue = get_script_pipeline_queue(user_id, workspace_id, settings)
+    q_by_id = {int(it["id"]): it for it in pipeline_queue["queued"]}
+    q_by_text = {(it.get("topic") or "").strip().lower(): it for it in pipeline_queue["queued"] if it.get("topic")}
+    c_by_id = {int(it["id"]): it for it in pipeline_queue["completed"]}
+    c_by_text = {(it.get("topic") or "").strip().lower(): it for it in pipeline_queue["completed"] if it.get("topic")}
+
     conn = get_connection()
     run_rows = conn.execute(
-        "SELECT * FROM intelligence_runs WHERE user_id = ? AND workspace_id = ? ORDER BY id DESC LIMIT 8",
+        "SELECT * FROM intelligence_runs WHERE user_id = ? AND workspace_id = ? ORDER BY id DESC LIMIT 15",
         (user_id, workspace_id),
     ).fetchall()
     evo_rows = conn.execute(
@@ -1059,6 +1275,7 @@ def get_intelligence_overview(user_id: int, workspace_id: int) -> Dict[str, Any]
             d["summary"] = json.loads(d.pop("summary_json") or "{}")
         except Exception:
             d["summary"] = {}
+        _enrich_run_generated_scripts(d, q_by_id, q_by_text, c_by_id, c_by_text)
         recent_runs.append(d)
 
     latest = recent_runs[0] if recent_runs else None
@@ -1066,6 +1283,7 @@ def get_intelligence_overview(user_id: int, workspace_id: int) -> Dict[str, Any]
     return {
         "latest_run": latest,
         "recent_runs": recent_runs,
+        "pipeline_queue": pipeline_queue,
         "evolutions": [dict(r) for r in evo_rows],
         "brands": _parse_competitor_brands(settings),
         "auto_evolve_mode": settings.get("skill_auto_evolve_mode") or "auto_apply",

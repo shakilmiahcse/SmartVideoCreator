@@ -43,6 +43,7 @@ interface Props {
   theme: 'dark' | 'light';
   selectedReelId: number | null;
   prefillTopic?: string;
+  prefillHook?: string;
   prefillSchedule?: { date: string; time: string; mode: 'autopilot' | 'direct_upload'; nonce: number } | null;
   langUI: 'en' | 'bn';
   onSelectReel: (id: number | null) => void;
@@ -134,6 +135,7 @@ export const ReelStudioView: React.FC<Props> = ({
   theme,
   selectedReelId,
   prefillTopic,
+  prefillHook,
   prefillSchedule,
   langUI,
   onSelectReel,
@@ -193,6 +195,10 @@ export const ReelStudioView: React.FC<Props> = ({
   useEffect(() => {
     if (prefillTopic) setTopic(prefillTopic);
   }, [prefillTopic]);
+
+  useEffect(() => {
+    if (prefillHook !== undefined) setCustomHook(prefillHook);
+  }, [prefillHook]);
 
   useEffect(() => {
     if (!prefillSchedule) return;

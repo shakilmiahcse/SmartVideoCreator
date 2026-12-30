@@ -8,6 +8,7 @@ import type {
   IntelligenceOverview,
   IntelligenceRun,
   LessonItem,
+  PipelineQueueResponse,
   ProviderCatalogEntry,
   ReelItem,
   ReelScene,
@@ -223,6 +224,12 @@ export const api = {
 
   // 3-Day Dual-Analytics & Hermes Skill Evolution
   getIntelligenceOverview: () => request<IntelligenceOverview>('/api/intelligence/overview'),
+  getScriptPipeline: () => request<PipelineQueueResponse>('/api/intelligence/pipeline'),
+  reorderPipelineTopic: (topicId: number, action: 'top' | 'up' | 'down') =>
+    request<{ ok: boolean; pipeline: PipelineQueueResponse }>(
+      `/api/intelligence/pipeline/${topicId}/reorder`,
+      { method: 'POST', body: JSON.stringify({ action }) }
+    ),
   startIntelligenceRun: () => request<{ run_id: number; status: string }>('/api/intelligence/run', { method: 'POST' }),
   getIntelligenceRun: (runId: number) => request<IntelligenceRun>(`/api/intelligence/runs/${runId}`),
   saveCompetitorBrands: (brands: CompetitorBrand[]) =>

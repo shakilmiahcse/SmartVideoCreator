@@ -415,6 +415,7 @@ async def generate_reel_script(
     style: str,
     lessons: List[str],
     cta_keyword: str,
+    planned_beats: Optional[List[str]] = None,
 ) -> Tuple[Dict[str, Any], str]:
     lang_label = (
         "Natural Spoken Bengali (Dhaka/Bangladesh conversational creator Bangla — crisp, energetic, human, NEVER robotic or stiff textbook translation; keep natural business terms like Dashboard/Billing/Report where real speakers use them)"
@@ -422,6 +423,13 @@ async def generate_reel_script(
         else "Punchy Conversational English (top short-form creator storytelling rhythm — crisp, specific, zero corporate fluff)"
     )
     lessons_block = "\n".join(f"- {l}" for l in lessons[:12]) or "- Keep pacing fast and clear."
+    planned_block = (
+        "\nPlanned Script Blueprint from Smart Analysis (expand these exact beats faithfully into the scenes):\n"
+        + "\n".join(f"- {b}" for b in (planned_beats or [])[:6])
+        + "\n"
+        if planned_beats
+        else ""
+    )
     scene_count = max(3, min(8, int(settings.get("scene_count") or 5)))
     brand_tone = settings.get("brand_tone") or "Punchy, high-retention creator educator"
     target_audience = settings.get("target_audience") or "Creators, founders & AI automation builders"
@@ -483,7 +491,7 @@ Brand Knowledge Sources & Reference Facts (ground your script in these):
 
 Lessons learned from past reels (MUST apply):
 {lessons_block}
-
+{planned_block}
 Return strictly this JSON structure:
 {{
   "title": "Short punchy title (max 55 chars)",

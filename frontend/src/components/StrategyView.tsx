@@ -31,7 +31,7 @@ interface Props {
   theme: 'dark' | 'light';
   langUI: 'en' | 'bn';
   onRefreshAll: () => void;
-  onGenerateFromTopic: (topic: string) => void;
+  onGenerateFromTopic: (topic: string, hook?: string) => void;
 }
 
 export const StrategyView: React.FC<Props> = ({
@@ -633,16 +633,35 @@ export const StrategyView: React.FC<Props> = ({
                     <Zap className="h-3.5 w-3.5" />
                     <span>Up Next ({pendingTopics.length})</span>
                   </span>
-                  {pendingTopics.map((t) => (
-                    <div key={t.id} className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-[#10141F] p-3">
-                      <div className="min-w-0">
-                        <div className="truncate text-xs font-bold text-white">{t.topic}</div>
-                        <div className="mt-0.5 text-[10px] text-slate-400">
-                          {t.language === 'bn' ? 'বাংলা' : 'EN'} · {t.outlier_score}×
+                  {pendingTopics.map((t, idx) => (
+                    <div key={t.id} className="flex items-start justify-between gap-2.5 rounded-xl border border-slate-800 bg-[#10141F] p-3">
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={`rounded px-1.5 py-0.5 font-mono text-[9.5px] font-black ${
+                              idx === 0 ? 'bg-[#C8FF00] text-slate-950' : 'bg-slate-800 text-slate-300'
+                            }`}
+                          >
+                            #{idx + 1}{idx === 0 ? ' NEXT' : ''}
+                          </span>
+                          <span className="text-[10px] text-slate-400">
+                            {t.language === 'bn' ? 'বাংলা' : 'EN'} · {t.outlier_score}×
+                          </span>
+                          {t.source_run_id ? (
+                            <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[9.5px] font-bold text-sky-400">
+                              Analysis #{t.source_run_id}
+                            </span>
+                          ) : null}
                         </div>
+                        <div className="text-xs font-bold text-white leading-snug">{t.title || t.topic}</div>
+                        {t.hook_text && (
+                          <div className="text-[11px] text-slate-400 line-clamp-2">
+                            Hook: “{t.hook_text}”
+                          </div>
+                        )}
                       </div>
                       <button
-                        onClick={() => onGenerateFromTopic(t.topic)}
+                        onClick={() => onGenerateFromTopic(t.topic, t.hook_text || undefined)}
                         className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#C8FF00] px-2.5 py-1.5 text-[11px] font-bold text-slate-950 cursor-pointer"
                       >
                         <Film className="h-3 w-3" /> Create

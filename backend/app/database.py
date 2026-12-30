@@ -500,6 +500,11 @@ MYSQL_TABLES_DDL = [
         user_id INT NOT NULL DEFAULT 1,
         workspace_id INT NOT NULL DEFAULT 1,
         topic TEXT NOT NULL,
+        title VARCHAR(255) NOT NULL DEFAULT '',
+        hook_text TEXT NULL,
+        script_outline LONGTEXT NULL,
+        source_run_id INT NULL,
+        queue_order INT NOT NULL DEFAULT 0,
         niche VARCHAR(160) NOT NULL DEFAULT 'AI Automation & Tech',
         status VARCHAR(32) NOT NULL DEFAULT 'not_yet',
         language VARCHAR(16) NOT NULL DEFAULT 'en',
@@ -688,6 +693,20 @@ def init_db() -> None:
     if is_mysql():
         for ddl in MYSQL_TABLES_DDL:
             cur.execute(ddl)
+        # Safe idempotent MySQL column migrations for existing deployments
+        for col_name, col_ddl in (
+            ("title", "VARCHAR(255) NOT NULL DEFAULT ''"),
+            ("hook_text", "TEXT NULL"),
+            ("script_outline", "LONGTEXT NULL"),
+            ("source_run_id", "INT NULL"),
+            ("queue_order", "INT NOT NULL DEFAULT 0"),
+        ):
+            chk = cur.execute(
+                "SELECT COUNT(*) AS cnt FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'content_map' AND COLUMN_NAME = ?",
+                (MYSQL_DATABASE, col_name),
+            ).fetchone()
+            if chk and int(chk[0]) == 0:
+                cur.execute(f"ALTER TABLE content_map ADD COLUMN {col_name} {col_ddl}")
     else:
         cur.executescript(
             """
@@ -899,6 +918,12 @@ def init_db() -> None:
         _ensure_col("reels", "bgm_mood", "TEXT NOT NULL DEFAULT 'tech_pulse'")
         _ensure_col("reels", "bgm_volume", "REAL NOT NULL DEFAULT 0.14")
         _ensure_col("reels", "metrics_synced_at", "TEXT NOT NULL DEFAULT ''")
+
+        _ensure_col("content_map", "title", "TEXT NOT NULL DEFAULT ''")
+        _ensure_col("content_map", "hook_text", "TEXT NOT NULL DEFAULT ''")
+        _ensure_col("content_map", "script_outline", "TEXT NOT NULL DEFAULT ''")
+        _ensure_col("content_map", "source_run_id", "INTEGER DEFAULT NULL")
+        _ensure_col("content_map", "queue_order", "INTEGER NOT NULL DEFAULT 0")
 
     key_col = "`key`" if is_mysql() else "key"
 

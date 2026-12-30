@@ -46,9 +46,20 @@ interface Props {
   theme: 'dark' | 'light';
   langUI: 'en' | 'bn';
   onRefreshAll: () => void;
+  onGenerateFromTopic?: (topic: string, hook?: string) => void;
+  onOpenReel?: (reelId: number) => void;
 }
 
-export const AnalyticsView: React.FC<Props> = ({ reels, lessons, settingsMap, theme, langUI, onRefreshAll }) => {
+export const AnalyticsView: React.FC<Props> = ({
+  reels,
+  lessons,
+  settingsMap,
+  theme,
+  langUI,
+  onRefreshAll,
+  onGenerateFromTopic,
+  onOpenReel,
+}) => {
   const swal = useSwal();
   const isLight = theme === 'light';
   const configuredHit = settingsMap.hit_threshold_views || '50000';
@@ -231,7 +242,13 @@ export const AnalyticsView: React.FC<Props> = ({ reels, lessons, settingsMap, th
   return (
     <div className="space-y-5 animate-fade-up">
       {/* 1. ANIMATED VISUAL 5-STAGE SMART GROWTH HUB */}
-      <IntelligenceEvolutionHub theme={theme} langUI={langUI} onCompleted={onRefreshAll} />
+      <IntelligenceEvolutionHub
+        theme={theme}
+        langUI={langUI}
+        onCompleted={onRefreshAll}
+        onCreateFromScript={onGenerateFromTopic}
+        onOpenReel={onOpenReel}
+      />
 
       {/* 2. 4 BIG GLANCEABLE KPI CARDS */}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">

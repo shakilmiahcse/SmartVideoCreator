@@ -981,6 +981,40 @@ async def api_intelligence_overview(
     return get_intelligence_overview(user["id"], ws_id)
 
 
+class PipelineReorderInput(BaseModel):
+    action: str = "top"  # top | up | down
+
+
+@app.get("/api/intelligence/pipeline")
+async def api_intelligence_pipeline(
+    request: Request,
+    user: Dict[str, Any] = Depends(require_approved_user),
+) -> Dict[str, Any]:
+    from app.services.content_selector_service import get_script_pipeline_queue
+
+    ws_id = _get_workspace_id(request, user)
+    settings = get_all_settings(raw=True, user_id=user["id"])
+    return get_script_pipeline_queue(user["id"], ws_id, settings)
+
+
+@app.post("/api/intelligence/pipeline/{topic_id}/reorder")
+async def api_intelligence_pipeline_reorder(
+    topic_id: int,
+    body: PipelineReorderInput,
+    request: Request,
+    user: Dict[str, Any] = Depends(require_approved_user),
+) -> Dict[str, Any]:
+    from app.services.content_selector_service import reorder_pipeline_topic
+
+    ws_id = _get_workspace_id(request, user)
+    settings = get_all_settings(raw=True, user_id=user["id"])
+    act = body.action if body.action in ("top", "up", "down") else "top"
+    res = reorder_pipeline_topic(user["id"], ws_id, topic_id, settings, action=act)
+    if not res.get("ok"):
+        raise HTTPException(status_code=404, detail=res.get("message", "Could not reorder pipeline item"))
+    return res
+
+
 @app.post("/api/intelligence/run")
 async def api_intelligence_run(
     request: Request,
@@ -2768,6 +2802,7 @@ async def generate_reel(
         settings=settings,
         req_hook=req.custom_hook or "",
         req_hook_id=req.hook_id,
+        topic_row_id=used_topic_id,
     )
 
     conn = get_connection()

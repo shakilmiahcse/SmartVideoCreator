@@ -100,6 +100,7 @@ export default function App() {
   const [schedulerStatus, setSchedulerStatus] = useState<SchedulerStatus | null>(null);
   const [selectedReelId, setSelectedReelId] = useState<number | null>(null);
   const [prefillTopic, setPrefillTopic] = useState<string | undefined>(undefined);
+  const [prefillHook, setPrefillHook] = useState<string | undefined>(undefined);
   const [prefillSchedule, setPrefillSchedule] = useState<(CalendarScheduleSelection & { nonce: number }) | null>(null);
   const [loading, setLoading] = useState(false);
   const [backendError, setBackendError] = useState<string | null>(null);
@@ -352,8 +353,9 @@ export default function App() {
     setActiveTab('studio');
   };
 
-  const generateFromTopic = (topicText: string) => {
+  const generateFromTopic = (topicText: string, hookText?: string) => {
     setPrefillTopic(topicText);
+    setPrefillHook(hookText || '');
     setActiveTab('studio');
   };
 
@@ -679,6 +681,7 @@ export default function App() {
               theme={theme}
               selectedReelId={selectedReelId}
               prefillTopic={prefillTopic}
+              prefillHook={prefillHook}
               prefillSchedule={prefillSchedule}
               langUI={langUI}
               onSelectReel={setSelectedReelId}
@@ -705,7 +708,16 @@ export default function App() {
           )}
 
           {activeTab === 'analytics' && (
-            <AnalyticsView reels={reels} lessons={lessons} settingsMap={settingsMap} theme={theme} langUI={langUI} onRefreshAll={refreshAll} />
+            <AnalyticsView
+              reels={reels}
+              lessons={lessons}
+              settingsMap={settingsMap}
+              theme={theme}
+              langUI={langUI}
+              onRefreshAll={refreshAll}
+              onGenerateFromTopic={generateFromTopic}
+              onOpenReel={openReelInStudio}
+            />
           )}
 
           {activeTab === 'settings' && (

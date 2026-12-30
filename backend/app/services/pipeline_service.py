@@ -52,6 +52,18 @@ async def execute_reel_pipeline(
             (lessons_limit,),
         ).fetchall()
     lessons = [r["lesson_text"] for r in lessons_rows]
+    planned_beats: List[str] = []
+    cm_row = conn.execute(
+        "SELECT script_outline FROM content_map WHERE user_id = ? AND workspace_id = ? AND topic = ? ORDER BY id DESC LIMIT 1",
+        (reel_dict.get("user_id") or 1, reel_dict.get("workspace_id") or 1, reel_dict.get("topic") or ""),
+    ).fetchone()
+    if cm_row and (cm_row["script_outline"] or "").strip():
+        try:
+            parsed_out = json.loads(cm_row["script_outline"])
+            if isinstance(parsed_out, dict):
+                planned_beats = [str(b).strip() for b in (parsed_out.get("beats") or []) if str(b).strip()]
+        except Exception:
+            pass
     conn.close()
 
     work_dir = MEDIA_DIR / f"reel_{reel_id}"
@@ -89,6 +101,7 @@ async def execute_reel_pipeline(
             style=reel_dict["style"],
             lessons=lessons,
             cta_keyword=reel_dict["cta_keyword"],
+            planned_beats=planned_beats,
         )
         resolved_hook = (script_data.get("hook") or "").strip()
         if not resolved_hook or resolved_hook.startswith("AUTO_TAILOR::"):

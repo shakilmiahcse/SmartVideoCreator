@@ -478,10 +478,10 @@ async def scan_and_build_brand_profile(
             if not dup_t:
                 conn.execute(
                     """
-                    INSERT INTO content_map (user_id, workspace_id, topic, niche, status, language, outlier_score, notes, created_at)
-                    VALUES (?, ?, ?, ?, 'not_yet', ?, ?, 'Brand Scan · Customer-First', ?)
+                    INSERT INTO content_map (user_id, workspace_id, topic, title, hook_text, niche, status, language, outlier_score, notes, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, 'not_yet', ?, ?, 'Brand Scan · Customer-First', ?)
                     """,
-                    (user_id, workspace_id, ts, niche, language, score_val, now),
+                    (user_id, workspace_id, ts, ts[:65], hs, niche, language, score_val, now),
                 )
                 added_topics += 1
 

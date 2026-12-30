@@ -1,19 +1,26 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Activity,
+  ArrowDown,
+  ArrowRight,
   ArrowUpRight,
   Award,
+  CalendarClock,
   CheckCircle2,
   Cpu,
+  ExternalLink,
   FileText,
   Filter,
+  Flame,
   Globe,
   Layers,
+  ListOrdered,
   Loader2,
   Play,
   Plus,
   Radio,
   RotateCcw,
+  Sparkles,
   TrendingUp,
   X,
   XCircle,
@@ -22,18 +29,23 @@ import {
 import { api } from '../../api';
 import type {
   CompetitorBrand,
+  GeneratedScriptItem,
   IntelligenceOverview,
   IntelligenceRun,
   IntelligenceStage,
+  PipelineQueueResponse,
   SkillEvolutionItem,
 } from '../../types';
 import { DetailModal } from './DetailModal';
+import { ScriptPipelineModal, ScriptPipelineRail } from './ScriptPipelineBoard';
 import { useSwal } from './SweetAlert';
 
 interface Props {
   theme: 'dark' | 'light';
   langUI: 'en' | 'bn';
   onCompleted?: () => void;
+  onCreateFromScript?: (topic: string, hook?: string) => void;
+  onOpenReel?: (reelId: number) => void;
 }
 
 const DEFAULT_STAGES: IntelligenceStage[] = [
@@ -91,13 +103,23 @@ const MiniRing: React.FC<{
   );
 };
 
-export const IntelligenceEvolutionHub: React.FC<Props> = ({ theme, langUI, onCompleted }) => {
+export const IntelligenceEvolutionHub: React.FC<Props> = ({
+  theme,
+  langUI,
+  onCompleted,
+  onCreateFromScript,
+  onOpenReel,
+}) => {
   const swal = useSwal();
   const isLight = theme === 'light';
   const [overview, setOverview] = useState<IntelligenceOverview | null>(null);
+  const [pipeline, setPipeline] = useState<PipelineQueueResponse | null>(null);
   const [activeRun, setActiveRun] = useState<IntelligenceRun | null>(null);
   const [running, setRunning] = useState(false);
-  const [activeModal, setActiveModal] = useState<null | 'brands' | 'skills' | 'efficiency' | 'analysis_log'>(null);
+  const [activeModal, setActiveModal] = useState<null | 'brands' | 'skills' | 'efficiency' | 'analysis_log' | 'pipeline'>(null);
+  const [pipelineFocusId, setPipelineFocusId] = useState<number | null>(null);
+  const [reorderingId, setReorderingId] = useState<number | null>(null);
+  const [logSection, setLogSection] = useState<'all' | 'scripts' | 'sources'>('all');
   const [selectedLogRunId, setSelectedLogRunId] = useState<number | null>(null);
   const [brandHandle, setBrandHandle] = useState('');
   const [brandFocus, setBrandFocus] = useState('');
@@ -108,6 +130,11 @@ export const IntelligenceEvolutionHub: React.FC<Props> = ({ theme, langUI, onCom
     try {
       const data = await api.getIntelligenceOverview();
       setOverview(data);
+      if (data.pipeline_queue) {
+        setPipeline(data.pipeline_queue);
+      } else {
+        api.getScriptPipeline().then(setPipeline).catch(() => {});
+      }
       if (data.latest_run) {
         setActiveRun(data.latest_run);
         if (data.latest_run.status === 'running') {
@@ -117,6 +144,26 @@ export const IntelligenceEvolutionHub: React.FC<Props> = ({ theme, langUI, onCom
       }
     } catch {
       // ignore initial load error
+    }
+  };
+
+  const handleReorderPipeline = async (topicId: number, action: 'top' | 'up' | 'down') => {
+    setReorderingId(topicId);
+    try {
+      const res = await api.reorderPipelineTopic(topicId, action);
+      if (res.pipeline) {
+        setPipeline(res.pipeline);
+      }
+      await loadOverview();
+      onCompleted?.();
+      swal.toast(
+        langUI === 'bn' ? 'পাইপলাইনের সিরিয়াল আপডেট হয়েছে ✓' : 'Pipeline queue order updated ✓',
+        'success'
+      );
+    } catch (err) {
+      swal.toast(err instanceof Error ? err.message : 'Reorder failed', 'danger');
+    } finally {
+      setReorderingId(null);
     }
   };
 
@@ -279,11 +326,27 @@ export const IntelligenceEvolutionHub: React.FC<Props> = ({ theme, langUI, onCom
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setPipelineFocusId(null);
+                setActiveModal('pipeline');
+              }}
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-700 bg-[#0A0D14] px-3 text-xs font-bold whitespace-nowrap text-slate-200 hover:border-[#C8FF00]/60 hover:text-[#C8FF00] cursor-pointer"
+            >
+              <ListOrdered className="h-3.5 w-3.5 text-[#C8FF00]" />
+              <span>{langUI === 'bn' ? 'স্ক্রিপ্ট পাইপলাইন' : 'Script Pipeline'}</span>
+              <span className="rounded-full bg-[#C8FF00]/15 px-1.5 py-0.5 font-mono text-[10px] font-black text-[#C8FF00]">
+                {pipeline?.queued_count ?? 0}
+              </span>
+            </button>
+
             <button
               type="button"
               onClick={() => {
                 setSelectedLogRunId(activeRun?.id || null);
+                setLogSection('all');
                 setActiveModal('analysis_log');
               }}
               className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-700 bg-[#0A0D14] px-3 text-xs font-bold whitespace-nowrap text-slate-200 hover:border-[#C8FF00]/60 hover:text-[#C8FF00] cursor-pointer"
@@ -512,8 +575,32 @@ export const IntelligenceEvolutionHub: React.FC<Props> = ({ theme, langUI, onCom
               </div>
             </div>
           )}
+
+          {/* LIVE VISUAL SCRIPT PIPELINE RAIL (#1 Next Up -> #2 -> #3) */}
+          <ScriptPipelineRail
+            pipeline={pipeline}
+            langUI={langUI}
+            onOpenPipelineModal={(focusId) => {
+              setPipelineFocusId(focusId || null);
+              setActiveModal('pipeline');
+            }}
+            onCreateNow={onCreateFromScript}
+          />
         </div>
       </div>
+
+      {/* ================= MODAL 0: FULL AUTO-PILOT SCRIPT PIPELINE ================= */}
+      <ScriptPipelineModal
+        open={activeModal === 'pipeline'}
+        onClose={() => setActiveModal(null)}
+        pipeline={pipeline}
+        langUI={langUI}
+        reorderingId={reorderingId}
+        initialFocusId={pipelineFocusId}
+        onReorder={handleReorderPipeline}
+        onCreateNow={onCreateFromScript}
+        onOpenReel={onOpenReel}
+      />
 
       {/* ================= MODAL 1: GROWING BRANDS WATCHLIST & BENCHMARK ================= */}
       <DetailModal
@@ -692,12 +779,15 @@ export const IntelligenceEvolutionHub: React.FC<Props> = ({ theme, langUI, onCom
         </div>
       </DetailModal>
 
-      {/* ================= MODAL 4: TRANSPARENT ANALYSIS EVIDENCE LOG (OWN PRIORITIES + GROWING BRANDS) ================= */}
+      {/* ================= MODAL 4: TRANSPARENT ANALYSIS LOG (GENERATED SCRIPTS + PIPELINE ORDER + SOURCES) ================= */}
       {(() => {
         const recentRuns = overview?.recent_runs || (activeRun ? [activeRun] : []);
         const logRun =
           recentRuns.find((r) => r.id === selectedLogRunId) || activeRun || recentRuns[0] || null;
         const logSum = (logRun?.summary || {}) as Record<string, any>;
+        const generatedScripts: GeneratedScriptItem[] = Array.isArray(logSum.generated_scripts)
+          ? logSum.generated_scripts
+          : [];
         const ownAnalyzed: Array<Record<string, any>> = Array.isArray(logSum.analyzed_own_reels)
           ? logSum.analyzed_own_reels
           : Array.isArray(logSum.own_top_hits)
@@ -727,200 +817,524 @@ export const IntelligenceEvolutionHub: React.FC<Props> = ({ theme, langUI, onCom
         const trackedList: Array<Record<string, any>> = Array.isArray(logSum.analyzed_brands_list)
           ? logSum.analyzed_brands_list
           : brands;
+        const liveQueue = pipeline?.queued || [];
+        const runTopicIds = new Set(
+          generatedScripts.map((s) => s.topic_id).filter((id): id is number => typeof id === 'number')
+        );
 
         return (
           <DetailModal
             open={activeModal === 'analysis_log'}
             onClose={() => setActiveModal(null)}
-            maxWidthClass="max-w-4xl"
+            maxWidthClass="max-w-5xl"
             badge="TRANSPARENT ANALYSIS LOG"
             title={
               langUI === 'bn'
-                ? 'গ্রোথ অ্যানালাইসিস লগ (নিজের প্রায়োরিটি ও গ্রোয়িং ব্র্যান্ড কন্টেন্ট)'
-                : 'Growth Analysis Log (Prioritized Own Videos & Growing Brand Content)'
+                ? 'গ্রোথ অ্যানালাইসিস লগ (জেনারেটেড স্ক্রিপ্ট, পাইপলাইন ও সোর্স)'
+                : 'Growth Analysis Log (Generated Scripts, Pipeline Order & Sources)'
             }
             subtitle={
               langUI === 'bn'
-                ? 'প্রতিটি অ্যানালাইসিস রানে আপনার কোন ভিডিওকে গুরুত্ব দেওয়া হয়েছে এবং কোন কোন গ্রোয়িং ব্র্যান্ডের কন্টেন্ট পড়া হয়েছে তা এখানে দেখুন।'
-                : 'Exact audit trail of which own videos were prioritized and which growing brand videos were analyzed.'
+                ? 'যেকোনো দিনের অ্যানালাইসিসে কী কী স্ক্রিপ্ট, টাইটেল ও হুক তৈরি হয়েছে, পাইপলাইনে কোনটার পর কোনটা আছে এবং কোন সোর্স ব্যবহার হয়েছে তা ওয়ান-বাই-ওয়ান দেখুন।'
+                : 'Inspect every script, title & hook generated by any day’s analysis, their exact pipeline sequence, and the source resources analyzed.'
             }
           >
             <div className="space-y-4">
-              {/* Recent Runs Switcher */}
-              {recentRuns.length > 0 && (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-[#0A0D14] px-3.5 py-2.5">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {recentRuns.slice(0, 5).map((r) => {
+              {/* Recent Runs / Dates Switcher + Section Tabs */}
+              <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-slate-800 bg-[#0A0D14] px-3.5 py-2.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {recentRuns.length === 0 ? (
+                    <span className="text-xs text-slate-400">
+                      {langUI === 'bn' ? 'এখনো কোনো অ্যানালাইসিস রান নেই' : 'No analysis runs yet'}
+                    </span>
+                  ) : (
+                    recentRuns.slice(0, 8).map((r) => {
                       const sel = logRun?.id === r.id;
+                      const scCnt = Array.isArray((r.summary as any)?.generated_scripts)
+                        ? (r.summary as any).generated_scripts.length
+                        : Number((r.summary as any)?.added_topics || 0);
                       return (
                         <button
                           key={r.id}
                           type="button"
                           onClick={() => setSelectedLogRunId(r.id)}
-                          className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition cursor-pointer ${
+                          className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-bold transition cursor-pointer ${
                             sel
                               ? 'border-[#C8FF00] bg-[#C8FF00]/15 text-[#C8FF00]'
                               : 'border-slate-800 bg-[#10141F] text-slate-400 hover:text-white'
                           }`}
                         >
-                          Run #{r.id} · {(r.created_at || '').slice(0, 10)}
+                          <span>Run #{r.id}</span>
+                          <span className="font-mono opacity-80">{(r.created_at || '').slice(0, 10)}</span>
+                          {scCnt > 0 && (
+                            <span
+                              className={`rounded px-1 py-0.2 font-mono text-[9.5px] font-black ${
+                                sel ? 'bg-[#C8FF00] text-slate-950' : 'bg-slate-800 text-slate-300'
+                              }`}
+                            >
+                              {scCnt}
+                            </span>
+                          )}
                         </button>
                       );
-                    })}
+                    })
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="inline-flex rounded-lg border border-slate-800 bg-[#10141F] p-0.5 text-[10.5px]">
+                    {(
+                      [
+                        { id: 'all', en: 'All', bn: 'সব' },
+                        { id: 'scripts', en: `Scripts (${generatedScripts.length})`, bn: `স্ক্রিপ্ট (${generatedScripts.length})` },
+                        { id: 'sources', en: 'Sources', bn: 'সোর্স' },
+                      ] as const
+                    ).map((t) => (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => setLogSection(t.id)}
+                        className={`rounded-md px-2.5 py-1 font-bold transition cursor-pointer ${
+                          logSection === t.id
+                            ? 'bg-[#C8FF00] text-slate-950'
+                            : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        {langUI === 'bn' ? t.bn : t.en}
+                      </button>
+                    ))}
                   </div>
                   {logRun?.engine_used && (
-                    <span className="font-mono text-[10.5px] font-bold text-sky-400">
-                      Engine: {logRun.engine_used}
+                    <span className="font-mono text-[10px] font-bold text-sky-400">
+                      {logRun.engine_used}
                     </span>
                   )}
                 </div>
-              )}
+              </div>
 
-              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                {/* BLOCK 1: OWN PRIORITIZED CONTENT */}
-                <div className="rounded-2xl border border-slate-800 bg-[#0A0D14] p-4 space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 text-xs font-extrabold text-white">
-                      <Award className="h-4 w-4 text-[#C8FF00]" />
-                      <span>
-                        {langUI === 'bn'
-                          ? `নিজের যে কন্টেন্টগুলোতে গুরুত্ব দেওয়া হয়েছে (${ownAnalyzed.length})`
-                          : `Your Prioritized Videos (${ownAnalyzed.length})`}
-                      </span>
+              {/* ================= SECTION A: GENERATED SCRIPTS, TITLES & HOOKS (ONE-BY-ONE) ================= */}
+              {(logSection === 'all' || logSection === 'scripts') && (
+                <div className="rounded-2xl border border-[#C8FF00]/30 bg-[#0A0D14] p-4 space-y-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#C8FF00]/15 text-[#C8FF00]">
+                        <Sparkles className="h-4 w-4" />
+                      </div>
+                      <div>
+                        <div className="text-xs font-extrabold text-white">
+                          {langUI === 'bn'
+                            ? `এই অ্যানালাইসিসে তৈরি স্ক্রিপ্ট, টাইটেল ও হুক (${generatedScripts.length}টি · ওয়ান বাই ওয়ান)`
+                            : `Scripts, Titles & Hooks Generated in This Analysis (${generatedScripts.length} · One-by-One)`}
+                        </div>
+                        <div className="text-[10.5px] text-slate-400">
+                          {langUI === 'bn'
+                            ? 'প্রতিটি স্ক্রিপ্টের টাইটেল, ২-সেকেন্ড হুক, ধাপে ধাপে স্ক্রিপ্ট এবং বর্তমানে পাইপলাইনে কত নম্বরে আছে তা এখানে দেখুন'
+                            : 'Each generated title, opening hook, step-by-step script outline, and its live position in the Auto-Pilot queue'}
+                        </div>
+                      </div>
                     </div>
-                    <span className="rounded-full bg-[#10141F] px-2 py-0.5 font-mono text-[10px] font-bold text-slate-300">
-                      Avg {fmtCompact(Number(logSum.own_avg_views || 0))} views
-                    </span>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPipelineFocusId(null);
+                        setActiveModal('pipeline');
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-[#C8FF00]/45 bg-[#C8FF00]/12 px-3 py-1.5 text-[11px] font-extrabold text-[#C8FF00] hover:bg-[#C8FF00] hover:text-slate-950 cursor-pointer"
+                    >
+                      <ListOrdered className="h-3.5 w-3.5" />
+                      {langUI === 'bn'
+                        ? `পূর্ণ পাইপলাইন দেখুন (${liveQueue.length})`
+                        : `Full Pipeline (${liveQueue.length})`}
+                    </button>
                   </div>
 
-                  {ownAnalyzed.length === 0 ? (
-                    <div className="rounded-xl border border-dashed border-slate-800 p-4 text-center text-xs text-slate-400">
+                  {generatedScripts.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-slate-800 bg-[#10141F]/60 p-5 text-center text-xs text-slate-400">
                       {langUI === 'bn'
-                        ? 'নতুন অ্যানালাইসিস চালালে আপনার প্রায়োরিটি ভিডিওর তালিকা এখানে জমা হবে।'
-                        : 'Run Smart Analysis to log prioritized own videos here.'}
+                        ? 'এই রানে কোনো নতুন স্ক্রিপ্ট লগ করা নেই — নতুন স্মার্ট অ্যানালাইসিস চালালে স্ক্রিপ্ট, টাইটেল ও হুক এখানে ওয়ান-বাই-ওয়ান দেখা যাবে।'
+                        : 'No generated scripts recorded for this run yet — run Smart Analysis to generate and inspect scripts one by one.'}
                     </div>
                   ) : (
-                    <div className="space-y-2.5 max-h-80 overflow-y-auto pr-1">
-                      {ownAnalyzed.map((item, idx) => {
-                        const isTop = item.priority === 'top_performer';
-                        const isLow = item.priority === 'needs_improvement';
+                    <div className="space-y-3">
+                      {generatedScripts.map((sc, idx) => {
+                        const isLast = idx === generatedScripts.length - 1;
+                        const isQueued = sc.pipeline_status === 'queued';
+                        const isMade = sc.pipeline_status === 'made';
+                        const beats = Array.isArray(sc.script_beats) ? sc.script_beats : [];
+
                         return (
-                          <div
-                            key={`${item.id}-${idx}`}
-                            className="rounded-xl border border-slate-800 bg-[#10141F] p-3 space-y-1.5"
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <span
-                                className={`rounded-md px-2 py-0.5 text-[10px] font-extrabold uppercase ${
-                                  isTop
-                                    ? 'bg-emerald-500/15 text-emerald-400'
-                                    : isLow
-                                    ? 'bg-amber-500/15 text-amber-300'
-                                    : 'bg-sky-500/15 text-sky-400'
+                          <div key={`${sc.order}-${idx}`} className="flex gap-3">
+                            {/* Vertical 1-by-1 Connector */}
+                            <div className="flex flex-col items-center pt-1">
+                              <div
+                                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 font-mono text-xs font-black ${
+                                  isQueued && sc.pipeline_position === 1
+                                    ? 'border-[#C8FF00] bg-[#C8FF00] text-slate-950'
+                                    : isMade
+                                    ? 'border-emerald-400 bg-emerald-500/20 text-emerald-400'
+                                    : 'border-sky-400/60 bg-sky-500/15 text-sky-300'
                                 }`}
                               >
-                                {isTop
-                                  ? langUI === 'bn'
-                                    ? 'সেরা পারফর্মার'
-                                    : 'TOP PRIORITY'
-                                  : isLow
-                                  ? langUI === 'bn'
-                                    ? 'উন্নতির সুযোগ'
-                                    : 'IMPROVE NEXT'
-                                  : langUI === 'bn'
-                                  ? 'বেসলাইন রিল'
-                                  : 'BASELINE'}
-                              </span>
-                              <span className="font-mono text-[11px] font-bold text-[#C8FF00]">
-                                {fmtCompact(Number(item.views || 0))} views · {item.eng_pct || 0}% eng
-                              </span>
-                            </div>
-                            <div className="text-xs font-extrabold text-white">
-                              #{item.id} · {item.title}
-                            </div>
-                            {item.hook && (
-                              <div className="text-[11px] text-slate-300 line-clamp-2">
-                                Hook: “{item.hook}”
+                                {sc.order}
                               </div>
-                            )}
-                            {item.reason && (
-                              <div className="text-[10.5px] text-slate-400">{item.reason}</div>
-                            )}
+                              {!isLast && (
+                                <div className="my-1 flex flex-1 flex-col items-center">
+                                  <div className="w-0.5 flex-1 bg-slate-800" />
+                                  <ArrowDown className="h-3 w-3 -mt-1 text-slate-600" />
+                                </div>
+                              )}
+                            </div>
+
+                            {/* Script Detail Card */}
+                            <div className="flex-1 rounded-2xl border border-slate-800 bg-[#10141F] p-3.5 space-y-2.5">
+                              {/* Top Status & Pipeline Order Row */}
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  {isQueued && sc.pipeline_position ? (
+                                    <span
+                                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase ${
+                                        sc.pipeline_position === 1
+                                          ? 'bg-[#C8FF00] text-slate-950'
+                                          : 'border border-[#C8FF00]/40 bg-[#C8FF00]/15 text-[#C8FF00]'
+                                      }`}
+                                    >
+                                      <ListOrdered className="h-3 w-3" />
+                                      {langUI === 'bn'
+                                        ? `পাইপলাইনে #${sc.pipeline_position}${sc.pipeline_position === 1 ? ' · পরবর্তী' : ''}`
+                                        : `Pipeline #${sc.pipeline_position}${sc.pipeline_position === 1 ? ' · Next Up' : ''}`}
+                                    </span>
+                                  ) : isMade ? (
+                                    <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/35 bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-extrabold text-emerald-400">
+                                      <CheckCircle2 className="h-3 w-3" />
+                                      {sc.linked_reel
+                                        ? `Video Created · Reel #${sc.linked_reel.id}`
+                                        : langUI === 'bn'
+                                        ? 'ভিডিও তৈরি হয়ে গেছে'
+                                        : 'Video Created'}
+                                    </span>
+                                  ) : (
+                                    <span className="rounded-full bg-slate-800 px-2 py-0.5 text-[10px] font-bold text-slate-400">
+                                      {langUI === 'bn' ? 'আর্কাইভড' : 'Archived'}
+                                    </span>
+                                  )}
+
+                                  {isQueued && sc.estimated_date && (
+                                    <span className="inline-flex items-center gap-1 rounded-full border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 font-mono text-[10px] font-bold text-sky-400">
+                                      <CalendarClock className="h-3 w-3" />
+                                      {sc.estimated_date} · {sc.estimated_generate_time || '06:00'}
+                                    </span>
+                                  )}
+
+                                  {sc.cta_keyword && (
+                                    <span className="rounded-md bg-[#0A0D14] px-2 py-0.5 font-mono text-[9.5px] font-bold text-slate-300">
+                                      CTA: {sc.cta_keyword}
+                                    </span>
+                                  )}
+                                </div>
+
+                                <div className="flex items-center gap-1.5">
+                                  {isMade && sc.linked_reel && onOpenReel && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setActiveModal(null);
+                                        onOpenReel(sc.linked_reel!.id);
+                                      }}
+                                      className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/12 px-2.5 py-1 text-[10.5px] font-bold text-emerald-300 hover:bg-emerald-500/20 cursor-pointer"
+                                    >
+                                      <ExternalLink className="h-3 w-3" />
+                                      {langUI === 'bn' ? 'ভিডিও দেখুন' : 'Open Video'}
+                                    </button>
+                                  )}
+                                  {!isMade && onCreateFromScript && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setActiveModal(null);
+                                        onCreateFromScript(sc.topic || sc.title, sc.hook || undefined);
+                                      }}
+                                      className="inline-flex items-center gap-1 rounded-lg bg-[#C8FF00] px-2.5 py-1 text-[10.5px] font-extrabold text-slate-950 hover:bg-[#d8ff40] cursor-pointer"
+                                    >
+                                      <Play className="h-2.5 w-2.5 fill-slate-950" />
+                                      {langUI === 'bn' ? 'এখনই বানান' : 'Create Now'}
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+
+                              {/* Title */}
+                              <div>
+                                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                  {langUI === 'bn' ? 'টাইটেল' : 'Title'}
+                                </div>
+                                <div className="mt-0.5 text-sm font-extrabold text-white">
+                                  {sc.title || sc.topic}
+                                </div>
+                                {sc.topic && sc.title && sc.topic !== sc.title && (
+                                  <div className="mt-0.5 text-[11px] text-slate-400">{sc.topic}</div>
+                                )}
+                              </div>
+
+                              {/* Hook */}
+                              {sc.hook && (
+                                <div className="rounded-xl border border-[#C8FF00]/25 bg-[#C8FF00]/8 px-3 py-2">
+                                  <div className="flex items-center gap-1 text-[10px] font-extrabold uppercase text-[#C8FF00]">
+                                    <Flame className="h-3 w-3" />
+                                    {langUI === 'bn' ? 'ওপেনিং হুক' : 'Opening Hook'}
+                                  </div>
+                                  <div className="mt-0.5 text-xs font-semibold text-white">
+                                    “{sc.hook}”
+                                  </div>
+                                </div>
+                              )}
+
+                              {/* One-by-One Script Beats */}
+                              {beats.length > 0 && (
+                                <div className="space-y-1.5 pt-0.5">
+                                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                    {langUI === 'bn' ? 'স্ক্রিপ্ট (ধাপে ধাপে)' : 'Script Breakdown (One-by-One)'}
+                                  </div>
+                                  <div className="grid grid-cols-1 gap-1.5">
+                                    {beats.map((b, bIdx) => (
+                                      <div
+                                        key={bIdx}
+                                        className="flex items-start gap-2 rounded-lg border border-slate-800/80 bg-[#0A0D14] px-2.5 py-1.5 text-[11.5px] text-slate-200"
+                                      >
+                                        <span className="mt-0.5 flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded bg-[#C8FF00]/15 font-mono text-[9.5px] font-black text-[#C8FF00]">
+                                          {String(bIdx + 1).padStart(2, '0')}
+                                        </span>
+                                        <span className="leading-snug">{b}</span>
+                                      </div>
+                                    ))}
+                                  </div>
+                                </div>
+                              )}
+                            </div>
                           </div>
                         );
                       })}
                     </div>
                   )}
-                </div>
 
-                {/* BLOCK 2: GROWING BRANDS CONTENT ANALYZED */}
-                <div className="rounded-2xl border border-slate-800 bg-[#0A0D14] p-4 space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 text-xs font-extrabold text-white">
-                      <Globe className="h-4 w-4 text-sky-400" />
-                      <span>
-                        {langUI === 'bn'
-                          ? `যে গ্রোয়িং ব্র্যান্ডের কন্টেন্ট বিশ্লেষণ হয়েছে (${brandPostsAnalyzed.length})`
-                          : `Growing Brand Content Analyzed (${brandPostsAnalyzed.length})`}
+                  {/* VISUAL PIPELINE SEQUENCE CHAIN: WHICH SCRIPT COMES AFTER WHICH */}
+                  {liveQueue.length > 0 && (
+                    <div className="rounded-xl border border-slate-800 bg-[#10141F] p-3 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-white">
+                          <ListOrdered className="h-3.5 w-3.5 text-[#C8FF00]" />
+                          {langUI === 'bn'
+                            ? 'পাইপলাইনে কোনটার পর কোনটা আছে (অটো-ভিডিও সিরিয়াল)'
+                            : 'Live Pipeline Sequence (Which Script Runs Next)'}
+                        </span>
+                        <span className="text-[10px] text-slate-400">
+                          {langUI === 'bn'
+                            ? 'হাইলাইট করা কার্ডগুলো এই রানের স্ক্রিপ্ট'
+                            : 'Highlighted cards are from this analysis run'}
+                        </span>
+                      </div>
+
+                      <div className="flex items-stretch gap-2 overflow-x-auto pb-1">
+                        {liveQueue.slice(0, 6).map((q, qIdx) => {
+                          const fromThisRun =
+                            (logRun && q.source_run_id === logRun.id) || runTopicIds.has(q.id);
+                          return (
+                            <React.Fragment key={q.id}>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setPipelineFocusId(q.id);
+                                  setActiveModal('pipeline');
+                                }}
+                                className={`flex w-44 shrink-0 flex-col justify-between rounded-xl border p-2.5 text-left transition cursor-pointer ${
+                                  fromThisRun
+                                    ? 'border-[#C8FF00]/65 bg-[#C8FF00]/10 hover:border-[#C8FF00]'
+                                    : 'border-slate-800 bg-[#0A0D14] hover:border-slate-700'
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-1">
+                                  <span
+                                    className={`rounded px-1.5 py-0.5 font-mono text-[9.5px] font-black ${
+                                      q.position === 1
+                                        ? 'bg-[#C8FF00] text-slate-950'
+                                        : 'bg-slate-800 text-slate-200'
+                                    }`}
+                                  >
+                                    #{q.position}
+                                  </span>
+                                  <span className="font-mono text-[9px] text-slate-400">
+                                    {q.estimated_date ? q.estimated_date.slice(5) : ''} {q.estimated_generate_time}
+                                  </span>
+                                </div>
+                                <div className="mt-1.5 line-clamp-2 text-[11px] font-bold text-white leading-snug">
+                                  {q.title}
+                                </div>
+                                <div className="mt-1 text-[9.5px] font-semibold text-sky-400 truncate">
+                                  {q.source_badge}
+                                </div>
+                              </button>
+                              {qIdx < Math.min(liveQueue.length, 6) - 1 && (
+                                <div className="flex items-center text-[#C8FF00]/60">
+                                  <ArrowRight className="h-3.5 w-3.5 shrink-0" />
+                                </div>
+                              )}
+                            </React.Fragment>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* ================= SECTION B: SOURCE RESOURCES USED FOR ANALYSIS ================= */}
+              {(logSection === 'all' || logSection === 'sources') && (
+                <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                  {/* BLOCK 1: OWN PRIORITIZED CONTENT */}
+                  <div className="rounded-2xl border border-slate-800 bg-[#0A0D14] p-4 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-xs font-extrabold text-white">
+                        <Award className="h-4 w-4 text-[#C8FF00]" />
+                        <span>
+                          {langUI === 'bn'
+                            ? `নিজের যে কন্টেন্টগুলোতে গুরুত্ব দেওয়া হয়েছে (${ownAnalyzed.length})`
+                            : `Your Prioritized Videos (${ownAnalyzed.length})`}
+                        </span>
+                      </div>
+                      <span className="rounded-full bg-[#10141F] px-2 py-0.5 font-mono text-[10px] font-bold text-slate-300">
+                        Avg {fmtCompact(Number(logSum.own_avg_views || 0))} views
                       </span>
                     </div>
-                    <span className="rounded-full bg-[#10141F] px-2 py-0.5 font-mono text-[10px] font-bold text-sky-400">
-                      {trackedList.length} brands
-                    </span>
+
+                    {ownAnalyzed.length === 0 ? (
+                      <div className="rounded-xl border border-dashed border-slate-800 p-4 text-center text-xs text-slate-400">
+                        {langUI === 'bn'
+                          ? 'নতুন অ্যানালাইসিস চালালে আপনার প্রায়োরিটি ভিডিওর তালিকা এখানে জমা হবে।'
+                          : 'Run Smart Analysis to log prioritized own videos here.'}
+                      </div>
+                    ) : (
+                      <div className="space-y-2.5 max-h-72 overflow-y-auto pr-1">
+                        {ownAnalyzed.map((item, idx) => {
+                          const isTop = item.priority === 'top_performer';
+                          const isLow = item.priority === 'needs_improvement';
+                          return (
+                            <div
+                              key={`${item.id}-${idx}`}
+                              className="rounded-xl border border-slate-800 bg-[#10141F] p-3 space-y-1.5"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span
+                                  className={`rounded-md px-2 py-0.5 text-[10px] font-extrabold uppercase ${
+                                    isTop
+                                      ? 'bg-emerald-500/15 text-emerald-400'
+                                      : isLow
+                                      ? 'bg-amber-500/15 text-amber-300'
+                                      : 'bg-sky-500/15 text-sky-400'
+                                  }`}
+                                >
+                                  {isTop
+                                    ? langUI === 'bn'
+                                      ? 'সেরা পারফর্মার'
+                                      : 'TOP PRIORITY'
+                                    : isLow
+                                    ? langUI === 'bn'
+                                      ? 'উন্নতির সুযোগ'
+                                      : 'IMPROVE NEXT'
+                                    : langUI === 'bn'
+                                    ? 'বেসলাইন রিল'
+                                    : 'BASELINE'}
+                                </span>
+                                <span className="font-mono text-[11px] font-bold text-[#C8FF00]">
+                                  {fmtCompact(Number(item.views || 0))} views · {item.eng_pct || 0}% eng
+                                </span>
+                              </div>
+                              <div className="text-xs font-extrabold text-white">
+                                #{item.id} · {item.title}
+                              </div>
+                              {item.hook && (
+                                <div className="text-[11px] text-slate-300 line-clamp-2">
+                                  Hook: “{item.hook}”
+                                </div>
+                              )}
+                              {item.reason && (
+                                <div className="text-[10.5px] text-slate-400">{item.reason}</div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
 
-                  {trackedList.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5">
-                      {trackedList.map((b: any, i: number) => (
-                        <span
-                          key={i}
-                          className="rounded-full border border-sky-500/30 bg-sky-500/10 px-2.5 py-0.5 text-[10px] font-bold text-sky-300"
-                        >
-                          {b.handle} {b.focus ? `· ${b.focus}` : ''}
+                  {/* BLOCK 2: GROWING BRANDS CONTENT ANALYZED */}
+                  <div className="rounded-2xl border border-slate-800 bg-[#0A0D14] p-4 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-xs font-extrabold text-white">
+                        <Globe className="h-4 w-4 text-sky-400" />
+                        <span>
+                          {langUI === 'bn'
+                            ? `যে গ্রোয়িং ব্র্যান্ডের কন্টেন্ট বিশ্লেষণ হয়েছে (${brandPostsAnalyzed.length})`
+                            : `Growing Brand Content Analyzed (${brandPostsAnalyzed.length})`}
                         </span>
-                      ))}
+                      </div>
+                      <span className="rounded-full bg-[#10141F] px-2 py-0.5 font-mono text-[10px] font-bold text-sky-400">
+                        {trackedList.length} brands
+                      </span>
                     </div>
-                  )}
 
-                  {brandPostsAnalyzed.length === 0 ? (
-                    <div className="rounded-xl border border-dashed border-slate-800 p-4 text-center text-xs text-slate-400">
-                      {langUI === 'bn'
-                        ? 'এই রানে কোনো গ্রোয়িং ব্র্যান্ডের ব্রেকআউট পোস্ট ছিল না — নতুন অ্যানালাইসিস চালান।'
-                        : 'No growing brand posts logged for this run yet — click Run Smart Analysis.'}
-                    </div>
-                  ) : (
-                    <div className="space-y-2.5 max-h-72 overflow-y-auto pr-1">
-                      {brandPostsAnalyzed.map((bp, idx) => (
-                        <div
-                          key={idx}
-                          className="rounded-xl border border-slate-800 bg-[#10141F] p-3 space-y-1.5"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-mono text-[11px] font-extrabold text-sky-400 truncate">
-                              {bp.channel}
-                            </span>
-                            <span className="shrink-0 rounded-md bg-[#C8FF00]/15 px-2 py-0.5 font-mono text-[10px] font-black text-[#C8FF00]">
-                              {bp.multiplier}× · {fmtCompact(Number(bp.views || 0))} views
-                            </span>
-                          </div>
-                          <div className="text-xs font-bold text-white">{bp.title}</div>
-                          {bp.extracted_hook && (
-                            <div className="text-[11px] text-slate-300 line-clamp-2">
-                              Hook: “{bp.extracted_hook}”
+                    {trackedList.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {trackedList.map((b: any, i: number) => (
+                          <span
+                            key={i}
+                            className="rounded-full border border-sky-500/30 bg-sky-500/10 px-2.5 py-0.5 text-[10px] font-bold text-sky-300"
+                          >
+                            {b.handle} {b.focus ? `· ${b.focus}` : ''}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    {brandPostsAnalyzed.length === 0 ? (
+                      <div className="rounded-xl border border-dashed border-slate-800 p-4 text-center text-xs text-slate-400">
+                        {langUI === 'bn'
+                          ? 'এই রানে কোনো গ্রোয়িং ব্র্যান্ডের ব্রেকআউট পোস্ট ছিল না — নতুন অ্যানালাইসিস চালান।'
+                          : 'No growing brand posts logged for this run yet — click Run Smart Analysis.'}
+                      </div>
+                    ) : (
+                      <div className="space-y-2.5 max-h-72 overflow-y-auto pr-1">
+                        {brandPostsAnalyzed.map((bp, idx) => (
+                          <div
+                            key={idx}
+                            className="rounded-xl border border-slate-800 bg-[#10141F] p-3 space-y-1.5"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-mono text-[11px] font-extrabold text-sky-400 truncate">
+                                {bp.channel}
+                              </span>
+                              <span className="shrink-0 rounded-md bg-[#C8FF00]/15 px-2 py-0.5 font-mono text-[10px] font-black text-[#C8FF00]">
+                                {bp.multiplier}× · {fmtCompact(Number(bp.views || 0))} views
+                              </span>
                             </div>
-                          )}
-                          <div className="flex items-center justify-between text-[10px] text-slate-400">
-                            <span>{bp.platform || 'YouTube Shorts'}</span>
-                            {bp.live_scanned && (
-                              <span className="font-bold text-emerald-400">Live Scanned ✓</span>
+                            <div className="text-xs font-bold text-white">{bp.title}</div>
+                            {bp.extracted_hook && (
+                              <div className="text-[11px] text-slate-300 line-clamp-2">
+                                Hook: “{bp.extracted_hook}”
+                              </div>
                             )}
+                            <div className="flex items-center justify-between text-[10px] text-slate-400">
+                              <span>{bp.platform || 'YouTube Shorts'}</span>
+                              {bp.live_scanned && (
+                                <span className="font-bold text-emerald-400">Live Scanned ✓</span>
+                              )}
+                            </div>
                           </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
+              )}
 
               {/* Generated Insight & Lesson Summary */}
               {(logSum.own_vs_brand_insight || logSum.lesson) && (

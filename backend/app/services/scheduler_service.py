@@ -423,7 +423,7 @@ async def _run_scheduler_tick(tick_count: int) -> None:
                             uid, ws["id"], slot_lang, settings, req_niche=niche_pref
                         )
                         picked_hook, used_hid, _ = smart_select_hook(
-                            uid, ws["id"], picked_topic, slot_lang, settings
+                            uid, ws["id"], picked_topic, slot_lang, settings, topic_row_id=used_tid
                         )
                         now = utc_now()
                         conn3 = get_connection()
@@ -858,9 +858,22 @@ async def trigger_system_node_now(job_key: str, user_id: int, workspace_id: int)
             return {"ok": True, "message": msg}
 
         if job_key == "daily_autopilot":
+            from app.services.content_selector_service import smart_select_hook, smart_select_topic
+
             now = utc_now()
-            niche = settings.get("default_niche", "AI Automation & Tech")
+            niche_pref = settings.get("default_niche", "AI Automation & Tech")
+            slot_lang = settings.get("default_language", "en")
+            picked_topic, picked_niche, used_tid, _ = smart_select_topic(
+                user_id, workspace_id, slot_lang, settings, req_niche=niche_pref
+            )
+            picked_hook, used_hid, _ = smart_select_hook(
+                user_id, workspace_id, picked_topic, slot_lang, settings, topic_row_id=used_tid
+            )
             conn = get_connection()
+            if used_tid:
+                conn.execute("UPDATE content_map SET status = 'made' WHERE id = ?", (used_tid,))
+            if used_hid:
+                conn.execute("UPDATE hook_bank SET times_used = times_used + 1 WHERE id = ?", (used_hid,))
             cur = conn.execute(
                 """
                 INSERT INTO reels (
@@ -868,16 +881,17 @@ async def trigger_system_node_now(job_key: str, user_id: int, workspace_id: int)
                     cta_keyword, status, current_step, progress, platforms_json,
                     scheduled_date, scheduled_time, bgm_mood, bgm_volume, created_at, updated_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, '', ?, 'queued', 'queued', 5, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', 'queued', 5, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     user_id,
                     workspace_id,
-                    f"Auto-Pilot: {niche}",
-                    f"Latest viral breakthrough in {niche}",
-                    niche,
-                    settings.get("default_language", "en"),
+                    picked_topic[:55],
+                    picked_topic,
+                    picked_niche,
+                    slot_lang,
                     settings.get("default_visual_style", "motion_cards"),
+                    picked_hook,
                     settings.get("default_cta_keyword", "AGENT"),
                     json.dumps([p.strip() for p in (settings.get("default_platforms") or "instagram,facebook_reels,tiktok,youtube_shorts").split(",") if p.strip()]),
                     today_str,
@@ -892,7 +906,7 @@ async def trigger_system_node_now(job_key: str, user_id: int, workspace_id: int)
             conn.commit()
             conn.close()
             asyncio.create_task(execute_reel_pipeline(new_rid, True, user_id))
-            msg = f"Auto-Pilot triggered fresh Reel #{new_rid} ✓"
+            msg = f"Auto-Pilot triggered Reel #{new_rid} from pipeline: {picked_topic[:60]} ✓"
             _record_run(user_id, "daily_autopilot", today_str, "completed", msg)
             SCHEDULER_STATE["autopilot_runs"] += 1
             return {"ok": True, "message": msg, "reel_id": new_rid}
