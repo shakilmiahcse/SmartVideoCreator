@@ -1,16 +1,22 @@
 import React, { useEffect, useState } from 'react';
 import {
+  ArrowDown,
+  ArrowUp,
   ArrowUpRight,
   CheckCircle2,
+  Edit3,
   Eye,
   Film,
   Flame,
+  GripVertical,
   Layers,
   Loader2,
   Plus,
+  Save,
   Search,
   Trash2,
   TrendingUp,
+  X,
   Zap,
 } from 'lucide-react';
 import { Bar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
@@ -86,6 +92,24 @@ export const StrategyView: React.FC<Props> = ({
   const [newTopic, setNewTopic] = useState('');
   const [topicNiche, setTopicNiche] = useState(defaultNiche);
   const [topicLang, setTopicLang] = useState<string>(defaultLang);
+
+  // Inline Edit & Reorder states for Hooks and Topics
+  const [editingHookId, setEditingHookId] = useState<number | null>(null);
+  const [editHookText, setEditHookText] = useState('');
+  const [editHookCat, setEditHookCat] = useState('Question Hook');
+  const [editHookLang, setEditHookLang] = useState('en');
+  const [editHookMult, setEditHookMult] = useState('10');
+  const [savingHook, setSavingHook] = useState(false);
+
+  const [editingTopicId, setEditingTopicId] = useState<number | null>(null);
+  const [editTopicTitle, setEditTopicTitle] = useState('');
+  const [editTopicDesc, setEditTopicDesc] = useState('');
+  const [editTopicHook, setEditTopicHook] = useState('');
+  const [editTopicLang, setEditTopicLang] = useState('en');
+  const [savingTopic, setSavingTopic] = useState(false);
+  const [dragTopicId, setDragTopicId] = useState<number | null>(null);
+  const [dragOverTopicId, setDragOverTopicId] = useState<number | null>(null);
+  const [reorderingTopicId, setReorderingTopicId] = useState<number | null>(null);
 
   useEffect(() => {
     setPage(1);
@@ -190,6 +214,114 @@ export const StrategyView: React.FC<Props> = ({
     setNewTopic('');
     swal.toast('Added to Topic Planner ✓', 'success');
     onRefreshAll();
+  };
+
+  const startEditHook = (h: HookItem) => {
+    setEditingHookId(h.id);
+    setEditHookText(h.hook_text);
+    setEditHookCat(h.category || 'Question Hook');
+    setEditHookLang(h.language || 'en');
+    setEditHookMult(String(h.outlier_multiplier || 10));
+  };
+
+  const handleSaveHook = async (id: number) => {
+    if (!editHookText.trim()) return;
+    setSavingHook(true);
+    try {
+      await api.updateHook(id, {
+        hook_text: editHookText.trim(),
+        category: editHookCat,
+        language: editHookLang,
+        outlier_multiplier: parseFloat(editHookMult) || 10,
+      });
+      setEditingHookId(null);
+      swal.toast(langUI === 'bn' ? 'ওপেনিং লাইন আপডেট হয়েছে ✓' : 'Opening line updated ✓', 'success');
+      onRefreshAll();
+    } catch (err) {
+      swal.toast(err instanceof Error ? err.message : 'Update failed', 'danger');
+    } finally {
+      setSavingHook(false);
+    }
+  };
+
+  const startEditTopic = (t: TopicItem) => {
+    setEditingTopicId(t.id);
+    setEditTopicTitle(t.title || t.topic);
+    setEditTopicDesc(t.topic);
+    setEditTopicHook(t.hook_text || '');
+    setEditTopicLang(t.language || 'en');
+  };
+
+  const handleSaveTopic = async (id: number) => {
+    if (!editTopicTitle.trim() && !editTopicDesc.trim()) return;
+    setSavingTopic(true);
+    try {
+      await api.updatePipelineTopic(id, {
+        title: editTopicTitle.trim() || editTopicDesc.trim(),
+        topic: editTopicDesc.trim() || editTopicTitle.trim(),
+        hook: editTopicHook.trim(),
+        language: editTopicLang,
+      });
+      setEditingTopicId(null);
+      swal.toast(langUI === 'bn' ? 'টপিক ও হুক আপডেট হয়েছে ✓' : 'Topic & hook updated ✓', 'success');
+      onRefreshAll();
+    } catch (err) {
+      swal.toast(err instanceof Error ? err.message : 'Update failed', 'danger');
+    } finally {
+      setSavingTopic(false);
+    }
+  };
+
+  const handleDeleteTopic = async (t: TopicItem) => {
+    const ok = await swal.confirm({
+      title: langUI === 'bn' ? 'টপিকটি মুছে ফেলবেন?' : 'Delete This Topic?',
+      text: t.title || t.topic,
+      variant: 'danger',
+      confirmText: langUI === 'bn' ? 'হ্যাঁ, মুছুন' : 'Yes, Delete',
+    });
+    if (!ok) return;
+    await api.deletePipelineTopic(t.id);
+    swal.toast(langUI === 'bn' ? 'টপিক মুছে ফেলা হয়েছে' : 'Topic deleted', 'info');
+    onRefreshAll();
+  };
+
+  const handleReorderTopic = async (topicId: number, action: 'up' | 'down') => {
+    setReorderingTopicId(topicId);
+    try {
+      await api.reorderPipelineTopic(topicId, action);
+      swal.toast(langUI === 'bn' ? 'সিরিয়াল আপডেট হয়েছে ✓' : 'Queue order updated ✓', 'success');
+      onRefreshAll();
+    } catch (err) {
+      swal.toast(err instanceof Error ? err.message : 'Reorder failed', 'danger');
+    } finally {
+      setReorderingTopicId(null);
+    }
+  };
+
+  const handleDropTopic = async (targetId: number) => {
+    setDragOverTopicId(null);
+    if (!dragTopicId || dragTopicId === targetId) {
+      setDragTopicId(null);
+      return;
+    }
+    const ids = pendingTopics.map((t) => t.id);
+    const fromIdx = ids.indexOf(dragTopicId);
+    const toIdx = ids.indexOf(targetId);
+    setDragTopicId(null);
+    if (fromIdx < 0 || toIdx < 0) return;
+    const next = [...ids];
+    const [moved] = next.splice(fromIdx, 1);
+    next.splice(toIdx, 0, moved);
+    setReorderingTopicId(moved);
+    try {
+      await api.setPipelineOrder(next);
+      swal.toast(langUI === 'bn' ? 'ড্র্যাগ করে সিরিয়াল সেভ হয়েছে ✓' : 'New topic order saved ✓', 'success');
+      onRefreshAll();
+    } catch (err) {
+      swal.toast(err instanceof Error ? err.message : 'Reorder failed', 'danger');
+    } finally {
+      setReorderingTopicId(null);
+    }
   };
 
   const chartData = research.slice(0, 10).map((r) => ({
@@ -509,28 +641,102 @@ export const StrategyView: React.FC<Props> = ({
           >
             <div className="space-y-4">
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                {pagedHooks.map((h) => (
-                  <div key={h.id} className="flex items-start justify-between gap-3 rounded-2xl border border-slate-800 bg-[#0A0D14] p-4 hover:border-[#C8FF00]/40">
-                    <div>
-                      <div className="flex items-center gap-1.5">
-                        <span className="rounded-full bg-[#C8FF00] px-2 py-0.5 font-mono text-[10px] font-black text-slate-950">
-                          {h.outlier_multiplier}×
-                        </span>
-                        <span className="rounded bg-slate-900 px-2 py-0.5 text-[10px] font-semibold text-slate-300">
-                          {h.category}
-                        </span>
-                        <span className="text-[10px] text-slate-500">{h.language === 'bn' ? 'বাংলা' : 'EN'}</span>
-                      </div>
-                      <p className="mt-2 text-sm font-semibold text-white">“{h.hook_text}”</p>
+                {pagedHooks.map((h) => {
+                  const isEditing = editingHookId === h.id;
+                  return (
+                    <div key={h.id} className="rounded-2xl border border-slate-800 bg-[#0A0D14] p-4 hover:border-[#C8FF00]/40">
+                      {isEditing ? (
+                        <div className="space-y-2.5">
+                          <textarea
+                            rows={2}
+                            value={editHookText}
+                            onChange={(e) => setEditHookText(e.target.value)}
+                            className="w-full rounded-xl border border-slate-700 bg-[#10141F] px-3 py-2 text-xs font-semibold text-white focus:border-[#C8FF00] focus:outline-none"
+                          />
+                          <div className="flex flex-wrap items-center gap-2">
+                            <select
+                              value={editHookCat}
+                              onChange={(e) => setEditHookCat(e.target.value)}
+                              className="rounded-lg border border-slate-700 bg-[#10141F] px-2.5 py-1.5 text-[11px] text-white"
+                            >
+                              <option value="Question Hook">Question Hook</option>
+                              <option value="Story / Experiment">Story / Experiment</option>
+                              <option value="Contrarian / Stop">Contrarian / Stop</option>
+                              <option value="Curiosity Gap">Curiosity Gap</option>
+                              <option value="Listicle / Value">Listicle / Value</option>
+                            </select>
+                            <select
+                              value={editHookLang}
+                              onChange={(e) => setEditHookLang(e.target.value)}
+                              className="rounded-lg border border-slate-700 bg-[#10141F] px-2 py-1.5 text-[11px] text-white"
+                            >
+                              <option value="en">EN</option>
+                              <option value="bn">বাংলা</option>
+                            </select>
+                            <input
+                              type="number"
+                              step="0.5"
+                              value={editHookMult}
+                              onChange={(e) => setEditHookMult(e.target.value)}
+                              className="w-16 rounded-lg border border-slate-700 bg-[#10141F] px-2 py-1.5 font-mono text-[11px] text-[#C8FF00]"
+                            />
+                            <div className="ml-auto flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setEditingHookId(null)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-slate-700 px-2.5 py-1 text-[11px] font-bold text-slate-300 hover:text-white cursor-pointer"
+                              >
+                                <X className="h-3 w-3" /> {langUI === 'bn' ? 'বাতিল' : 'Cancel'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={savingHook}
+                                onClick={() => handleSaveHook(h.id)}
+                                className="glow-lime inline-flex items-center gap-1 rounded-lg bg-[#C8FF00] px-3 py-1 text-[11px] font-extrabold text-slate-950 cursor-pointer"
+                              >
+                                {savingHook ? <Loader2 className="h-3 w-3 animate-spin" /> : <Save className="h-3 w-3" />}
+                                {langUI === 'bn' ? 'সেভ' : 'Save'}
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="rounded-full bg-[#C8FF00] px-2 py-0.5 font-mono text-[10px] font-black text-slate-950">
+                                {h.outlier_multiplier}×
+                              </span>
+                              <span className="rounded bg-slate-900 px-2 py-0.5 text-[10px] font-semibold text-slate-300">
+                                {h.category}
+                              </span>
+                              <span className="text-[10px] text-slate-500">{h.language === 'bn' ? 'বাংলা' : 'EN'}</span>
+                            </div>
+                            <p className="mt-2 text-sm font-semibold text-white">“{h.hook_text}”</p>
+                          </div>
+                          <div className="flex shrink-0 items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => startEditHook(h)}
+                              className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-[#C8FF00] cursor-pointer"
+                              title={langUI === 'bn' ? 'এডিট করুন' : 'Edit opening line'}
+                            >
+                              <Edit3 className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteHook(h)}
+                              className="rounded-lg p-1.5 text-slate-500 hover:bg-rose-500/10 hover:text-rose-400 cursor-pointer"
+                              title={langUI === 'bn' ? 'মুছুন' : 'Delete'}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </div>
-                    <button
-                      onClick={() => handleDeleteHook(h)}
-                      className="text-slate-500 hover:text-rose-400 cursor-pointer"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
 
               <PaginationBar
@@ -629,45 +835,173 @@ export const StrategyView: React.FC<Props> = ({
             <div className="space-y-4">
               <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
                 <div className="rounded-2xl border border-[#C8FF00]/30 bg-[#0A0D14] p-4 space-y-2.5">
-                  <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-[#C8FF00]">
-                    <Zap className="h-3.5 w-3.5" />
-                    <span>Up Next ({pendingTopics.length})</span>
-                  </span>
-                  {pendingTopics.map((t, idx) => (
-                    <div key={t.id} className="flex items-start justify-between gap-2.5 rounded-xl border border-slate-800 bg-[#10141F] p-3">
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span
-                            className={`rounded px-1.5 py-0.5 font-mono text-[9.5px] font-black ${
-                              idx === 0 ? 'bg-[#C8FF00] text-slate-950' : 'bg-slate-800 text-slate-300'
-                            }`}
-                          >
-                            #{idx + 1}{idx === 0 ? ' NEXT' : ''}
-                          </span>
-                          <span className="text-[10px] text-slate-400">
-                            {t.language === 'bn' ? 'বাংলা' : 'EN'} · {t.outlier_score}×
-                          </span>
-                          {t.source_run_id ? (
-                            <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[9.5px] font-bold text-sky-400">
-                              Analysis #{t.source_run_id}
-                            </span>
-                          ) : null}
-                        </div>
-                        <div className="text-xs font-bold text-white leading-snug">{t.title || t.topic}</div>
-                        {t.hook_text && (
-                          <div className="text-[11px] text-slate-400 line-clamp-2">
-                            Hook: “{t.hook_text}”
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-[#C8FF00]">
+                      <Zap className="h-3.5 w-3.5" />
+                      <span>Up Next ({pendingTopics.length})</span>
+                    </span>
+                    <span className="text-[10px] text-slate-400">
+                      {langUI === 'bn' ? 'ড্র্যাগ করে সিরিয়াল বদলান · এডিট/ডিলিট করুন' : 'Drag to reorder · Edit or Delete'}
+                    </span>
+                  </div>
+                  {pendingTopics.map((t, idx) => {
+                    const isEditing = editingTopicId === t.id;
+                    const isDragTarget = dragOverTopicId === t.id && dragTopicId !== t.id;
+                    return (
+                      <div
+                        key={t.id}
+                        draggable={!isEditing}
+                        onDragStart={() => setDragTopicId(t.id)}
+                        onDragEnd={() => {
+                          setDragTopicId(null);
+                          setDragOverTopicId(null);
+                        }}
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          if (dragTopicId !== t.id) setDragOverTopicId(t.id);
+                        }}
+                        onDrop={() => handleDropTopic(t.id)}
+                        className={`rounded-xl border bg-[#10141F] p-3 transition ${
+                          isDragTarget
+                            ? 'border-[#C8FF00] ring-2 ring-[#C8FF00]/40'
+                            : 'border-slate-800 hover:border-slate-700'
+                        }`}
+                      >
+                        {isEditing ? (
+                          <div className="space-y-2">
+                            <input
+                              value={editTopicTitle}
+                              onChange={(e) => setEditTopicTitle(e.target.value)}
+                              placeholder={langUI === 'bn' ? 'ভিডিও শিরোনাম...' : 'Video title...'}
+                              className="w-full rounded-lg border border-slate-700 bg-[#0A0D14] px-2.5 py-1.5 text-xs font-bold text-white focus:border-[#C8FF00] focus:outline-none"
+                            />
+                            <input
+                              value={editTopicDesc}
+                              onChange={(e) => setEditTopicDesc(e.target.value)}
+                              placeholder={langUI === 'bn' ? 'টপিক...' : 'Topic...'}
+                              className="w-full rounded-lg border border-slate-700 bg-[#0A0D14] px-2.5 py-1.5 text-[11px] text-slate-200 focus:border-[#C8FF00] focus:outline-none"
+                            />
+                            <textarea
+                              rows={2}
+                              value={editTopicHook}
+                              onChange={(e) => setEditTopicHook(e.target.value)}
+                              placeholder={langUI === 'bn' ? 'ওপেনিং হুক...' : 'Opening hook...'}
+                              className="w-full rounded-lg border border-slate-700 bg-[#0A0D14] px-2.5 py-1.5 text-[11px] text-slate-200 focus:border-[#C8FF00] focus:outline-none"
+                            />
+                            <div className="flex items-center justify-between gap-2">
+                              <select
+                                value={editTopicLang}
+                                onChange={(e) => setEditTopicLang(e.target.value)}
+                                className="rounded-lg border border-slate-700 bg-[#0A0D14] px-2 py-1 text-[11px] text-white"
+                              >
+                                <option value="en">EN</option>
+                                <option value="bn">বাংলা</option>
+                              </select>
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingTopicId(null)}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-slate-700 px-2.5 py-1 text-[11px] font-bold text-slate-300 hover:text-white cursor-pointer"
+                                >
+                                  <X className="h-3 w-3" /> {langUI === 'bn' ? 'বাতিল' : 'Cancel'}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={savingTopic}
+                                  onClick={() => handleSaveTopic(t.id)}
+                                  className="glow-lime inline-flex items-center gap-1 rounded-lg bg-[#C8FF00] px-3 py-1 text-[11px] font-extrabold text-slate-950 cursor-pointer"
+                                >
+                                  {savingTopic ? <Loader2 className="h-3 w-3 animate-spin" /> : <Save className="h-3 w-3" />}
+                                  {langUI === 'bn' ? 'সেভ' : 'Save'}
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="flex items-start justify-between gap-2.5">
+                            <div className="flex items-start gap-2 min-w-0 flex-1">
+                              <span
+                                className="mt-0.5 shrink-0 cursor-grab text-slate-500 hover:text-[#C8FF00]"
+                                title={langUI === 'bn' ? 'ড্র্যাগ করে সিরিয়াল বদলান' : 'Drag to reorder'}
+                              >
+                                <GripVertical className="h-3.5 w-3.5" />
+                              </span>
+                              <div className="min-w-0 flex-1 space-y-1">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span
+                                    className={`rounded px-1.5 py-0.5 font-mono text-[9.5px] font-black ${
+                                      idx === 0 ? 'bg-[#C8FF00] text-slate-950' : 'bg-slate-800 text-slate-300'
+                                    }`}
+                                  >
+                                    #{idx + 1}{idx === 0 ? ' NEXT' : ''}
+                                  </span>
+                                  <span className="text-[10px] text-slate-400">
+                                    {t.language === 'bn' ? 'বাংলা' : 'EN'} · {t.outlier_score}×
+                                  </span>
+                                  {t.source_run_id ? (
+                                    <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[9.5px] font-bold text-sky-400">
+                                      Analysis #{t.source_run_id}
+                                    </span>
+                                  ) : null}
+                                </div>
+                                <div className="text-xs font-bold text-white leading-snug">{t.title || t.topic}</div>
+                                {t.hook_text && (
+                                  <div className="text-[11px] text-slate-400 line-clamp-2">
+                                    Hook: “{t.hook_text}”
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                            <div className="flex shrink-0 flex-col items-end gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => onGenerateFromTopic(t.topic, t.hook_text || undefined)}
+                                className="inline-flex items-center gap-1 rounded-lg bg-[#C8FF00] px-2.5 py-1 text-[11px] font-bold text-slate-950 cursor-pointer"
+                              >
+                                <Film className="h-3 w-3" /> Create
+                              </button>
+                              <div className="flex items-center gap-0.5">
+                                <button
+                                  type="button"
+                                  disabled={idx === 0 || reorderingTopicId === t.id}
+                                  onClick={() => handleReorderTopic(t.id, 'up')}
+                                  className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white disabled:opacity-30 cursor-pointer"
+                                  title="Move Up"
+                                >
+                                  <ArrowUp className="h-3 w-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={idx === pendingTopics.length - 1 || reorderingTopicId === t.id}
+                                  onClick={() => handleReorderTopic(t.id, 'down')}
+                                  className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white disabled:opacity-30 cursor-pointer"
+                                  title="Move Down"
+                                >
+                                  <ArrowDown className="h-3 w-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => startEditTopic(t)}
+                                  className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-[#C8FF00] cursor-pointer"
+                                  title={langUI === 'bn' ? 'এডিট করুন' : 'Edit'}
+                                >
+                                  <Edit3 className="h-3 w-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteTopic(t)}
+                                  className="rounded p-1 text-slate-500 hover:bg-rose-500/10 hover:text-rose-400 cursor-pointer"
+                                  title={langUI === 'bn' ? 'ডিলিট করুন' : 'Delete'}
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                </button>
+                              </div>
+                            </div>
                           </div>
                         )}
                       </div>
-                      <button
-                        onClick={() => onGenerateFromTopic(t.topic, t.hook_text || undefined)}
-                        className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#C8FF00] px-2.5 py-1.5 text-[11px] font-bold text-slate-950 cursor-pointer"
-                      >
-                        <Film className="h-3 w-3" /> Create
-                      </button>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
 
                 <div className="rounded-2xl border border-slate-800 bg-[#0A0D14] p-4 space-y-2.5">
@@ -676,23 +1010,34 @@ export const StrategyView: React.FC<Props> = ({
                     <span>Completed ({doneTopics.length})</span>
                   </span>
                   {doneTopics.map((t) => (
-                    <div key={t.id} className="flex items-center justify-between gap-2 rounded-xl border border-slate-800/70 bg-[#10141F] p-3 opacity-85">
+                    <div key={t.id} className="flex items-center justify-between gap-2 rounded-xl border border-slate-800/70 bg-[#10141F] p-3 opacity-90">
                       <div className="min-w-0">
-                        <div className="truncate text-xs font-semibold text-slate-200">{t.topic}</div>
+                        <div className="truncate text-xs font-semibold text-slate-200">{t.title || t.topic}</div>
                         <div className="mt-0.5 text-[10px] text-slate-500">
                           {t.language === 'bn' ? 'বাংলা' : 'EN'} · {t.outlier_score}×
                         </div>
                       </div>
-                      <button
-                        onClick={async () => {
-                          await api.patchTopicStatus(t.id, 'not_yet');
-                          swal.toast('Topic moved back to Up Next', 'info');
-                          onRefreshAll();
-                        }}
-                        className="rounded-lg border border-slate-700 px-2 py-1 text-[10px] text-slate-400 hover:text-white cursor-pointer"
-                      >
-                        Re-Use
-                      </button>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await api.patchTopicStatus(t.id, 'not_yet');
+                            swal.toast('Topic moved back to Up Next', 'info');
+                            onRefreshAll();
+                          }}
+                          className="rounded-lg border border-slate-700 px-2 py-1 text-[10px] text-slate-300 hover:text-white cursor-pointer"
+                        >
+                          Re-Use
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteTopic(t)}
+                          className="rounded-lg p-1 text-slate-500 hover:bg-rose-500/10 hover:text-rose-400 cursor-pointer"
+                          title={langUI === 'bn' ? 'ডিলিট করুন' : 'Delete'}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>

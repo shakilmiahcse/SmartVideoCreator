@@ -446,6 +446,10 @@ export const api = {
     outlier_multiplier: number;
     is_winner: boolean;
   }) => request<HookItem>('/api/hooks', { method: 'POST', body: JSON.stringify(data) }),
+  updateHook: (
+    id: number,
+    data: { hook_text?: string; category?: string; language?: string; outlier_multiplier?: number }
+  ) => request<HookItem>(`/api/hooks/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
   deleteHook: (id: number) => request<{ deleted: number }>(`/api/hooks/${id}`, { method: 'DELETE' }),
 
   // Topics / Content Map

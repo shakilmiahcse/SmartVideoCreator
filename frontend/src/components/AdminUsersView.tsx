@@ -38,6 +38,7 @@ interface Props {
 export const AdminUsersView: React.FC<Props> = ({ currentUser, langUI, onRefreshAll }) => {
   const swal = useSwal();
   const [users, setUsers] = useState<UserProfile[]>([]);
+  const [adminTab, setAdminTab] = useState<'team' | 'backups' | 'system'>('team');
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -269,6 +270,58 @@ export const AdminUsersView: React.FC<Props> = ({ currentUser, langUI, onRefresh
         </div>
       )}
 
+      {/* Clean 3-Tab Navigation (Team · Backups & Drive · Password & Engine) */}
+      <div className="inline-flex flex-wrap rounded-2xl border border-slate-800 bg-[#10141F] p-1 shadow-sm">
+        {[
+          {
+            id: 'team' as const,
+            label: langUI === 'bn' ? `টিম ও অ্যাক্সেস (${users.length})` : `Team & Access (${users.length})`,
+            icon: Users,
+            badge: pendingUsers.length > 0 ? pendingUsers.length : 0,
+          },
+          {
+            id: 'backups' as const,
+            label: langUI === 'bn' ? `ব্যাকআপ ও ড্রাইভ (${backups.length})` : `Backups & Drive (${backups.length})`,
+            icon: Database,
+            badge: 0,
+          },
+          {
+            id: 'system' as const,
+            label: langUI === 'bn' ? 'পাসওয়ার্ড ও ২৪/৭ ইঞ্জিন' : 'Password & 24/7 Engine',
+            icon: KeyRound,
+            badge: 0,
+          },
+        ].map((t) => {
+          const Icon = t.icon;
+          const active = adminTab === t.id;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setAdminTab(t.id)}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition cursor-pointer ${
+                active ? 'bg-[#C8FF00] text-slate-950 shadow-sm' : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <Icon className="h-3.5 w-3.5" />
+              <span>{t.label}</span>
+              {t.badge > 0 && (
+                <span
+                  className={`rounded-full px-1.5 py-0.5 font-mono text-[9.5px] font-black ${
+                    active ? 'bg-slate-950 text-[#C8FF00]' : 'bg-amber-500/20 text-amber-400'
+                  }`}
+                >
+                  {t.badge}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* ================= TAB 1: TEAM & ACCESS ================= */}
+      {adminTab === 'team' && (
+        <div className="space-y-6">
       {/* Pending Requests Priority Section */}
       {pendingUsers.length > 0 && (
         <div className="rounded-2xl border border-amber-500/35 bg-amber-500/5 p-5 space-y-3">
@@ -500,49 +553,12 @@ export const AdminUsersView: React.FC<Props> = ({ currentUser, langUI, onRefresh
           </div>
         )}
       </div>
+        </div>
+      )}
 
-      {/* VPS Admin Password Security Card */}
-      <div className="rounded-2xl border border-slate-800 bg-[#10141F] p-5">
-        <h3 className="flex items-center gap-2 text-sm font-bold text-white">
-          <KeyRound className="h-4 w-4 text-[#C8FF00]" />
-          {langUI === 'bn' ? 'আপনার পাসওয়ার্ড পরিবর্তন করুন' : 'Update Your Account Password'}
-        </h3>
-        <form onSubmit={handleChangePassword} className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <input
-            type="password"
-            required
-            value={currentPwd}
-            onChange={(e) => setCurrentPwd(e.target.value)}
-            placeholder="Current password"
-            className="rounded-xl border border-slate-800 bg-[#080B12] px-3.5 py-2.5 text-xs text-white focus:border-[#C8FF00] focus:outline-none"
-          />
-          <input
-            type="password"
-            required
-            minLength={6}
-            value={newPwd}
-            onChange={(e) => setNewPwd(e.target.value)}
-            placeholder="New strong password (min 6 chars)"
-            className="rounded-xl border border-slate-800 bg-[#080B12] px-3.5 py-2.5 text-xs text-white focus:border-[#C8FF00] focus:outline-none"
-          />
-          <button
-            type="submit"
-            disabled={changingPwd}
-            className="rounded-xl bg-[#C8FF00] px-4 py-2.5 text-xs font-bold text-slate-950 hover:bg-[#d8ff40] cursor-pointer"
-          >
-            {changingPwd ? 'Updating...' : 'Update Password'}
-          </button>
-        </form>
-        {pwdMsg && (
-          <p className={`mt-2.5 text-xs font-semibold ${pwdMsg.ok ? 'text-emerald-400' : 'text-rose-400'}`}>
-            {pwdMsg.text}
-          </p>
-        )}
-      </div>
-
-      {/* 24/7 Background Engine & Automated Database Backups (Local Auto-Cleanup + Google Drive) */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        <div className="rounded-2xl border border-slate-800 bg-[#10141F] p-5 space-y-3.5">
+      {/* ================= TAB 2: AUTOMATIC BACKUPS & GOOGLE DRIVE ================= */}
+      {adminTab === 'backups' && (
+      <div className="rounded-2xl border border-slate-800 bg-[#10141F] p-5 space-y-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="flex items-center gap-2 text-sm font-bold text-white">
               <Database className="h-4 w-4 text-[#C8FF00]" />
@@ -801,45 +817,95 @@ export const AdminUsersView: React.FC<Props> = ({ currentUser, langUI, onRefresh
             )}
           </div>
         </div>
+      )}
 
-        <div className="rounded-2xl border border-slate-800 bg-[#10141F] p-5 space-y-3.5">
-          <div className="flex items-center justify-between">
+      {/* ================= TAB 3: PASSWORD SECURITY & 24/7 ENGINE ================= */}
+      {adminTab === 'system' && (
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+          {/* VPS Admin Password Security Card */}
+          <div className="rounded-2xl border border-slate-800 bg-[#10141F] p-5 space-y-4">
             <h3 className="flex items-center gap-2 text-sm font-bold text-white">
-              <Activity className="h-4 w-4 text-emerald-400" />
-              {langUI === 'bn' ? '২৪/৭ ব্যাকগ্রাউন্ড অটো-ইঞ্জিন' : '24/7 Background Auto-Engine'}
+              <KeyRound className="h-4 w-4 text-[#C8FF00]" />
+              {langUI === 'bn' ? 'আপনার পাসওয়ার্ড পরিবর্তন করুন' : 'Update Your Account Password'}
             </h3>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[10px] font-bold text-emerald-400">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
-              {scheduler?.running ? 'RUNNING' : 'STANDBY'}
-            </span>
+            <form onSubmit={handleChangePassword} className="space-y-3">
+              <input
+                type="password"
+                required
+                value={currentPwd}
+                onChange={(e) => setCurrentPwd(e.target.value)}
+                placeholder={langUI === 'bn' ? 'বর্তমান পাসওয়ার্ড' : 'Current password'}
+                className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3.5 py-2.5 text-xs text-white focus:border-[#C8FF00] focus:outline-none"
+              />
+              <input
+                type="password"
+                required
+                minLength={6}
+                value={newPwd}
+                onChange={(e) => setNewPwd(e.target.value)}
+                placeholder={langUI === 'bn' ? 'নতুন শক্তিশালী পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর)' : 'New strong password (min 6 chars)'}
+                className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3.5 py-2.5 text-xs text-white focus:border-[#C8FF00] focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={changingPwd}
+                className="glow-lime w-full rounded-xl bg-[#C8FF00] px-4 py-2.5 text-xs font-extrabold text-slate-950 hover:bg-[#d8ff40] cursor-pointer"
+              >
+                {changingPwd
+                  ? langUI === 'bn'
+                    ? 'আপডেট হচ্ছে...'
+                    : 'Updating...'
+                  : langUI === 'bn'
+                  ? 'পাসওয়ার্ড আপডেট করুন'
+                  : 'Update Password'}
+              </button>
+            </form>
+            {pwdMsg && (
+              <p className={`text-xs font-semibold ${pwdMsg.ok ? 'text-emerald-400' : 'text-rose-400'}`}>
+                {pwdMsg.text}
+              </p>
+            )}
           </div>
-          {scheduler && (
-            <div className="grid grid-cols-2 gap-2.5 text-center">
-              <div className="rounded-xl border border-slate-800 bg-[#0A0D14] p-2.5">
-                <div className="font-mono text-base font-extrabold text-[#C8FF00]">{scheduler.telegram_polls}</div>
-                <div className="text-[10px] text-slate-400">Telegram Polls</div>
-              </div>
-              <div className="rounded-xl border border-slate-800 bg-[#0A0D14] p-2.5">
-                <div className="font-mono text-base font-extrabold text-emerald-400">{scheduler.auto_publishes}</div>
-                <div className="text-[10px] text-slate-400">Auto-Publishes</div>
-              </div>
-              <div className="rounded-xl border border-slate-800 bg-[#0A0D14] p-2.5">
-                <div className="font-mono text-base font-extrabold text-sky-400">{scheduler.autopilot_runs}</div>
-                <div className="text-[10px] text-slate-400">Auto-Pilot Reels</div>
-              </div>
-              <div className="rounded-xl border border-slate-800 bg-[#0A0D14] p-2.5">
-                <div className="font-mono text-base font-extrabold text-amber-400">{scheduler.backups_count}</div>
-                <div className="text-[10px] text-slate-400">Saved Backups</div>
-              </div>
+
+          <div className="rounded-2xl border border-slate-800 bg-[#10141F] p-5 space-y-3.5">
+            <div className="flex items-center justify-between">
+              <h3 className="flex items-center gap-2 text-sm font-bold text-white">
+                <Activity className="h-4 w-4 text-emerald-400" />
+                {langUI === 'bn' ? '২৪/৭ ব্যাকগ্রাউন্ড অটো-ইঞ্জিন' : '24/7 Background Auto-Engine'}
+              </h3>
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[10px] font-bold text-emerald-400">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                {scheduler?.running ? 'RUNNING' : 'STANDBY'}
+              </span>
             </div>
-          )}
-          {scheduler?.last_event && (
-            <div className="rounded-xl border border-slate-800 bg-[#0A0D14] px-3 py-2 text-[11px] text-slate-300">
-              Latest: <strong className="text-white">{scheduler.last_event}</strong>
-            </div>
-          )}
+            {scheduler && (
+              <div className="grid grid-cols-2 gap-2.5 text-center">
+                <div className="rounded-xl border border-slate-800 bg-[#0A0D14] p-2.5">
+                  <div className="font-mono text-base font-extrabold text-[#C8FF00]">{scheduler.telegram_polls}</div>
+                  <div className="text-[10px] text-slate-400">Telegram Polls</div>
+                </div>
+                <div className="rounded-xl border border-slate-800 bg-[#0A0D14] p-2.5">
+                  <div className="font-mono text-base font-extrabold text-emerald-400">{scheduler.auto_publishes}</div>
+                  <div className="text-[10px] text-slate-400">Auto-Publishes</div>
+                </div>
+                <div className="rounded-xl border border-slate-800 bg-[#0A0D14] p-2.5">
+                  <div className="font-mono text-base font-extrabold text-sky-400">{scheduler.autopilot_runs}</div>
+                  <div className="text-[10px] text-slate-400">Auto-Pilot Reels</div>
+                </div>
+                <div className="rounded-xl border border-slate-800 bg-[#0A0D14] p-2.5">
+                  <div className="font-mono text-base font-extrabold text-amber-400">{scheduler.backups_count}</div>
+                  <div className="text-[10px] text-slate-400">Saved Backups</div>
+                </div>
+              </div>
+            )}
+            {scheduler?.last_event && (
+              <div className="rounded-xl border border-slate-800 bg-[#0A0D14] px-3 py-2 text-[11px] text-slate-300">
+                Latest: <strong className="text-white">{scheduler.last_event}</strong>
+              </div>
+            )}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* ================= STEP-BY-STEP GOOGLE DRIVE CONNECTION GUIDE MODAL ================= */}
       <DetailModal

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Calendar, Clock, FileText, Image as ImageIcon, Loader2, Music, RefreshCw, Save } from 'lucide-react';
+import { Calendar, CheckCircle2, Clock, FileText, Image as ImageIcon, Loader2, Music, RefreshCw, RotateCcw, Save } from 'lucide-react';
 import { api } from '../../api';
 import type { ReelItem, ReelScene } from '../../types';
 import { DetailModal } from './DetailModal';
@@ -35,6 +35,7 @@ export const QuickEditReelModal: React.FC<Props> = ({ reel, langUI, onClose, onS
   const [tab, setTab] = useState<'details' | 'script'>('details');
   const [saving, setSaving] = useState(false);
   const [rerendering, setRerendering] = useState(false);
+  const [statusBusy, setStatusBusy] = useState(false);
   const [uploadingCover, setUploadingCover] = useState(false);
   const [coverVersion, setCoverVersion] = useState(0);
   const coverFileRef = useRef<HTMLInputElement | null>(null);
@@ -117,6 +118,60 @@ export const QuickEditReelModal: React.FC<Props> = ({ reel, langUI, onClose, onS
     }
   };
 
+  const handleQuickApprove = async () => {
+    setStatusBusy(true);
+    try {
+      const updated = await api.approveReel(reel.id, { action: 'approve', scheduled_time: scheduledTime || reel.scheduled_time });
+      const prMode = String(((updated.publish_result || {}) as Record<string, unknown>).mode || '');
+      swal.toast(
+        prMode === 'publishing_live'
+          ? langUI === 'bn'
+            ? `রিল #${reel.id} অ্যাপ্রুভ হয়েছে! ব্যাকগ্রাউন্ডে লাইভ আপলোড হচ্ছে ✓`
+            : `Reel #${reel.id} approved! Uploading live in background ✓`
+          : langUI === 'bn'
+          ? `রিল #${reel.id} অ্যাপ্রুভ ও শিডিউল হয়েছে ✓`
+          : `Reel #${reel.id} approved & scheduled ✓`,
+        'success'
+      );
+      onSaved(updated);
+      onClose();
+    } catch (err) {
+      swal.toast(err instanceof Error ? err.message : 'Approve failed', 'danger');
+    } finally {
+      setStatusBusy(false);
+    }
+  };
+
+  const handleQuickUnschedule = async () => {
+    const ok = await swal.confirm({
+      title: langUI === 'bn' ? 'শিডিউল বাতিল করবেন?' : 'Decline & Unschedule?',
+      text:
+        langUI === 'bn'
+          ? 'ভিডিওটি আবার Ready to Post তালিকায় ফেরত যাবে।'
+          : 'This moves the video back to Ready to Post so you can reschedule later.',
+      variant: 'warning',
+      confirmText: langUI === 'bn' ? 'হ্যাঁ, বাতিল করুন' : 'Yes, Unschedule',
+    });
+    if (!ok) return;
+    setStatusBusy(true);
+    try {
+      const updated = await api.approveReel(reel.id, { action: 'unschedule' });
+      swal.toast(
+        langUI === 'bn' ? `রিল #${reel.id} শিডিউল থেকে সরানো হয়েছে` : `Reel #${reel.id} unscheduled`,
+        'info'
+      );
+      onSaved(updated);
+      onClose();
+    } catch (err) {
+      swal.toast(err instanceof Error ? err.message : 'Unschedule failed', 'danger');
+    } finally {
+      setStatusBusy(false);
+    }
+  };
+
+  const prMode = String(((reel.publish_result || {}) as Record<string, unknown>).mode || '');
+  const canUnschedule = reel.status === 'published' && prMode !== 'live_multi_channel';
+
   return (
     <DetailModal
       open={!!reel}
@@ -129,26 +184,48 @@ export const QuickEditReelModal: React.FC<Props> = ({ reel, langUI, onClose, onS
           <button
             type="button"
             onClick={onClose}
-            className="rounded-xl border border-slate-700 bg-slate-900 px-4 py-2 text-xs font-bold text-slate-300 hover:text-white cursor-pointer"
+            className="rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-bold text-slate-300 hover:text-white cursor-pointer"
           >
             {langUI === 'bn' ? 'বাতিল' : 'Cancel'}
           </button>
+          {reel.status === 'ready_for_approval' && (
+            <button
+              type="button"
+              disabled={saving || rerendering || statusBusy}
+              onClick={handleQuickApprove}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3.5 py-2 text-xs font-bold text-emerald-400 hover:bg-emerald-500/25 disabled:opacity-60 cursor-pointer"
+            >
+              {statusBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
+              {langUI === 'bn' ? 'অ্যাপ্রুভ ও শিডিউল' : 'Approve & Schedule'}
+            </button>
+          )}
+          {canUnschedule && (
+            <button
+              type="button"
+              disabled={saving || rerendering || statusBusy}
+              onClick={handleQuickUnschedule}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 px-3.5 py-2 text-xs font-bold text-amber-400 hover:bg-amber-500/25 disabled:opacity-60 cursor-pointer"
+            >
+              {statusBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RotateCcw className="h-3.5 w-3.5" />}
+              {langUI === 'bn' ? 'শিডিউল বাতিল' : 'Unschedule'}
+            </button>
+          )}
           {scenes.length > 0 && (
             <button
               type="button"
-              disabled={saving || rerendering}
+              disabled={saving || rerendering || statusBusy}
               onClick={() => handleSave(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-sky-500/40 bg-sky-500/15 px-4 py-2 text-xs font-bold text-sky-400 hover:bg-sky-500/25 disabled:opacity-60 cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-sky-500/40 bg-sky-500/15 px-3.5 py-2 text-xs font-bold text-sky-400 hover:bg-sky-500/25 disabled:opacity-60 cursor-pointer"
             >
               {rerendering ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
-              {langUI === 'bn' ? 'সেভ ও রি-রেন্ডার' : 'Save & Re-Render MP4'}
+              {langUI === 'bn' ? 'সেভ ও রি-রেন্ডার' : 'Save & Re-Render'}
             </button>
           )}
           <button
             type="button"
-            disabled={saving || rerendering}
+            disabled={saving || rerendering || statusBusy}
             onClick={() => handleSave(false)}
-            className="glow-lime inline-flex items-center gap-1.5 rounded-xl bg-[#C8FF00] px-5 py-2 text-xs font-extrabold text-slate-950 hover:bg-[#d8ff40] disabled:opacity-60 cursor-pointer"
+            className="glow-lime inline-flex items-center gap-1.5 rounded-xl bg-[#C8FF00] px-4 py-2 text-xs font-extrabold text-slate-950 hover:bg-[#d8ff40] disabled:opacity-60 cursor-pointer"
           >
             {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
             {langUI === 'bn' ? 'সেভ করুন' : 'Save Changes'}
@@ -267,24 +344,7 @@ export const QuickEditReelModal: React.FC<Props> = ({ reel, langUI, onClose, onS
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 {PLATFORM_META.map((ch) => {
                   const on = platforms.includes(ch.id);
-                  const handleCoverFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file || !reel) return;
-    setUploadingCover(true);
-    try {
-      const updated = await api.uploadReelCover(reel.id, file);
-      setCoverVersion((v) => v + 1);
-      onSaved(updated);
-      swal.toast(langUI === 'bn' ? 'কাস্টম কভার আপডেট হয়েছে ✓' : 'Custom cover thumbnail updated ✓', 'success');
-    } catch (err) {
-      swal.toast(err instanceof Error ? err.message : 'Cover upload failed', 'danger');
-    } finally {
-      setUploadingCover(false);
-      if (coverFileRef.current) coverFileRef.current.value = '';
-    }
-  };
-
-  return (
+                  return (
                     <button
                       key={ch.id}
                       type="button"

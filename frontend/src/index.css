@@ -447,7 +447,11 @@ html.light .bg-slate-900,
 html.light .bg-slate-900\/90,
 html.light .bg-slate-900\/80,
 html.light .bg-slate-900\/60,
-html.light .bg-slate-950 {
+html.light .bg-slate-900\/40,
+html.light .hover\:bg-slate-900\/40:hover,
+html.light .bg-slate-950,
+html.light .bg-slate-950\/80,
+html.light .bg-slate-950\/15 {
   background-color: #f1f5f9 !important;
 }
 

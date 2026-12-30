@@ -42,6 +42,55 @@ const SYS_POS = [
   { x: 24, y: 76 },   // 06 Auto DB Backup
 ];
 
+const JOB_LABELS: Record<string, { en: string; bn: string }> = {
+  daily_research: { en: 'Daily Viral Scan', bn: 'দৈনিক ভাইরাল স্ক্যান' },
+  daily_autopilot: { en: 'Auto-Pilot Video', bn: 'অটো-পাইলট ভিডিও' },
+  autopilot_slot: { en: 'Auto-Pilot Slot', bn: 'অটো-পাইলট স্লট' },
+  telegram_sync: { en: 'Telegram Remote Sync', bn: 'টেলিগ্রাম রিমোট সিঙ্ক' },
+  peak_publish: { en: 'Scheduled Auto-Publish', bn: 'শিডিউল অটো-পাবলিশ' },
+  publish_due_reels: { en: 'Scheduled Auto-Publish', bn: 'শিডিউল অটো-পাবলিশ' },
+  growth_3day_loop: { en: 'Smart Growth Loop', bn: 'স্মার্ট গ্রোথ লুপ' },
+  growth_analysis: { en: 'Smart Growth Analysis', bn: 'স্মার্ট গ্রোথ অ্যানালাইসিস' },
+  db_backup: { en: 'Auto DB Backup', bn: 'অটো ডেটাবেজ ব্যাকআপ' },
+  daily_backup: { en: 'Auto DB Backup', bn: 'অটো ডেটাবেজ ব্যাকআপ' },
+  daily_publish_digest: { en: 'Telegram Daily Report', bn: 'টেলিগ্রাম দৈনিক রিপোর্ট' },
+};
+
+const STEP_LABELS: Record<string, { en: string; bn: string }> = {
+  strategy_lock: { en: 'Topic & Hook', bn: 'টপিক ও হুক' },
+  script_writer: { en: 'Script Writer', bn: 'স্ক্রিপ্ট রাইটার' },
+  fact_check: { en: 'Fact-Check QA', bn: 'ফ্যাক্ট-চেক QA' },
+  voice_tts: { en: 'Voice & Timing', bn: 'ভয়েস ও টাইমিং' },
+  visual_render: { en: 'Scene Visuals', bn: 'সিন ভিজুয়াল' },
+  frame_qa: { en: 'Visual QA', bn: 'ভিজুয়াল QA' },
+  ffmpeg_render: { en: 'Video & BGM', bn: 'ভিডিও ও মিউজিক' },
+  awaiting_approval: { en: 'Approve & Post', bn: 'অ্যাপ্রুভ ও পোস্ট' },
+};
+
+function humanExecStatus(status: string, langUI: 'en' | 'bn'): string {
+  const map: Record<string, { en: string; bn: string }> = {
+    queued: { en: 'Queued', bn: 'কিউতে আছে' },
+    running: { en: 'Creating Video', bn: 'ভিডিও তৈরি হচ্ছে' },
+    ready_for_approval: { en: 'Ready to Post', bn: 'অ্যাপ্রুভালের জন্য প্রস্তুত' },
+    published: { en: 'Scheduled / Live', bn: 'শিডিউল / লাইভ' },
+    rejected: { en: 'Declined', bn: 'বাতিল' },
+    failed: { en: 'Failed', bn: 'ব্যর্থ' },
+  };
+  return map[status]?.[langUI] || status.replace(/_/g, ' ');
+}
+
+function humanStepName(step: string, langUI: 'en' | 'bn'): string {
+  return STEP_LABELS[step]?.[langUI] || step.replace(/_/g, ' ');
+}
+
+function humanJobName(job: string, langUI: 'en' | 'bn'): string {
+  if (JOB_LABELS[job]) return JOB_LABELS[job][langUI];
+  for (const [k, v] of Object.entries(JOB_LABELS)) {
+    if (job.startsWith(k)) return v[langUI];
+  }
+  return job.replace(/_/g, ' ');
+}
+
 export const ExecutionsView: React.FC<Props> = ({
   theme,
   langUI,
@@ -69,6 +118,8 @@ export const ExecutionsView: React.FC<Props> = ({
   const [sysWorkflow, setSysWorkflow] = useState<SystemWorkflowResponse | null>(null);
   const [selectedSysKey, setSelectedSysKey] = useState<string>('daily_research');
   const [runningSysKey, setRunningSysKey] = useState<string | null>(null);
+  const [logFilter, setLogFilter] = useState<'all' | 'issues'>('all');
+  const [schedFilter, setSchedFilter] = useState<'all' | 'failed'>('all');
 
   const loadExecutions = async (manual = false) => {
     if (manual) setRefreshing(true);
@@ -366,7 +417,9 @@ export const ExecutionsView: React.FC<Props> = ({
                       <div className="mt-1 truncate text-xs font-bold text-white">{ex.title}</div>
                       <div className="mt-1 flex items-center justify-between text-[10px]">
                         <span className={isErr ? 'font-bold text-rose-500 dark:text-rose-400' : 'text-slate-400'}>
-                          {isErr ? `Stopped at ${ex.failed_node || ex.current_step}` : ex.status.replace(/_/g, ' ')}
+                          {isErr
+                            ? `${langUI === 'bn' ? 'আটকেছে:' : 'Stopped at'} ${humanStepName(ex.failed_node || ex.current_step, langUI)}`
+                            : humanExecStatus(ex.status, langUI)}
                         </span>
                         <span className="text-slate-500">
                           {ex.updated_at ? new Date(ex.updated_at).toLocaleDateString() : ''}
@@ -379,7 +432,7 @@ export const ExecutionsView: React.FC<Props> = ({
             )}
           </div>
 
-          {/* RIGHT: Compact Interactive n8n Graph + Timeline Logs */}
+          {/* RIGHT: Compact Interactive Workflow Graph + Timeline Logs */}
           <div className="xl:col-span-8 space-y-4">
             {activeExec ? (
               <>
@@ -442,39 +495,81 @@ export const ExecutionsView: React.FC<Props> = ({
                 </div>
 
                 {/* Chronological Step-by-Step Execution Log Trail */}
-                <div className="rounded-2xl border border-slate-800 bg-[#10141F] p-5 space-y-3">
-                  <h3 className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-slate-300">
-                    <Terminal className="h-4 w-4 text-[#C8FF00]" />
-                    {langUI === 'bn' ? 'বিস্তারিত স্টেপ লগ ট্রেইল' : 'Detailed Execution Log Trail'} ({activeExec.logs.length})
-                  </h3>
-                  <div className="max-h-64 space-y-1.5 overflow-y-auto rounded-xl border border-slate-800 bg-[#0A0D14] p-3 font-mono text-[11px]">
-                    {activeExec.logs.length === 0 ? (
-                      <div className="text-slate-500">No raw events logged for this item yet.</div>
-                    ) : (
-                      activeExec.logs.map((l) => (
-                        <div key={l.id} className="flex items-start justify-between gap-3 border-b border-slate-800/50 pb-1.5 last:border-none">
-                          <div className="flex items-start gap-2 min-w-0">
-                            <span
-                              className={`mt-0.5 shrink-0 rounded px-1.5 py-0.5 text-[9px] font-bold uppercase ${
-                                l.status === 'failed'
-                                  ? 'bg-rose-500/20 text-rose-500 dark:text-rose-400'
-                                  : l.status === 'skipped'
-                                  ? 'bg-slate-800 text-slate-400'
-                                  : 'bg-emerald-500/15 text-emerald-500 dark:text-emerald-400'
-                              }`}
-                            >
-                              {l.agent_name}
-                            </span>
-                            <span className="text-slate-200 break-words">{l.message}</span>
-                          </div>
-                          <span className="shrink-0 text-[10px] text-slate-500">
-                            {l.created_at ? new Date(l.created_at).toLocaleTimeString() : ''}
-                          </span>
+                {(() => {
+                  const issueLogs = activeExec.logs.filter(
+                    (l) => l.status === 'failed' || /fail|error|fallback|timeout|401|503|429/i.test(l.message || '')
+                  );
+                  const shownLogs = logFilter === 'issues' ? issueLogs : activeExec.logs;
+                  return (
+                    <div className="rounded-2xl border border-slate-800 bg-[#10141F] p-5 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h3 className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-slate-300">
+                          <Terminal className="h-4 w-4 text-[#C8FF00]" />
+                          {langUI === 'bn' ? 'বিস্তারিত স্টেপ লগ ট্রেইল' : 'Detailed Execution Log Trail'} ({activeExec.logs.length})
+                        </h3>
+                        <div className="inline-flex rounded-xl border border-slate-800 bg-[#0A0D14] p-1 text-[11px]">
+                          <button
+                            type="button"
+                            onClick={() => setLogFilter('all')}
+                            className={`rounded-lg px-2.5 py-0.5 font-bold cursor-pointer ${
+                              logFilter === 'all' ? 'bg-[#C8FF00] text-slate-950' : 'text-slate-400 hover:text-white'
+                            }`}
+                          >
+                            {langUI === 'bn' ? `সব (${activeExec.logs.length})` : `All (${activeExec.logs.length})`}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setLogFilter('issues')}
+                            className={`rounded-lg px-2.5 py-0.5 font-bold cursor-pointer ${
+                              logFilter === 'issues' ? 'bg-amber-400 text-slate-950' : 'text-slate-400 hover:text-white'
+                            }`}
+                          >
+                            {langUI === 'bn' ? `এরর / ফলব্যাক (${issueLogs.length})` : `Errors / Fallbacks (${issueLogs.length})`}
+                          </button>
                         </div>
-                      ))
-                    )}
-                  </div>
-                </div>
+                      </div>
+                      <div className="max-h-64 space-y-1.5 overflow-y-auto rounded-xl border border-slate-800 bg-[#0A0D14] p-3 font-mono text-[11px]">
+                        {shownLogs.length === 0 ? (
+                          <div className="py-3 text-center text-slate-400">
+                            {logFilter === 'issues'
+                              ? langUI === 'bn'
+                                ? 'কোনো এরর বা ফলব্যাক ছাড়াই রান সম্পন্ন হয়েছে ✓'
+                                : 'No errors or fallbacks in this run ✓'
+                              : 'No raw events logged for this item yet.'}
+                          </div>
+                        ) : (
+                          shownLogs.map((l) => {
+                            const isErr = l.status === 'failed';
+                            const isWarn = !isErr && /fallback|failover|401|503|429/i.test(l.message || '');
+                            return (
+                              <div key={l.id} className="flex items-start justify-between gap-3 border-b border-slate-800/50 pb-1.5 last:border-none">
+                                <div className="flex items-start gap-2 min-w-0">
+                                  <span
+                                    className={`mt-0.5 shrink-0 rounded px-1.5 py-0.5 text-[9px] font-bold uppercase ${
+                                      isErr
+                                        ? 'bg-rose-500/20 text-rose-500 dark:text-rose-400'
+                                        : isWarn
+                                        ? 'bg-amber-500/20 text-amber-500 dark:text-amber-400'
+                                        : l.status === 'skipped'
+                                        ? 'bg-slate-800 text-slate-400'
+                                        : 'bg-emerald-500/15 text-emerald-500 dark:text-emerald-400'
+                                    }`}
+                                  >
+                                    {l.agent_name}
+                                  </span>
+                                  <span className="text-slate-200 break-words whitespace-pre-wrap">{l.message}</span>
+                                </div>
+                                <span className="shrink-0 text-[10px] text-slate-500">
+                                  {l.created_at ? new Date(l.created_at).toLocaleTimeString() : ''}
+                                </span>
+                              </div>
+                            );
+                          })
+                        )}
+                      </div>
+                    </div>
+                  );
+                })()}
               </>
             ) : (
               <div className="rounded-2xl border border-dashed border-slate-800 bg-[#10141F] p-12 text-center text-xs text-slate-400">
@@ -762,53 +857,91 @@ export const ExecutionsView: React.FC<Props> = ({
           )}
 
           {/* Full 24/7 Scheduler Activity Table */}
-          <div className="rounded-2xl border border-slate-800 bg-[#10141F] overflow-hidden">
-            <div className="border-b border-slate-800 px-5 py-3">
-              <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-300">
-                {langUI === 'bn' ? 'সকল ব্যাকগ্রাউন্ড সেশন লগ' : 'All 24/7 Background Engine Logs'} ({schedRuns.length})
-              </h3>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="border-b border-slate-800 bg-[#0A0D14] text-[10px] uppercase text-slate-400">
-                  <tr>
-                    <th className="px-4 py-2.5">Job</th>
-                    <th className="px-4 py-2.5">Date</th>
-                    <th className="px-4 py-2.5">Status</th>
-                    <th className="px-4 py-2.5">Summary</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-800/70">
-                  {schedRuns.length === 0 ? (
-                    <tr>
-                      <td colSpan={4} className="px-4 py-6 text-center text-slate-400">
-                        Engine active — click any node above and hit "Run This Node Now" to test live!
-                      </td>
-                    </tr>
-                  ) : (
-                    schedRuns.map((sr) => (
-                      <tr key={sr.id} className="hover:bg-slate-900/40">
-                        <td className="px-4 py-2.5 font-mono font-bold text-[#C8FF00]">{sr.job_name}</td>
-                        <td className="px-4 py-2.5 font-mono text-slate-400">{sr.run_date}</td>
-                        <td className="px-4 py-2.5">
-                          <span
-                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
-                              sr.status === 'failed'
-                                ? 'bg-rose-500/15 text-rose-500 dark:text-rose-400'
-                                : 'bg-emerald-500/15 text-emerald-500 dark:text-emerald-400'
-                            }`}
-                          >
-                            {sr.status}
-                          </span>
-                        </td>
-                        <td className="px-4 py-2.5 text-slate-200">{sr.summary}</td>
+          {(() => {
+            const failedSched = schedRuns.filter((sr) => sr.status === 'failed');
+            const shownSched = schedFilter === 'failed' ? failedSched : schedRuns;
+            return (
+              <div className="rounded-2xl border border-slate-800 bg-[#10141F] overflow-hidden">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-5 py-3">
+                  <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-300">
+                    {langUI === 'bn' ? 'সকল ব্যাকগ্রাউন্ড সেশন লগ' : 'All 24/7 Background Engine Logs'} ({shownSched.length})
+                  </h3>
+                  <div className="inline-flex rounded-xl border border-slate-800 bg-[#0A0D14] p-1 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => setSchedFilter('all')}
+                      className={`rounded-lg px-2.5 py-0.5 font-bold cursor-pointer ${
+                        schedFilter === 'all' ? 'bg-[#C8FF00] text-slate-950' : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {langUI === 'bn' ? `সব (${schedRuns.length})` : `All (${schedRuns.length})`}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSchedFilter('failed')}
+                      className={`rounded-lg px-2.5 py-0.5 font-bold cursor-pointer ${
+                        schedFilter === 'failed' ? 'bg-rose-500 text-white' : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {langUI === 'bn' ? `এরর (${failedSched.length})` : `Errors (${failedSched.length})`}
+                    </button>
+                  </div>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b border-slate-800 bg-[#0A0D14] text-[10px] uppercase text-slate-400">
+                      <tr>
+                        <th className="px-4 py-2.5">{langUI === 'bn' ? 'অটোমেশন কাজ' : 'Automation Task'}</th>
+                        <th className="px-4 py-2.5">{langUI === 'bn' ? 'তারিখ' : 'Date'}</th>
+                        <th className="px-4 py-2.5">{langUI === 'bn' ? 'স্ট্যাটাস' : 'Status'}</th>
+                        <th className="px-4 py-2.5">{langUI === 'bn' ? 'ফলাফল' : 'Summary'}</th>
                       </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
+                    </thead>
+                    <tbody className="divide-y divide-slate-800/70">
+                      {shownSched.length === 0 ? (
+                        <tr>
+                          <td colSpan={4} className="px-4 py-6 text-center text-slate-400">
+                            {schedFilter === 'failed'
+                              ? langUI === 'bn'
+                                ? 'কোনো ব্যাকগ্রাউন্ড এরর নেই ✓'
+                                : 'No background engine errors ✓'
+                              : 'Engine active — click any node above and hit "Run This Node Now" to test live!'}
+                          </td>
+                        </tr>
+                      ) : (
+                        shownSched.map((sr) => (
+                          <tr key={sr.id} className="hover:bg-slate-900/40">
+                            <td className="px-4 py-2.5">
+                              <div className="font-bold text-white">{humanJobName(sr.job_name, langUI)}</div>
+                            </td>
+                            <td className="px-4 py-2.5 font-mono text-slate-400">{sr.run_date}</td>
+                            <td className="px-4 py-2.5">
+                              <span
+                                className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                                  sr.status === 'failed'
+                                    ? 'bg-rose-500/15 text-rose-500 dark:text-rose-400'
+                                    : 'bg-emerald-500/15 text-emerald-500 dark:text-emerald-400'
+                                }`}
+                              >
+                                {sr.status === 'failed'
+                                  ? langUI === 'bn'
+                                    ? 'ব্যর্থ'
+                                    : 'Failed'
+                                  : langUI === 'bn'
+                                  ? 'সফল'
+                                  : 'Success'}
+                              </span>
+                            </td>
+                            <td className="px-4 py-2.5 text-slate-200">{sr.summary}</td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            );
+          })()}
         </div>
       )}
     </div>

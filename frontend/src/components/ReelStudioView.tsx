@@ -185,6 +185,8 @@ export const ReelStudioView: React.FC<Props> = ({
   const [previewMode, setPreviewMode] = useState<'video' | 'cover'>('video');
   const [retrying, setRetrying] = useState(false);
   const [cloning, setCloning] = useState(false);
+  const [approving, setApproving] = useState(false);
+  const [logFilter, setLogFilter] = useState<'all' | 'issues'>('all');
 
   useEffect(() => {
     if (!selectedReelId && reels.length > 0) {
@@ -310,10 +312,27 @@ export const ReelStudioView: React.FC<Props> = ({
       confirmText: 'Approve ✓',
     });
     if (!ok) return;
-    const updated = await api.approveReel(activeReel.id, { action: 'approve', scheduled_time: activeReel.scheduled_time });
-    setActiveReel(updated);
-    swal.toast('Approved & scheduled for publishing ✓', 'success');
-    onRefreshAll();
+    setApproving(true);
+    try {
+      const updated = await api.approveReel(activeReel.id, { action: 'approve', scheduled_time: activeReel.scheduled_time });
+      setActiveReel(updated);
+      const prMode = String(((updated.publish_result || {}) as Record<string, unknown>).mode || '');
+      swal.toast(
+        prMode === 'publishing_live'
+          ? langUI === 'bn'
+            ? `রিল #${activeReel.id} অ্যাপ্রুভ হয়েছে! এখন ব্যাকগ্রাউন্ডে লাইভ আপলোড হচ্ছে ✓`
+            : `Reel #${activeReel.id} approved! Uploading live in background ✓`
+          : langUI === 'bn'
+          ? `রিল #${activeReel.id} অ্যাপ্রুভ ও ${activeReel.scheduled_time}-এ শিডিউল হয়েছে ✓`
+          : `Reel #${activeReel.id} approved & scheduled for ${activeReel.scheduled_time} ✓`,
+        'success'
+      );
+      onRefreshAll();
+    } catch (err) {
+      swal.toast(err instanceof Error ? err.message : 'Approve failed', 'danger');
+    } finally {
+      setApproving(false);
+    }
   };
 
   const handleSendTelegram = async () => {
@@ -1215,11 +1234,16 @@ export const ReelStudioView: React.FC<Props> = ({
                         <Send className="h-3.5 w-3.5" />
                       </button>
                       <button
+                        disabled={approving}
                         onClick={handleApprove}
-                        className="glow-lime inline-flex h-8 items-center gap-1 rounded-lg bg-[#C8FF00] px-3 text-[11px] font-extrabold whitespace-nowrap text-slate-950 hover:bg-[#d8ff40] cursor-pointer"
+                        className="glow-lime inline-flex h-8 items-center gap-1 rounded-lg bg-[#C8FF00] px-3 text-[11px] font-extrabold whitespace-nowrap text-slate-950 hover:bg-[#d8ff40] disabled:opacity-65 cursor-pointer"
                       >
-                        <CheckCircle2 className="h-3 w-3" />
-                        Approve · {activeReel.scheduled_time}
+                        {approving ? <Loader2 className="h-3 w-3 animate-spin" /> : <CheckCircle2 className="h-3 w-3" />}
+                        {approving
+                          ? langUI === 'bn'
+                            ? 'অ্যাপ্রুভ হচ্ছে...'
+                            : 'Approving...'
+                          : `Approve · ${activeReel.scheduled_time}`}
                       </button>
                     </>
                   )}
@@ -1301,19 +1325,60 @@ export const ReelStudioView: React.FC<Props> = ({
               )}
 
               {inspectorTab === 'script' && (
-                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 max-h-[420px] overflow-y-auto pr-1">
-                  {(activeReel.script?.scenes || []).map((sc, i) => (
-                    <div key={i} className="rounded-xl border border-slate-800 bg-[#0A0D14] p-3">
-                      <div className="flex items-center justify-between">
-                        <span className="font-mono text-[11px] font-bold text-[#C8FF00]">{sc.step_label}</span>
-                        <span className="rounded bg-slate-900 px-1.5 py-0.5 text-[10px] font-bold text-slate-300">
-                          {sc.metric_badge}
-                        </span>
-                      </div>
-                      <h4 className="mt-1 text-xs font-bold text-white">{sc.headline}</h4>
-                      <p className="mt-1 text-[11px] text-slate-400">“{sc.narration}”</p>
+                <div className="space-y-2.5 max-h-[460px] overflow-y-auto pr-1">
+                  {(activeReel.script?.scenes || []).length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-slate-800 bg-[#0A0D14] py-10 text-center text-xs text-slate-400">
+                      {langUI === 'bn'
+                        ? 'এই ভিডিওর কোনো আলাদা সিন ব্রেকডাউন নেই।'
+                        : 'No scene storyboard available for this video.'}
                     </div>
-                  ))}
+                  ) : (
+                    (activeReel.script?.scenes || []).map((sc, i) => {
+                      const frameMeta = activeReel.frame_checks?.find((f) => f.scene === i + 1);
+                      const frameUrl = `/media/reel_${activeReel.id}/frame_${i + 1}.png`;
+                      return (
+                        <div
+                          key={i}
+                          className="flex items-start gap-3 rounded-xl border border-slate-800 bg-[#0A0D14] p-3 transition hover:border-slate-700"
+                        >
+                          <div className="relative h-24 w-14 shrink-0 overflow-hidden rounded-lg border border-slate-800 bg-slate-900">
+                            <img
+                              src={frameUrl}
+                              alt={`Scene ${i + 1}`}
+                              onError={(e) => {
+                                (e.currentTarget as HTMLImageElement).style.display = 'none';
+                              }}
+                              className="h-full w-full object-cover"
+                            />
+                            <span className="absolute left-1 top-1 rounded bg-black/75 px-1 py-0.5 font-mono text-[9px] font-black text-[#C8FF00]">
+                              {String(i + 1).padStart(2, '0')}
+                            </span>
+                          </div>
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <div className="flex flex-wrap items-center justify-between gap-1.5">
+                              <span className="font-mono text-[10.5px] font-extrabold text-[#C8FF00]">
+                                {sc.step_label || `SCENE ${i + 1}`}
+                              </span>
+                              <div className="flex flex-wrap items-center gap-1">
+                                {sc.metric_badge && (
+                                  <span className="rounded bg-slate-900 border border-slate-800 px-1.5 py-0.5 text-[9.5px] font-bold text-slate-300">
+                                    {sc.metric_badge}
+                                  </span>
+                                )}
+                                {frameMeta?.status && (
+                                  <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[9.5px] font-bold text-emerald-400">
+                                    {frameMeta.engine?.includes('gemini') ? 'AI Visual ✓' : 'Frame ✓'}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                            <h4 className="text-xs font-extrabold text-white leading-snug">{sc.headline}</h4>
+                            <p className="text-[11px] leading-relaxed text-slate-300">“{sc.narration}”</p>
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
                 </div>
               )}
 
@@ -1324,7 +1389,7 @@ export const ReelStudioView: React.FC<Props> = ({
                       <span className="text-slate-200">{fc.rewritten_claim || fc.claim}</span>
                       <span
                         className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                          fc.status === 'verified' ? 'bg-emerald-500/15 text-emerald-300' : 'bg-amber-500/15 text-amber-300'
+                          fc.status === 'verified' ? 'bg-emerald-500/15 text-emerald-400' : 'bg-amber-500/15 text-amber-400'
                         }`}
                       >
                         {fc.status === 'verified' ? 'VERIFIED ✓' : 'REWRITTEN ↺'}
@@ -1333,7 +1398,7 @@ export const ReelStudioView: React.FC<Props> = ({
                   ))}
                   <div className="flex flex-wrap gap-2">
                     {activeReel.frame_checks.map((fr, idx) => (
-                      <span key={idx} className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-bold text-emerald-300">
+                      <span key={idx} className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-bold text-emerald-400">
                         Frame #{fr.scene} ✓
                       </span>
                     ))}
@@ -1341,18 +1406,92 @@ export const ReelStudioView: React.FC<Props> = ({
                 </div>
               )}
 
-              {inspectorTab === 'logs' && (
-                <div className="max-h-[400px] space-y-1.5 overflow-y-auto rounded-xl border border-slate-800 bg-[#07090F] p-3 font-mono text-[11px]">
-                  {(activeReel.logs || []).map((log) => (
-                    <div key={log.id} className="flex items-center gap-2">
-                      <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300">
-                        {log.agent_name}
+              {inspectorTab === 'logs' && (() => {
+                const allLogs = activeReel.logs || [];
+                const issueLogs = allLogs.filter(
+                  (l) =>
+                    l.status === 'failed' ||
+                    /fail|error|fallback|timeout|401|503|429/i.test(l.message || '')
+                );
+                const visibleLogs = logFilter === 'issues' ? issueLogs : allLogs;
+                return (
+                  <div className="space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="inline-flex rounded-xl border border-slate-800 bg-[#0A0D14] p-1 text-[11px]">
+                        <button
+                          type="button"
+                          onClick={() => setLogFilter('all')}
+                          className={`rounded-lg px-2.5 py-1 font-bold cursor-pointer ${
+                            logFilter === 'all' ? 'bg-[#C8FF00] text-slate-950' : 'text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          {langUI === 'bn' ? `সব লগ (${allLogs.length})` : `All Logs (${allLogs.length})`}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setLogFilter('issues')}
+                          className={`rounded-lg px-2.5 py-1 font-bold cursor-pointer ${
+                            logFilter === 'issues' ? 'bg-amber-400 text-slate-950' : 'text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          {langUI === 'bn'
+                            ? `এরর / ফলব্যাক (${issueLogs.length})`
+                            : `Errors & Fallbacks (${issueLogs.length})`}
+                        </button>
+                      </div>
+                      <span className="text-[10px] text-slate-400">
+                        {langUI === 'bn' ? 'পূর্ণ মেসেজ দৃশ্যমান' : 'Full untruncated messages'}
                       </span>
-                      <span className="truncate text-slate-300">{log.message}</span>
                     </div>
-                  ))}
-                </div>
-              )}
+
+                    <div className="max-h-[400px] space-y-2 overflow-y-auto rounded-xl border border-slate-800 bg-[#07090F] p-3 font-mono text-[11px]">
+                      {visibleLogs.length === 0 ? (
+                        <div className="py-6 text-center text-slate-400">
+                          {logFilter === 'issues'
+                            ? langUI === 'bn'
+                              ? 'কোনো এরর বা ফলব্যাক ছাড়াই সফল হয়েছে ✓'
+                              : 'Clean run — no errors or fallbacks ✓'
+                            : langUI === 'bn'
+                            ? 'কোনো লগ নেই'
+                            : 'No logs yet'}
+                        </div>
+                      ) : (
+                        visibleLogs.map((log) => {
+                          const isErr = log.status === 'failed';
+                          const isWarn = !isErr && /fallback|failover|401|503|429/i.test(log.message || '');
+                          const badgeCls = isErr
+                            ? 'bg-rose-500/20 text-rose-400 border border-rose-500/35'
+                            : isWarn
+                            ? 'bg-amber-500/20 text-amber-400 border border-amber-500/35'
+                            : log.status === 'skipped'
+                            ? 'bg-slate-800 text-slate-400 border border-slate-700'
+                            : 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30';
+                          return (
+                            <div
+                              key={log.id}
+                              className="flex items-start justify-between gap-2.5 border-b border-slate-800/60 pb-2 last:border-none last:pb-0"
+                            >
+                              <div className="flex items-start gap-2 min-w-0 flex-1">
+                                <span className={`mt-0.5 shrink-0 rounded px-1.5 py-0.5 text-[9.5px] font-extrabold ${badgeCls}`}>
+                                  {log.agent_name}
+                                </span>
+                                <span className="min-w-0 flex-1 break-words whitespace-pre-wrap text-slate-200 leading-relaxed">
+                                  {log.message}
+                                </span>
+                              </div>
+                              {log.created_at && (
+                                <span className="shrink-0 text-[9.5px] text-slate-500">
+                                  {new Date(log.created_at).toLocaleTimeString()}
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
           )}
         </div>

@@ -280,11 +280,27 @@ export const AnalyticsView: React.FC<Props> = ({
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         {/* Left: Visual Reach Bar Chart */}
         <div className="rounded-2xl border border-slate-800 bg-[#10141F] p-5 lg:col-span-7">
-          <div className="mb-3 flex items-center justify-between gap-2">
-            <h2 className="flex items-center gap-2 text-sm font-extrabold text-white">
-              <TrendingUp className="h-4 w-4 text-[#C8FF00]" />
-              {langUI === 'bn' ? 'ভিডিও রিচ পারফরম্যান্স' : 'Video Reach Performance'}
-            </h2>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="flex items-center gap-2 text-sm font-extrabold text-white">
+                <TrendingUp className="h-4 w-4 text-[#C8FF00]" />
+                {langUI === 'bn' ? 'ভিডিও রিচ পারফরম্যান্স' : 'Video Reach Performance'}
+              </h2>
+              <div className="mt-1 flex flex-wrap items-center gap-3 text-[10px] font-semibold text-slate-400">
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-2 w-2 rounded-full bg-[#A3E635]" />
+                  {langUI === 'bn' ? 'হিট (HIT)' : 'HIT'}
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-2 w-2 rounded-full bg-sky-400" />
+                  {langUI === 'bn' ? 'নতুন / ট্র্যাকিং' : 'New / Tracking'}
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-2 w-2 rounded-full bg-rose-500" />
+                  {langUI === 'bn' ? 'কম রিচ' : 'Low Reach'}
+                </span>
+              </div>
+            </div>
             <button
               type="button"
               onClick={() => setOpenModal('deep_charts')}
@@ -294,26 +310,44 @@ export const AnalyticsView: React.FC<Props> = ({
               {langUI === 'bn' ? 'বিস্তারিত চার্ট' : 'More Charts'}
             </button>
           </div>
-          <div className="h-48 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={chartReels}>
-                <XAxis dataKey="name" tick={{ fill: isLight ? '#475569' : '#94a3b8', fontSize: 11 }} axisLine={false} tickLine={false} />
-                <YAxis tick={{ fill: '#64748b', fontSize: 10 }} axisLine={false} tickLine={false} />
-                <Tooltip
-                  cursor={{ fill: isLight ? 'rgba(132, 204, 22, 0.14)' : 'rgba(200, 255, 0, 0.08)', radius: 8 }}
-                  content={<ChartTooltip isLight={isLight} valueLabel="Views" />}
-                />
-                <Bar dataKey="views" radius={[8, 8, 0, 0]}>
-                  {chartReels.map((entry, idx) => (
-                    <Cell
-                      key={idx}
-                      fill={entry.verdict === 'hit' ? (isLight ? '#A3E635' : '#C8FF00') : '#F43F5E'}
-                    />
-                  ))}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
+          {chartReels.length === 0 ? (
+            <div className="flex h-48 items-center justify-center rounded-xl border border-dashed border-slate-800 bg-[#0A0D14] px-4 text-center text-xs text-slate-400">
+              {langUI === 'bn'
+                ? 'ভিডিও পাবলিশ হয়ে ভিউ আসা শুরু হলে এখানে প্রতিটি ভিডিওর রিচ তুলনা দেখাবে।'
+                : 'Once published videos collect views, their reach comparison appears here.'}
+            </div>
+          ) : (
+            <div className="h-48 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={chartReels}>
+                  <XAxis dataKey="name" tick={{ fill: isLight ? '#475569' : '#94a3b8', fontSize: 11 }} axisLine={false} tickLine={false} />
+                  <YAxis tick={{ fill: '#64748b', fontSize: 10 }} axisLine={false} tickLine={false} />
+                  <Tooltip
+                    cursor={{ fill: isLight ? 'rgba(132, 204, 22, 0.14)' : 'rgba(200, 255, 0, 0.08)', radius: 8 }}
+                    content={<ChartTooltip isLight={isLight} valueLabel="Views" />}
+                  />
+                  <Bar dataKey="views" radius={[8, 8, 0, 0]}>
+                    {chartReels.map((entry, idx) => (
+                      <Cell
+                        key={idx}
+                        fill={
+                          entry.verdict === 'hit'
+                            ? isLight
+                              ? '#84CC16'
+                              : '#C8FF00'
+                            : entry.verdict === 'flop'
+                            ? '#F43F5E'
+                            : isLight
+                            ? '#0EA5E9'
+                            : '#38BDF8'
+                        }
+                      />
+                    ))}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
         </div>
 
         {/* Right: Channel Reach Bars */}

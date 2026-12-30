@@ -2364,6 +2364,39 @@ async def create_hook(
     return dict(row)
 
 
+class HookUpdateRequest(BaseModel):
+    hook_text: Optional[str] = None
+    category: Optional[str] = None
+    language: Optional[str] = None
+    outlier_multiplier: Optional[float] = None
+
+
+@app.patch("/api/hooks/{hook_id}")
+async def update_hook(
+    hook_id: int,
+    req: HookUpdateRequest,
+    user: Dict[str, Any] = Depends(require_approved_user),
+) -> Dict[str, Any]:
+    conn = get_connection()
+    row = conn.execute("SELECT * FROM hook_bank WHERE id = ? AND user_id = ?", (hook_id, user["id"])).fetchone()
+    if not row:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Hook not found")
+    d = dict(row)
+    new_text = req.hook_text.strip() if req.hook_text is not None and req.hook_text.strip() else d["hook_text"]
+    new_cat = req.category.strip() if req.category is not None and req.category.strip() else d["category"]
+    new_lang = req.language.strip() if req.language is not None and req.language.strip() else d["language"]
+    new_mult = float(req.outlier_multiplier) if req.outlier_multiplier is not None else float(d["outlier_multiplier"] or 10.0)
+    conn.execute(
+        "UPDATE hook_bank SET hook_text = ?, category = ?, language = ?, outlier_multiplier = ? WHERE id = ? AND user_id = ?",
+        (new_text, new_cat, new_lang, new_mult, hook_id, user["id"]),
+    )
+    conn.commit()
+    updated = conn.execute("SELECT * FROM hook_bank WHERE id = ?", (hook_id,)).fetchone()
+    conn.close()
+    return dict(updated)
+
+
 @app.delete("/api/hooks/{hook_id}")
 async def delete_hook(hook_id: int, user: Dict[str, Any] = Depends(require_approved_user)) -> Dict[str, Any]:
     conn = get_connection()

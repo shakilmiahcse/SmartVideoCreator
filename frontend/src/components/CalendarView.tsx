@@ -72,7 +72,8 @@ export const CalendarView: React.FC<Props> = ({
   const todayIso = toISODate(today);
 
   const [cursor, setCursor] = useState<Date>(() => new Date(today.getFullYear(), today.getMonth(), 1));
-  const [viewMode, setViewMode] = useState<'month' | 'week'>('month');
+  const [viewMode, setViewMode] = useState<'month' | 'week' | 'agenda'>('month');
+  const [expandedDays, setExpandedDays] = useState<Record<string, boolean>>({});
   const [dragReelId, setDragReelId] = useState<number | null>(null);
   const [dragOverDate, setDragOverDate] = useState<string | null>(null);
   const [editingReel, setEditingReel] = useState<ReelItem | null>(null);
@@ -290,11 +291,126 @@ export const CalendarView: React.FC<Props> = ({
             >
               {langUI === 'bn' ? 'সপ্তাহ' : 'Week'}
             </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('agenda')}
+              className={`rounded-lg px-3 py-1 font-bold cursor-pointer ${
+                viewMode === 'agenda' ? 'bg-[#C8FF00] text-slate-950' : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              {langUI === 'bn' ? 'টাইমলাইন' : 'Agenda'}
+            </button>
           </div>
         </div>
       </div>
 
-      {/* Calendar Grid */}
+      {/* Calendar Grid OR Chronological Agenda Timeline */}
+      {viewMode === 'agenda' ? (
+        <div className="rounded-2xl border border-slate-800 bg-[#10141F] p-5 space-y-4">
+          {Object.keys(reelsByDate).length === 0 ? (
+            <div className="rounded-xl border border-dashed border-slate-800 py-10 text-center text-xs text-slate-400">
+              {langUI === 'bn' ? 'কোনো শিডিউল করা ভিডিও নেই — উপরে "শিডিউল করুন" চাপুন।' : 'No scheduled videos yet — click "Schedule Video" above.'}
+            </div>
+          ) : (
+            Object.entries(reelsByDate)
+              .sort(([a], [b]) => b.localeCompare(a))
+              .map(([iso, dayReels]) => (
+                <div key={iso} className="space-y-2">
+                  <div className="flex items-center justify-between border-b border-slate-800/80 pb-1.5">
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={`rounded-lg px-2.5 py-0.5 font-mono text-[11px] font-extrabold ${
+                          iso === todayIso ? 'bg-[#C8FF00] text-slate-950' : 'bg-[#0A0D14] text-white border border-slate-800'
+                        }`}
+                      >
+                        {formatNiceDate(iso)}
+                      </span>
+                      <span className="text-[11px] font-semibold text-slate-400">
+                        {dayReels.length} {langUI === 'bn' ? 'টি ভিডিও' : dayReels.length === 1 ? 'video' : 'videos'}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => openDaySchedulePopup(iso)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-[#0A0D14] px-2.5 py-1 text-[10.5px] font-bold text-[#C8FF00] hover:border-[#C8FF00]/60 cursor-pointer"
+                    >
+                      <Plus className="h-3 w-3" /> {langUI === 'bn' ? 'যোগ করুন' : 'Add'}
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+                    {dayReels.map((reel) => {
+                      const prMode = String(((reel.publish_result || {}) as Record<string, unknown>).mode || '');
+                      const statusLabel =
+                        reel.status === 'published'
+                          ? prMode === 'scheduled_waiting'
+                            ? langUI === 'bn'
+                              ? 'শিডিউল করা'
+                              : 'Scheduled'
+                            : langUI === 'bn'
+                            ? 'লাইভ ✓'
+                            : 'Live ✓'
+                          : reel.status === 'ready_for_approval'
+                          ? langUI === 'bn'
+                            ? 'অ্যাপ্রুভাল বাকি'
+                            : 'Ready to Post'
+                          : reel.status === 'failed'
+                          ? langUI === 'bn'
+                            ? 'ব্যর্থ'
+                            : 'Failed'
+                          : reel.status.replace(/_/g, ' ');
+                      return (
+                        <div
+                          key={reel.id}
+                          onClick={() => setEditingReel(reel)}
+                          className="flex items-center justify-between gap-3 rounded-xl border border-slate-800 bg-[#0A0D14] p-3 transition hover:border-[#C8FF00]/60 cursor-pointer"
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            {reel.cover_path ? (
+                              <img src={reel.cover_path} alt="" className="h-12 w-8 shrink-0 rounded object-cover bg-black" />
+                            ) : (
+                              <div className="flex h-12 w-8 shrink-0 items-center justify-center rounded bg-black text-[#C8FF00]">
+                                <Play className="h-3.5 w-3.5" />
+                              </div>
+                            )}
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                                <span className="font-mono font-extrabold text-[#C8FF00]">{reel.scheduled_time}</span>
+                                <span
+                                  className={`rounded-full px-2 py-0.5 font-bold ${
+                                    reel.status === 'published'
+                                      ? 'bg-emerald-500/15 text-emerald-400'
+                                      : reel.status === 'ready_for_approval'
+                                      ? 'bg-amber-500/15 text-amber-400'
+                                      : 'bg-rose-500/15 text-rose-400'
+                                  }`}
+                                >
+                                  {statusLabel}
+                                </span>
+                              </div>
+                              <div className="mt-0.5 truncate text-xs font-extrabold text-white">{reel.title}</div>
+                              <div className="mt-1 flex items-center gap-1">
+                                {(reel.platforms || []).slice(0, 4).map((p) => (
+                                  <span
+                                    key={p}
+                                    className="h-2 w-2 rounded-full"
+                                    style={{ backgroundColor: PLAT_DOT_COLOR[p] || '#94A3B8' }}
+                                  />
+                                ))}
+                              </div>
+                            </div>
+                          </div>
+                          <span className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-700 bg-[#10141F] px-2.5 py-1 text-[10.5px] font-bold text-[#C8FF00]">
+                            <Edit3 className="h-3 w-3" /> {langUI === 'bn' ? 'এডিট' : 'Edit'}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))
+          )}
+        </div>
+      ) : (
       <div className="overflow-x-auto rounded-2xl border border-slate-800 bg-[#10141F]">
         <div className="min-w-[780px]">
           <div className="grid grid-cols-7 border-b border-slate-800 bg-[#0A0D14]">
@@ -355,13 +471,26 @@ export const CalendarView: React.FC<Props> = ({
                   </div>
 
                   <div className="space-y-1.5">
-                    {items.map((reel) => {
+                    {(viewMode === 'month' && !expandedDays[cell.iso] ? items.slice(0, 2) : items).map((reel) => {
+                      const prMode = String(((reel.publish_result || {}) as Record<string, unknown>).mode || '');
                       const statusColor =
                         reel.status === 'published'
                           ? 'border-emerald-500/40 bg-emerald-500/10'
                           : reel.status === 'ready_for_approval'
                           ? 'border-amber-500/40 bg-amber-500/10'
+                          : reel.status === 'failed'
+                          ? 'border-rose-500/40 bg-rose-500/10'
                           : 'border-sky-500/40 bg-sky-500/10';
+                      const shortStatus =
+                        reel.status === 'published'
+                          ? prMode === 'scheduled_waiting'
+                            ? 'Scheduled'
+                            : 'Live'
+                          : reel.status === 'ready_for_approval'
+                          ? 'Ready'
+                          : reel.status === 'failed'
+                          ? 'Failed'
+                          : reel.status.replace(/_/g, ' ');
                       return (
                         <div
                           key={reel.id}
@@ -416,11 +545,7 @@ export const CalendarView: React.FC<Props> = ({
                               {reel.status === 'published' ? (
                                 <CheckCircle2 className="h-2.5 w-2.5 text-emerald-400" />
                               ) : null}
-                              {reel.status === 'published'
-                                ? 'Live'
-                                : reel.status === 'ready_for_approval'
-                                ? 'Ready'
-                                : reel.status}
+                              {shortStatus}
                             </span>
                             <span className="inline-flex items-center gap-0.5 text-[#C8FF00] opacity-0 transition group-hover:opacity-100">
                               <Edit3 className="h-2.5 w-2.5" /> Edit
@@ -429,6 +554,22 @@ export const CalendarView: React.FC<Props> = ({
                         </div>
                       );
                     })}
+                    {viewMode === 'month' && items.length > 2 && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setExpandedDays((prev) => ({ ...prev, [cell.iso]: !prev[cell.iso] }));
+                        }}
+                        className="w-full rounded-lg border border-slate-800 bg-[#0A0D14] py-1 text-center text-[10px] font-extrabold text-[#C8FF00] hover:border-[#C8FF00]/50 cursor-pointer"
+                      >
+                        {expandedDays[cell.iso]
+                          ? langUI === 'bn'
+                            ? 'কম দেখান'
+                            : 'Show less'
+                          : `+${items.length - 2} ${langUI === 'bn' ? 'আরও' : 'more'}`}
+                      </button>
+                    )}
                   </div>
                 </div>
               );
@@ -436,6 +577,7 @@ export const CalendarView: React.FC<Props> = ({
           </div>
         </div>
       </div>
+      )}
 
       {/* Facebook Content Calendar-Style SweetAlert Schedule Time Picker */}
       {scheduleDate &&
