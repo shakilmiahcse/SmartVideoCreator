@@ -223,14 +223,14 @@ export const AdminUsersView: React.FC<Props> = ({ currentUser, langUI, onRefresh
       {/* Header Banner */}
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-800 bg-[#10141F] p-5">
         <div>
-          <h1 className="flex items-center gap-2 text-lg font-bold text-white">
+          <h1 className="flex items-center gap-2 text-base font-extrabold text-white">
             <ShieldCheck className="h-5 w-5 text-[#C8FF00]" />
-            {langUI === 'bn' ? 'টিম মেম্বার ও অ্যাক্সেস অনুমোদন' : 'Team Members & Access Approvals'}
+            {langUI === 'bn' ? 'টিম ও অ্যাক্সেস' : 'Team & Access'}
           </h1>
-          <p className="mt-1 text-xs text-slate-400">
+          <p className="mt-0.5 text-[11px] text-slate-400">
             {langUI === 'bn'
-              ? 'নতুন কেউ সাইন আপ করলে এখানে দেখাবে—আপনি Approve না করা পর্যন্ত সে স্টুডিও ব্যবহার করতে পারবে না।'
-              : 'New signups stay locked until you approve them below.'}
+              ? 'মেম্বার অনুমোদন, ব্যাকআপ ও সিকিউরিটি'
+              : 'Member approvals, cloud backups & security'}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 text-xs">

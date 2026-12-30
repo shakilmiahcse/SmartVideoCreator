@@ -416,8 +416,8 @@ export const AnalyticsView: React.FC<Props> = ({
           ) : (
             <div className="text-xs text-slate-400">{langUI === 'bn' ? 'র‍্যাংকিং দেখতে ক্লিক করুন' : 'Click to view rankings'}</div>
           )}
-          <span className="text-[11px] font-bold text-[#C8FF00] group-hover:underline">
-            {langUI === 'bn' ? `সব ${deepMetrics.leaderboard.length}টি ভিডিও বিস্তারিত দেখুন` : `View all ${deepMetrics.leaderboard.length} ranked videos`}
+          <span className="text-[10.5px] font-bold text-[#C8FF00] group-hover:underline">
+            {langUI === 'bn' ? `সব (${deepMetrics.leaderboard.length}) →` : `View all (${deepMetrics.leaderboard.length}) →`}
           </span>
         </button>
 
@@ -430,15 +430,15 @@ export const AnalyticsView: React.FC<Props> = ({
           <div className="flex items-center justify-between">
             <span className="inline-flex items-center gap-2 text-xs font-extrabold text-white">
               <Brain className="h-4 w-4 text-[#C8FF00]" />
-              {langUI === 'bn' ? `সেলফ-লার্নিং নিয়ম (${lessons.length})` : `Self-Learning Rules (${lessons.length})`}
+              {langUI === 'bn' ? `গ্রোথ রুলস (${lessons.length})` : `Growth Rules (${lessons.length})`}
             </span>
             <ArrowUpRight className="h-4 w-4 text-slate-500 group-hover:text-[#C8FF00]" />
           </div>
-          <div className="rounded-xl border border-slate-800 bg-[#0A0D14] p-2.5 text-xs text-slate-300 line-clamp-2">
-            {lessons[0]?.lesson_text || (langUI === 'bn' ? 'পরের ভিডিও আরও ভালো করার জন্য নিয়ম সেভ থাকে' : 'Rules learned automatically for future videos')}
+          <div className="rounded-xl border border-slate-800 bg-[#0A0D14] p-2.5 text-xs text-slate-300 line-clamp-1">
+            {lessons[0]?.lesson_text || (langUI === 'bn' ? 'অটো-লার্নিং রুল চালু' : 'Auto-learning active')}
           </div>
-          <span className="text-[11px] font-bold text-[#C8FF00] group-hover:underline">
-            {langUI === 'bn' ? 'সব নিয়ম দেখুন ও নতুন নিয়ম যোগ করুন' : 'View all rules & add custom rule'}
+          <span className="text-[10.5px] font-bold text-[#C8FF00] group-hover:underline">
+            {langUI === 'bn' ? 'ম্যানেজ করুন →' : 'Manage rules →'}
           </span>
         </button>
 
@@ -451,19 +451,19 @@ export const AnalyticsView: React.FC<Props> = ({
           <div className="flex items-center justify-between">
             <span className="inline-flex items-center gap-2 text-xs font-extrabold text-white">
               <Sliders className="h-4 w-4 text-emerald-400" />
-              {langUI === 'bn' ? 'ম্যানুয়াল রিল মূল্যায়ন' : 'Evaluate a Video (+3d)'}
+              {langUI === 'bn' ? 'রিল স্কোর (+3d)' : 'Evaluate Video (+3d)'}
             </span>
             <ArrowUpRight className="h-4 w-4 text-slate-500 group-hover:text-emerald-400" />
           </div>
-          <div className="flex items-center justify-between rounded-xl border border-slate-800 bg-[#0A0D14] px-3 py-3 text-xs">
+          <div className="flex items-center justify-between rounded-xl border border-slate-800 bg-[#0A0D14] px-3 py-2.5 text-[11px]">
             <span className="inline-flex items-center gap-1 font-extrabold text-emerald-400">
-              <Flame className="h-3.5 w-3.5" /> HIT → 3 A/B Hooks
+              <Flame className="h-3.5 w-3.5" /> HIT → 3 Hooks
             </span>
             <span className="text-slate-600">|</span>
-            <span className="font-bold text-rose-400">LOW → 1 Lesson</span>
+            <span className="font-bold text-rose-400">LOW → 1 Rule</span>
           </div>
-          <span className="text-[11px] font-bold text-[#C8FF00] group-hover:underline">
-            {langUI === 'bn' ? 'ভিউ/সেভ দিয়ে ফলাফল টেস্ট করুন' : 'Enter views/saves to test loop'}
+          <span className="text-[10.5px] font-bold text-[#C8FF00] group-hover:underline">
+            {langUI === 'bn' ? 'স্কোর টেস্ট →' : 'Run test →'}
           </span>
         </button>
       </div>

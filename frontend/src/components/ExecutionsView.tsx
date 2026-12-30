@@ -261,12 +261,12 @@ export const ExecutionsView: React.FC<Props> = ({
           </div>
           <div>
             <h1 className="text-base font-extrabold text-white">
-              {langUI === 'bn' ? 'ওয়ার্কফ্লো রান, ২৪/৭ সিস্টেম লুপ ও এরর লগস' : 'Workflow Runs, 24/7 System Loop & Debugger'}
+              {langUI === 'bn' ? 'ওয়ার্কফ্লো রান ও ২৪/৭ লগ' : 'Workflow Runs & 24/7 Logs'}
             </h1>
-            <p className="text-xs text-slate-400">
+            <p className="text-[11px] text-slate-400">
               {langUI === 'bn'
-                ? 'প্রতিটি ভিডিও পাইপলাইন এবং পুরো সাইটের ২৪/৭ অটোমেশনের (ডেইলি রিল, +৩ দিন অ্যানালাইসিস, পাবলিশ) প্রগ্রেস ও লগ দেখুন'
-                : 'Inspect every video pipeline AND the continuous 24/7 site-wide automation loop with per-node logs & instant triggers'}
+                ? 'ভিডিও পাইপলাইন ও ২৪/৭ অটোমেশন স্ট্যাটাস'
+                : 'Live video pipelines & 24/7 background tasks'}
             </p>
           </div>
         </div>

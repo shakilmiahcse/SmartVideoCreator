@@ -481,14 +481,12 @@ export const DynamicAiVaultPanel: React.FC<Props> = ({
             </div>
             <div>
               <h2 className="text-sm font-extrabold text-white">
-                {langUI === 'bn'
-                  ? 'ডায়নামিক AI ক্রেডেনশিয়াল ভল্ট'
-                  : 'Dynamic AI Credentials Vault'}
+                {langUI === 'bn' ? 'AI ক্রেডেনশিয়াল ভল্ট' : 'AI Credentials Vault'}
               </h2>
               <p className="text-[11px] text-slate-400">
                 {langUI === 'bn'
-                  ? 'যেকোনো ১টি API Key কানেক্ট করে একাধিক এজেন্টে ব্যবহার করুন, অথবা ব্যাকআপ/ফেইলওভারের জন্য একাধিক প্রোভাইডার যুক্ত করুন।'
-                  : 'Connect 1 API key and reuse it across multiple agents, or add multiple providers for automatic failover.'}
+                  ? '১টি Key-তে একাধিক এজেন্ট · অটো ফেইলওভার'
+                  : '1 key across agents · Auto failover'}
               </p>
             </div>
           </div>

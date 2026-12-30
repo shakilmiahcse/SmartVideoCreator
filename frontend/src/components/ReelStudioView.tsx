@@ -950,11 +950,11 @@ export const ReelStudioView: React.FC<Props> = ({
             />
           </div>
 
-          {/* Dynamic Trend-Adaptive Visual Direction (Zero Fixed-Style Lock-In!) */}
+          {/* Dynamic Trend-Adaptive Visual Direction */}
           <div className="space-y-2 rounded-2xl border border-slate-800 bg-[#0A0D14] p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-[11px] font-extrabold text-white">
-                {langUI === 'bn' ? '৩. ভিজুয়াল ডিরেকশন (ফিক্সড নয় · ট্রেন্ড অনুযায়ী)' : '3. Visual Direction (Adaptive · Not Locked)'}
+                {langUI === 'bn' ? '৩. ভিজুয়াল স্টাইল' : '3. Visual Look'}
               </span>
               <div className="flex items-center gap-2">
                 {/* Video Brightness / Theme Mode Toggle (Auto Mix | Bright Light | Dark) */}
@@ -1036,14 +1036,6 @@ export const ReelStudioView: React.FC<Props> = ({
                 );
               })}
             </div>
-
-            {style === 'auto_adaptive' && (
-              <div className="rounded-lg border border-emerald-500/25 bg-emerald-500/8 px-2.5 py-1.5 text-[10.5px] text-slate-300 leading-relaxed">
-                {langUI === 'bn'
-                  ? 'কম্পিটিটর ও আপনার ট্রেন্ডিং ভিডিও বিশ্লেষণ করে AI মডেল নিজেই প্রতি সিনে হিউম্যান, ভেক্টর, ৩ডি বা অ্যানিমেশন বেছে নেবে (ক্লাউড ইমেজ মডেল চালু না থাকলে লোকাল FFmpeg ফলব্যাক কাজ করবে)।'
-                  : 'AI freely chooses Human, Vector, 3D, or Animation per scene based on competitor & own viral trends (falls back to local FFmpeg only if no cloud image model is active).'}
-              </div>
-            )}
 
             {style === 'custom' && (
               <input

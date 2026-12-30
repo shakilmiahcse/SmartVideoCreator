@@ -203,12 +203,12 @@ export const CalendarView: React.FC<Props> = ({
           </div>
           <div>
             <h1 className="text-base font-extrabold text-white">
-              {langUI === 'bn' ? 'ভিজুয়াল কনটেন্ট ক্যালেন্ডার' : 'Visual Content Calendar'}
+              {langUI === 'bn' ? 'কনটেন্ট ক্যালেন্ডার' : 'Content Calendar'}
             </h1>
-            <p className="text-xs text-slate-400">
+            <p className="text-[11px] text-slate-400">
               {langUI === 'bn'
-                ? 'যেকোনো তারিখের ঘরে ক্লিক করে সময় সিলেক্ট করুন ও নতুন ভিডিও বানান — অথবা ড্র্যাগ করে তারিখ বদলান'
-                : 'Click any date cell to pick a time & create a post (like Meta Planner), or drag videos to reschedule'}
+                ? 'তারিখে ক্লিক করে শিডিউল করুন · ড্র্যাগ করে দিন বদলান'
+                : 'Click a date to schedule · Drag to move'}
             </p>
           </div>
         </div>
