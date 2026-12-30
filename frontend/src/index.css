@@ -455,6 +455,16 @@ html.light .bg-slate-950\/15 {
   background-color: #f1f5f9 !important;
 }
 
+html.light .select2-trigger {
+  background-color: #ffffff !important;
+  border-color: #cbd5e1 !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06) !important;
+}
+
+html.light .select2-trigger:hover {
+  border-color: #94a3b8 !important;
+}
+
 html.light .bg-slate-800,
 html.light .bg-slate-800\/90,
 html.light .bg-slate-800\/80,

@@ -1434,11 +1434,14 @@ async def get_provider_live_models(
 
 @app.get("/api/ai-credentials")
 async def list_ai_credentials(user: Dict[str, Any] = Depends(require_approved_user)) -> Dict[str, Any]:
+    from app.services.ai_vault_service import get_capability_priorities
+
     settings = get_all_settings(raw=True, user_id=user["id"])
     return {
         "credentials": get_dynamic_credentials(settings, mask_keys=True),
         "catalog": PROVIDER_CATALOG,
         "routing": get_agent_routing(settings),
+        "priorities": get_capability_priorities(settings),
         "agent_models": resolve_agent_model_map(settings),
     }
 
@@ -1578,6 +1581,7 @@ class CredentialToggleRequest(BaseModel):
 
 class CredentialPriorityRequest(BaseModel):
     ordered_ids: List[str]
+    capability: Optional[str] = None
 
 
 @app.patch("/api/ai-credentials/{cred_id}/toggle")
@@ -1633,13 +1637,23 @@ async def save_ai_credential_priority(
     body: CredentialPriorityRequest,
     user: Dict[str, Any] = Depends(require_approved_user),
 ) -> Dict[str, Any]:
-    """Saves exact execution priority order (#1 -> #2 -> #3) across connected AI providers."""
+    """Saves exact execution priority order (#1 -> #2 -> #3) globally OR independently per capability (text/image/voice)."""
+    from app.services.ai_vault_service import get_capability_priorities
+
+    settings = get_all_settings(raw=True, user_id=user["id"])
     clean_ids = [str(x).strip() for x in (body.ordered_ids or []) if str(x).strip()]
-    update_settings({"ai_priority_order_json": json.dumps(clean_ids)}, user_id=user["id"])
+    cap = (body.capability or "").strip().lower()
+    if cap in ("text", "image", "voice"):
+        cur = get_capability_priorities(settings)
+        cur[cap] = clean_ids
+        update_settings({"ai_priority_by_cap_json": json.dumps(cur)}, user_id=user["id"])
+    else:
+        update_settings({"ai_priority_order_json": json.dumps(clean_ids)}, user_id=user["id"])
     fresh = get_all_settings(raw=True, user_id=user["id"])
     return {
         "ok": True,
         "credentials": get_dynamic_credentials(fresh, mask_keys=True),
+        "priorities": get_capability_priorities(fresh),
         "agent_models": resolve_agent_model_map(fresh),
     }
 

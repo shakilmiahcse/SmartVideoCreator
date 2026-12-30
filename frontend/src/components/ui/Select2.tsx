@@ -130,8 +130,10 @@ export const Select2: React.FC<Props> = ({
         ref={triggerRef}
         type="button"
         onClick={() => setOpen((o) => !o)}
-        className={`flex w-full items-center justify-between gap-2 rounded-xl border bg-[#0A0D14] px-3 py-2 text-left text-xs transition cursor-pointer ${
-          open ? 'border-[#C8FF00] ring-2 ring-[#C8FF00]/20' : 'border-slate-800 hover:border-slate-700'
+        className={`select2-trigger flex w-full items-center justify-between gap-2 rounded-xl border bg-white dark:bg-[#121827] px-3 py-2 text-left text-xs shadow-xs transition cursor-pointer ${
+          open
+            ? 'border-[#84CC16] dark:border-[#C8FF00] ring-2 ring-[#C8FF00]/25'
+            : 'border-slate-300 dark:border-slate-700 hover:border-slate-400 dark:hover:border-slate-500'
         }`}
       >
         <div className="flex min-w-0 items-center gap-1.5">

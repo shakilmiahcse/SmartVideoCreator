@@ -80,6 +80,11 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [aiCredentials, setAiCredentials] = useState<DynamicAiCredential[]>([]);
   const [aiCatalog, setAiCatalog] = useState<Record<string, ProviderCatalogEntry>>({});
+  const [aiPriorities, setAiPriorities] = useState<{ text: string[]; image: string[]; voice: string[] }>({
+    text: [],
+    image: [],
+    voice: [],
+  });
   const [ttsVoices, setTtsVoices] = useState<TtsVoicesCatalog | null>(null);
 
   const loadAiCredentials = async () => {
@@ -87,6 +92,7 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
       const [res, voices] = await Promise.all([api.getAiCredentials(), api.getTtsVoices().catch(() => null)]);
       setAiCredentials(res.credentials || []);
       setAiCatalog(res.catalog || {});
+      if (res.priorities) setAiPriorities(res.priorities);
       if (voices) setTtsVoices(voices);
     } catch {
       // ignore initial load error
@@ -1133,6 +1139,7 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
           <DynamicAiVaultPanel
             credentials={aiCredentials}
             catalog={aiCatalog}
+            priorities={aiPriorities}
             ttsVoices={ttsVoices}
             routingJson={form.agent_routing_json || '{}'}
             langUI={langUI}

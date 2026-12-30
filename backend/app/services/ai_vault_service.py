@@ -365,6 +365,34 @@ def get_agent_routing(settings: Dict[str, str]) -> Dict[str, Dict[str, Any]]:
     return base
 
 
+def get_capability_priorities(settings: Dict[str, str]) -> Dict[str, List[str]]:
+    """Returns per-capability ('text', 'image', 'voice') ordered credential ID lists."""
+    base: Dict[str, List[str]] = {"text": [], "image": [], "voice": []}
+    try:
+        parsed = json.loads(settings.get("ai_priority_by_cap_json") or "{}")
+        if isinstance(parsed, dict):
+            for cap in ("text", "image", "voice"):
+                val = parsed.get(cap)
+                if isinstance(val, list):
+                    base[cap] = [str(x).strip() for x in val if str(x).strip()]
+    except Exception:
+        pass
+
+    # Fallback seed from legacy flat ai_priority_order_json for any capability not explicitly ordered yet
+    flat: List[str] = []
+    try:
+        po = json.loads(settings.get("ai_priority_order_json") or "[]")
+        if isinstance(po, list):
+            flat = [str(x).strip() for x in po if str(x).strip()]
+    except Exception:
+        pass
+    if flat:
+        for cap in ("text", "image", "voice"):
+            if not base[cap]:
+                base[cap] = list(flat)
+    return base
+
+
 def _default_model_for(cred: Dict[str, Any], capability: str) -> str:
     ptype = cred["provider_type"]
     cat = PROVIDER_CATALOG.get(ptype, PROVIDER_CATALOG["openai_compatible"])
@@ -419,18 +447,13 @@ def resolve_capability_chain(
     elif prim_id != "auto" and prim_id in by_id:
         push_cred(by_id[prim_id], prim_model, "primary")
     elif prim_id == "auto":
-        # Respect user's explicit Visual Priority Order first if configured!
-        custom_order: List[str] = []
-        try:
-            po = json.loads(settings.get("ai_priority_order_json") or "[]")
-            if isinstance(po, list):
-                custom_order = [str(x) for x in po]
-        except Exception:
-            pass
+        # Respect user's explicit Per-Capability Priority Order first (Text vs Image vs Voice independently!)
+        cap_prios = get_capability_priorities(settings).get(capability) or []
 
-        if custom_order:
-            # creds is ALREADY sorted by ai_priority_order_json in get_dynamic_credentials()!
-            for c in creds:
+        if cap_prios:
+            rank_map = {cid: idx for idx, cid in enumerate(cap_prios)}
+            ordered_creds = sorted(creds, key=lambda item: rank_map.get(item["id"], 9999))
+            for c in ordered_creds:
                 push_cred(c, "", "auto")
             if not chain:
                 chain.append({"kind": "local", "tier": "auto"})
@@ -692,8 +715,14 @@ async def fetch_live_provider_models(
         is_img = "image" in out_mods or any(
             tok in low_id for tok in ("image", "flux", "dall-e", "imagen", "sdxl", "recraft", "ideogram", "seedream")
         )
-        is_aud = "audio" in out_mods or any(tok in low_id for tok in ("-audio", "tts-1", "gpt-audio"))
-        is_txt = ("text" in out_mods) or (not out_mods and not is_img and not is_aud)
+        is_music_or_tts_only = any(
+            tok in low_id for tok in ("lyria", "tts-1", "whisper", "embedding", "moderation", "rerank")
+        )
+        is_aud = ("audio" in out_mods or any(tok in low_id for tok in ("-audio", "tts-1", "gpt-audio"))) and ("lyria" not in low_id)
+        # Never pollute the Script/Text LLM picker with image-only, music-only (Lyria), or pure audio-only models!
+        is_txt = (("text" in out_mods) or (not out_mods)) and not is_img and not is_music_or_tts_only and not (
+            "audio" in out_mods and "gpt-audio" in low_id
+        )
 
         meta_bits = [b for b in (price_detail, ctx_tag) if b]
         entry = {

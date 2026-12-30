@@ -4,13 +4,14 @@ import {
   ArrowRight,
   ArrowUp,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Cpu,
   Edit3,
   ExternalLink,
   Eye,
   EyeOff,
   FileText,
-  GripVertical,
   Image as ImageIcon,
   KeyRound,
   Layers,
@@ -20,6 +21,7 @@ import {
   Power,
   RefreshCw,
   ShieldCheck,
+  Sliders,
   Trash2,
   XCircle,
   Zap,
@@ -40,6 +42,7 @@ import { useSwal } from './SweetAlert';
 interface Props {
   credentials: DynamicAiCredential[];
   catalog: Record<string, ProviderCatalogEntry>;
+  priorities?: { text: string[]; image: string[]; voice: string[] };
   ttsVoices?: TtsVoicesCatalog | null;
   routingJson: string;
   langUI: 'en' | 'bn';
@@ -71,6 +74,7 @@ const CAPABILITY_BADGE: Record<'text' | 'image' | 'voice', { label: string; bn: 
 export const DynamicAiVaultPanel: React.FC<Props> = ({
   credentials,
   catalog,
+  priorities,
   ttsVoices = null,
   routingJson,
   langUI,
@@ -98,9 +102,10 @@ export const DynamicAiVaultPanel: React.FC<Props> = ({
   const [testingCardId, setTestingCardId] = useState<string | null>(null);
   const [togglingId, setTogglingId] = useState<string | null>(null);
   const [savingOrder, setSavingOrder] = useState(false);
-  const [dragCredId, setDragCredId] = useState<string | null>(null);
-  const [dragOverCredId, setDragOverCredId] = useState<string | null>(null);
   const [freeOnlyFilter, setFreeOnlyFilter] = useState(false);
+  const [showCustomSlug, setShowCustomSlug] = useState(false);
+  const [priorityOpen, setPriorityOpen] = useState(false);
+  const [providersOpen, setProvidersOpen] = useState(false);
 
   const catalogList = useMemo(() => Object.values(catalog), [catalog]);
   const selectedCat = catalog[providerType] || catalogList[0];
@@ -327,8 +332,10 @@ export const DynamicAiVaultPanel: React.FC<Props> = ({
     }
   };
 
-  const handleMovePriority = async (credId: string, dir: 'up' | 'down') => {
-    const ids = credentials.map((c) => c.id);
+  const handleMoveCapPriority = async (cap: 'text' | 'image' | 'voice', credId: string, dir: 'up' | 'down') => {
+    const chain = activePriorityChains.find((r) => r.cap === cap);
+    if (!chain) return;
+    const ids = chain.items.map((x) => x.id);
     const idx = ids.indexOf(credId);
     if (idx < 0) return;
     const targetIdx = dir === 'up' ? idx - 1 : idx + 1;
@@ -337,34 +344,11 @@ export const DynamicAiVaultPanel: React.FC<Props> = ({
     [next[idx], next[targetIdx]] = [next[targetIdx], next[idx]];
     setSavingOrder(true);
     try {
-      await api.saveAiCredentialPriority(next);
-      swal.toast(langUI === 'bn' ? 'প্রায়োরিটি অর্ডার আপডেট হয়েছে ✓' : 'Priority order updated ✓', 'success');
-      onChanged();
-    } catch (err) {
-      swal.toast(err instanceof Error ? err.message : 'Reorder failed', 'danger');
-    } finally {
-      setSavingOrder(false);
-    }
-  };
-
-  const handleDropPriority = async (targetId: string) => {
-    setDragOverCredId(null);
-    if (!dragCredId || dragCredId === targetId) {
-      setDragCredId(null);
-      return;
-    }
-    const ids = credentials.map((c) => c.id);
-    const from = ids.indexOf(dragCredId);
-    const to = ids.indexOf(targetId);
-    setDragCredId(null);
-    if (from < 0 || to < 0) return;
-    const next = [...ids];
-    const [moved] = next.splice(from, 1);
-    next.splice(to, 0, moved);
-    setSavingOrder(true);
-    try {
-      await api.saveAiCredentialPriority(next);
-      swal.toast(langUI === 'bn' ? 'ড্র্যাগ করে প্রায়োরিটি সেভ হয়েছে ✓' : 'Priority order saved ✓', 'success');
+      await api.saveAiCredentialPriority(next, cap);
+      swal.toast(
+        langUI === 'bn' ? `${chain.title} প্রায়োরিটি আপডেট হয়েছে ✓` : `${chain.title} priority updated ✓`,
+        'success'
+      );
       onChanged();
     } catch (err) {
       swal.toast(err instanceof Error ? err.message : 'Reorder failed', 'danger');
@@ -403,30 +387,41 @@ export const DynamicAiVaultPanel: React.FC<Props> = ({
     [liveCatalog]
   );
 
-  // Live visual execution priority chains per role (reflects ON/OFF toggles & exact #1 -> #2 -> #3 order!)
+  // Per-Capability Live Execution Priority Chains (Text, Image, Voice ranked independently!)
   const activePriorityChains = useMemo(() => {
     const activeCreds = credentials.filter((c) => c.enabled && c.configured);
     const build = (cap: 'text' | 'image' | 'voice', localLabel: string) => {
-      const items = activeCreds
+      const capOrder = priorities?.[cap] || [];
+      const rankMap = new Map(capOrder.map((id, i) => [id, i]));
+      const capable = activeCreds
         .filter((c) => c.capabilities.includes(cap))
-        .map((c) => ({
+        .slice()
+        .sort((a, b) => (rankMap.get(a.id) ?? 999) - (rankMap.get(b.id) ?? 999));
+      const items = capable.map((c) => {
+        const rawModel =
+          cap === 'image'
+            ? c.image_model || catalog[c.provider_type]?.models?.image?.[0]?.id || ''
+            : cap === 'voice'
+            ? c.voice_model ||
+              (c.provider_type === 'elevenlabs' ? c.default_model : '') ||
+              catalog[c.provider_type]?.models?.voice?.[0]?.id ||
+              ''
+            : c.default_model || catalog[c.provider_type]?.models?.text?.[0]?.id || '';
+        return {
           id: c.id,
           name: c.name.replace(/\s*\(.*?\)\s*/g, '').trim() || c.name,
-          model:
-            cap === 'image'
-              ? c.image_model || ''
-              : cap === 'voice'
-              ? c.voice_model || (c.provider_type === 'elevenlabs' ? c.default_model : '')
-              : c.default_model || '',
-        }));
+          model: rawModel,
+          shortModel: rawModel.includes('/') ? rawModel.split('/').slice(1).join('/') : rawModel,
+        };
+      });
       return { items, localLabel };
     };
     return [
-      { cap: 'text' as const, title: langUI === 'bn' ? 'AI রাইটার / স্ক্রিপ্ট' : 'AI Writer', ...build('text', langUI === 'bn' ? 'লোকাল ফ্রি' : 'Local Free') },
-      { cap: 'image' as const, title: langUI === 'bn' ? 'ভিজুয়াল / ইমেজ' : 'Image Gen', ...build('image', langUI === 'bn' ? 'লোকাল FFmpeg' : 'Local FFmpeg') },
-      { cap: 'voice' as const, title: langUI === 'bn' ? 'ভয়েসওভার TTS' : 'Voice TTS', ...build('voice', 'Free Edge-TTS') },
+      { cap: 'text' as const, title: langUI === 'bn' ? 'AI রাইটার' : 'AI Writer', ...build('text', langUI === 'bn' ? 'লোকাল ফ্রি' : 'Local Free') },
+      { cap: 'image' as const, title: langUI === 'bn' ? 'ইমেজ জেন' : 'Image Gen', ...build('image', langUI === 'bn' ? 'লোকাল FFmpeg' : 'Local FFmpeg') },
+      { cap: 'voice' as const, title: langUI === 'bn' ? 'ভয়েস TTS' : 'Voice TTS', ...build('voice', 'Free Edge-TTS') },
     ];
-  }, [credentials, langUI]);
+  }, [credentials, priorities, catalog, langUI]);
 
   return (
     <div className="space-y-5">
@@ -473,61 +468,131 @@ export const DynamicAiVaultPanel: React.FC<Props> = ({
           </div>
         </div>
 
-        {/* Visual Priority Execution Flow Map (Shows exact #1 -> #2 -> #3 order across connected brands!) */}
+        {/* Compact Toggleable Per-Model Priority Bar (Independent #1 / #2 / #3 for Writer, Image & Voice!) */}
         {credentials.length > 0 && (
-          <div className="rounded-2xl border border-slate-800 bg-[#0A0D14] p-3.5 space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[11px] font-extrabold text-white">
-                {langUI === 'bn'
-                  ? 'লাইভ প্রায়োরিটি অর্ডার (কোনটার পর কোনটা চলবে — কার্ড ড্র্যাগ বা ↑↓ করে বদলান)'
-                  : 'Live Execution Priority Order (#1 Runs First · Drag Cards or Use ↑↓ to Change)'}
-              </span>
-              {savingOrder && (
-                <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[#C8FF00]">
-                  <Loader2 className="h-3 w-3 animate-spin" /> Saving...
+          <div className="rounded-xl border border-slate-800 bg-[#0A0D14] overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setPriorityOpen((o) => !o)}
+              className="flex w-full flex-wrap items-center justify-between gap-2 px-3.5 py-2 text-left transition hover:bg-slate-900/40 cursor-pointer"
+            >
+              <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                <span className="inline-flex items-center gap-1.5 font-extrabold text-white">
+                  <Sliders className="h-3.5 w-3.5 text-[#C8FF00]" />
+                  {langUI === 'bn' ? 'মডেল প্রায়োরিটি' : 'Model Priority'}
                 </span>
-              )}
-            </div>
-            <div className="grid grid-cols-1 gap-2 lg:grid-cols-3">
-              {activePriorityChains.map((row) => {
-                const meta = CAPABILITY_BADGE[row.cap];
-                const Icon = meta.icon;
-                return (
-                  <div
+                {/* Compact 1-line summary pills even when collapsed! */}
+                {activePriorityChains.map((row) => (
+                  <span
                     key={row.cap}
-                    className="rounded-xl border border-slate-800/90 bg-[#10141F] px-3 py-2 space-y-1.5"
+                    className="inline-flex items-center gap-1 rounded-md border border-slate-800 bg-[#10141F] px-2 py-0.5 text-[10px]"
                   >
-                    <div className="flex items-center gap-1.5 text-[10.5px] font-extrabold">
-                      <span className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[9.5px] ${meta.cls}`}>
-                        <Icon className="h-3 w-3" />
-                        {row.title}
-                      </span>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1 text-[10px]">
-                      {row.items.map((it, idx) => (
-                        <React.Fragment key={it.id}>
-                          <span
-                            className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-bold ${
+                    <span className="font-bold text-slate-400">{row.title}:</span>
+                    <span className="font-extrabold text-[#C8FF00]">
+                      {row.items[0] ? `#1 ${row.items[0].name}` : row.localLabel}
+                    </span>
+                    {row.items[1] && (
+                      <span className="hidden sm:inline text-slate-400">→ #2 {row.items[1].name}</span>
+                    )}
+                  </span>
+                ))}
+              </div>
+              <span className="inline-flex items-center gap-1 text-[10.5px] font-bold text-[#C8FF00] shrink-0">
+                {savingOrder && <Loader2 className="h-3 w-3 animate-spin" />}
+                <span>
+                  {priorityOpen
+                    ? langUI === 'bn'
+                      ? 'লুকান'
+                      : 'Hide'
+                    : langUI === 'bn'
+                    ? 'প্রায়োরিটি বদলান'
+                    : 'Set Priority'}
+                </span>
+                {priorityOpen ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+              </span>
+            </button>
+
+            {priorityOpen && (
+              <div className="animate-fade-up border-t border-slate-800 p-3 grid grid-cols-1 gap-2.5 lg:grid-cols-3">
+                {activePriorityChains.map((row) => {
+                  const meta = CAPABILITY_BADGE[row.cap];
+                  const Icon = meta.icon;
+                  return (
+                    <div
+                      key={row.cap}
+                      className="rounded-xl border border-slate-800 bg-[#10141F] p-2.5 space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[9.5px] font-extrabold ${meta.cls}`}>
+                          <Icon className="h-3 w-3" />
+                          {row.title}
+                        </span>
+                        <span className="text-[9.5px] font-semibold text-slate-400">
+                          {langUI === 'bn' ? 'আলাদা অর্ডার' : 'Independent Order'}
+                        </span>
+                      </div>
+
+                      <div className="space-y-1">
+                        {row.items.map((it, idx) => (
+                          <div
+                            key={it.id}
+                            className={`flex items-center justify-between gap-1.5 rounded-lg border px-2 py-1 text-[10px] ${
                               idx === 0
-                                ? 'bg-[#C8FF00] text-slate-950'
-                                : 'border border-slate-700 bg-[#0A0D14] text-slate-200'
+                                ? 'border-[#C8FF00]/50 bg-[#C8FF00]/10'
+                                : 'border-slate-800 bg-[#0A0D14]'
                             }`}
-                            title={it.model || it.name}
                           >
-                            <span className="font-mono text-[9px]">#{idx + 1}</span>
-                            <span className="max-w-[110px] truncate">{it.name}</span>
-                          </span>
-                          <ArrowRight className="h-3 w-3 shrink-0 text-slate-500" />
-                        </React.Fragment>
-                      ))}
-                      <span className="rounded-md border border-dashed border-slate-700 px-1.5 py-0.5 font-semibold text-slate-400">
-                        {row.localLabel}
-                      </span>
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span
+                                className={`shrink-0 rounded px-1 py-0.2 font-mono text-[9px] font-black ${
+                                  idx === 0 ? 'bg-[#C8FF00] text-slate-950' : 'bg-slate-800 text-slate-300'
+                                }`}
+                              >
+                                #{idx + 1}
+                              </span>
+                              <div className="min-w-0">
+                                <div className="truncate font-bold text-white leading-tight">{it.name}</div>
+                                {it.shortModel && (
+                                  <div className="truncate font-mono text-[9px] text-slate-400 leading-tight">
+                                    {it.shortModel}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                            {row.items.length > 1 && (
+                              <div className="flex shrink-0 items-center gap-0.5">
+                                <button
+                                  type="button"
+                                  disabled={idx === 0 || savingOrder}
+                                  onClick={() => handleMoveCapPriority(row.cap, it.id, 'up')}
+                                  className="rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-[#C8FF00] disabled:opacity-25 cursor-pointer"
+                                  title="Move Up"
+                                >
+                                  <ArrowUp className="h-3 w-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={idx === row.items.length - 1 || savingOrder}
+                                  onClick={() => handleMoveCapPriority(row.cap, it.id, 'down')}
+                                  className="rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-[#C8FF00] disabled:opacity-25 cursor-pointer"
+                                  title="Move Down"
+                                >
+                                  <ArrowDown className="h-3 w-3" />
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                        <div className="flex items-center gap-1.5 rounded-lg border border-dashed border-slate-800 px-2 py-1 text-[9.5px] text-slate-400">
+                          <ArrowRight className="h-2.5 w-2.5 text-slate-500" />
+                          <span>Fallback: {row.localLabel}</span>
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
-            </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
 
@@ -547,105 +612,45 @@ export const DynamicAiVaultPanel: React.FC<Props> = ({
             </p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-            {credentials.map((cred, idx) => {
+          <div className="grid grid-cols-1 gap-3.5 xl:grid-cols-2">
+            {credentials.map((cred) => {
               const cat = catalog[cred.provider_type];
               const usedBy = usageCountMap[cred.id] || 0;
               const isPaused = !cred.enabled;
-              const isDragTarget = dragOverCredId === cred.id && dragCredId !== cred.id;
               return (
                 <div
                   key={cred.id}
-                  draggable
-                  onDragStart={() => setDragCredId(cred.id)}
-                  onDragEnd={() => {
-                    setDragCredId(null);
-                    setDragOverCredId(null);
-                  }}
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    if (dragCredId !== cred.id) setDragOverCredId(cred.id);
-                  }}
-                  onDrop={() => handleDropPriority(cred.id)}
                   className={`rounded-2xl border bg-[#0A0D14] p-4 space-y-3 transition ${
-                    isDragTarget
-                      ? 'border-[#C8FF00] ring-2 ring-[#C8FF00]/40'
-                      : isPaused
-                      ? 'border-slate-800/70 opacity-65'
-                      : idx === 0
-                      ? 'border-[#C8FF00]/50 shadow-sm'
-                      : 'border-slate-800 hover:border-slate-700'
+                    isPaused ? 'border-slate-800/70 opacity-65' : 'border-slate-800 hover:border-slate-700'
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-start gap-2 min-w-0">
-                      <span
-                        className="mt-1 shrink-0 cursor-grab text-slate-500 hover:text-[#C8FF00]"
-                        title={langUI === 'bn' ? 'ড্র্যাগ করে প্রায়োরিটি বদলান' : 'Drag to reorder priority'}
-                      >
-                        <GripVertical className="h-4 w-4" />
-                      </span>
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span
-                            className={`rounded-md px-1.5 py-0.5 font-mono text-[10px] font-black ${
-                              isPaused
-                                ? 'bg-slate-800 text-slate-400'
-                                : idx === 0
-                                ? 'bg-[#C8FF00] text-slate-950'
-                                : 'border border-slate-700 bg-[#10141F] text-slate-300'
-                            }`}
-                          >
-                            {isPaused ? 'OFF' : idx === 0 ? '#1 PRIMARY' : `#${idx + 1} BACKUP`}
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="truncate text-sm font-extrabold text-white">{cred.name}</span>
+                        {isPaused ? (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/35 bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold text-amber-400">
+                            <Power className="h-2.5 w-2.5" />
+                            {langUI === 'bn' ? 'বন্ধ আছে' : 'Paused'}
                           </span>
-                          <span className="truncate text-sm font-extrabold text-white">{cred.name}</span>
-                          {isPaused ? (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/35 bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold text-amber-400">
-                              <Power className="h-2.5 w-2.5" />
-                              {langUI === 'bn' ? 'বন্ধ আছে' : 'Paused'}
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/35 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-400">
-                              <CheckCircle2 className="h-3 w-3" />
-                              {langUI === 'bn' ? 'চালু' : 'Active'}
-                            </span>
-                          )}
-                        </div>
-                        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400">
-                          <span>{cat?.name || cred.provider_type}</span>
-                          {cred.default_model && (
-                            <span className="rounded bg-[#10141F] px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
-                              {cred.default_model}
-                            </span>
-                          )}
-                        </div>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/35 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-400">
+                            <CheckCircle2 className="h-3 w-3" />
+                            {langUI === 'bn' ? 'চালু' : 'Active'}
+                          </span>
+                        )}
+                      </div>
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400">
+                        <span>{cat?.name || cred.provider_type}</span>
+                        {cred.default_model && (
+                          <span className="rounded bg-[#10141F] px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
+                            {cred.default_model}
+                          </span>
+                        )}
                       </div>
                     </div>
 
                     <div className="flex shrink-0 items-center gap-1">
-                      {/* Priority Up / Down */}
-                      {credentials.length > 1 && (
-                        <div className="flex items-center rounded-lg border border-slate-800 bg-[#10141F] p-0.5">
-                          <button
-                            type="button"
-                            disabled={idx === 0 || savingOrder}
-                            onClick={() => handleMovePriority(cred.id, 'up')}
-                            className="rounded p-1 text-slate-400 hover:text-[#C8FF00] disabled:opacity-30 cursor-pointer"
-                            title={langUI === 'bn' ? 'প্রায়োরিটি উপরে তুলুন' : 'Move Priority Up'}
-                          >
-                            <ArrowUp className="h-3 w-3" />
-                          </button>
-                          <button
-                            type="button"
-                            disabled={idx === credentials.length - 1 || savingOrder}
-                            onClick={() => handleMovePriority(cred.id, 'down')}
-                            className="rounded p-1 text-slate-400 hover:text-[#C8FF00] disabled:opacity-30 cursor-pointer"
-                            title={langUI === 'bn' ? 'প্রায়োরিটি নিচে নামান' : 'Move Priority Down'}
-                          >
-                            <ArrowDown className="h-3 w-3" />
-                          </button>
-                        </div>
-                      )}
                       {/* Instant ON / OFF Pause Toggle (Keeps API Key Safe!) */}
                       <button
                         type="button"
@@ -706,12 +711,14 @@ export const DynamicAiVaultPanel: React.FC<Props> = ({
                     </div>
                   </div>
 
-                  {/* Capability Pills + Agent Reuse Count */}
+                  {/* Capability Pills + Per-Role Rank (#1/#2) + Agent Reuse Count */}
                   <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/80 pt-2.5">
                     <div className="flex flex-wrap items-center gap-1.5">
                       {cred.capabilities.map((cap) => {
                         const meta = CAPABILITY_BADGE[cap];
                         const Icon = meta.icon;
+                        const chain = activePriorityChains.find((r) => r.cap === cap);
+                        const rankIdx = chain ? chain.items.findIndex((x) => x.id === cred.id) : -1;
                         return (
                           <span
                             key={cap}
@@ -719,6 +726,11 @@ export const DynamicAiVaultPanel: React.FC<Props> = ({
                           >
                             <Icon className="h-3 w-3" />
                             <span>{langUI === 'bn' ? meta.bn : meta.label}</span>
+                            {rankIdx >= 0 && (
+                              <span className="rounded bg-black/15 dark:bg-white/10 px-1 font-mono text-[9px] font-black">
+                                #{rankIdx + 1}
+                              </span>
+                            )}
                           </span>
                         );
                       })}
@@ -743,53 +755,75 @@ export const DynamicAiVaultPanel: React.FC<Props> = ({
         )}
       </div>
 
-      {/* Quick-Connect Any Provider Strip (100% Dynamic — No Hardcoded Brand Lock-in) */}
-      <div className="rounded-2xl border border-slate-800 bg-[#10141F] p-5 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+      {/* Collapsible Quick-Connect Supported Providers Strip */}
+      <div className="rounded-2xl border border-slate-800 bg-[#10141F] overflow-hidden">
+        <button
+          type="button"
+          onClick={() => setProvidersOpen((o) => !o)}
+          className="flex w-full flex-wrap items-center justify-between gap-2 px-5 py-3.5 text-left transition hover:bg-slate-900/40 cursor-pointer"
+        >
           <div>
             <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-300">
               {langUI === 'bn'
-                ? 'দ্রুত নতুন প্রোভাইডার যুক্ত করুন (১টি Key দিয়েই একাধিক এজেন্ট চালান)'
-                : 'Supported Dynamic Providers (Connect Any 1 Key or Mix Multiple)'}
+                ? `সাপোর্টেড ডায়নামিক প্রোভাইডার (${catalogList.length})`
+                : `Supported Dynamic Providers (${catalogList.length})`}
             </h3>
             <p className="text-[11px] text-slate-400">
               {langUI === 'bn'
-                ? 'প্রয়োজন অনুযায়ী যেকোনো কোম্পানি, OpenRouter (অল-ইন-ওয়ান), অথবা নিজস্ব লোকাল Ollama যুক্ত করতে পারেন।'
-                : 'Connect any cloud AI provider, OpenRouter (1 key for 200+ models), or a private local AI server.'}
+                ? 'নতুন ক্লাউড AI, OpenRouter বা লোকাল Ollama যুক্ত করতে ক্লিক করুন'
+                : 'Click to browse & connect any cloud AI provider, OpenRouter, or local Ollama'}
             </p>
           </div>
-          <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[10px] font-bold text-emerald-400">
-            <ShieldCheck className="h-3 w-3" />
-            {langUI === 'bn' ? 'সক্ষমতা অনুযায়ী অটো-ফিল্টার' : 'Capability-Filtered per Agent'}
-          </span>
-        </div>
+          <div className="flex items-center gap-2">
+            <span className="hidden sm:inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[10px] font-bold text-emerald-400">
+              <ShieldCheck className="h-3 w-3" />
+              {langUI === 'bn' ? 'অটো-ফিল্টার' : 'Capability-Filtered'}
+            </span>
+            <span className="inline-flex items-center gap-1 text-xs font-bold text-[#C8FF00]">
+              {providersOpen || credentials.length === 0
+                ? langUI === 'bn'
+                  ? 'লুকান'
+                  : 'Hide'
+                : langUI === 'bn'
+                ? 'দেখুন'
+                : 'Browse'}
+              {providersOpen || credentials.length === 0 ? (
+                <ChevronUp className="h-4 w-4" />
+              ) : (
+                <ChevronDown className="h-4 w-4" />
+              )}
+            </span>
+          </div>
+        </button>
 
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
-          {catalogList.map((cat) => (
-            <button
-              key={cat.id}
-              type="button"
-              onClick={() => openAddModal(cat.id)}
-              className="group flex flex-col justify-between rounded-xl border border-slate-800 bg-[#0A0D14] p-3 text-left transition hover:border-[#C8FF00]/60 cursor-pointer"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-extrabold text-white group-hover:text-[#C8FF00]">{cat.name}</span>
-                <Plus className="h-3.5 w-3.5 shrink-0 text-slate-500 group-hover:text-[#C8FF00]" />
-              </div>
-              <p className="mt-1 line-clamp-2 text-[10px] text-slate-400">{cat.tagline}</p>
-              <div className="mt-2 flex flex-wrap gap-1">
-                {cat.capabilities.map((cap) => (
-                  <span
-                    key={cap}
-                    className={`rounded border px-1.5 py-0.5 text-[9px] font-bold ${CAPABILITY_BADGE[cap].cls}`}
-                  >
-                    {CAPABILITY_BADGE[cap].label}
-                  </span>
-                ))}
-              </div>
-            </button>
-          ))}
-        </div>
+        {(providersOpen || credentials.length === 0) && (
+          <div className="animate-fade-up grid grid-cols-1 gap-2.5 border-t border-slate-800 p-4 sm:grid-cols-2 lg:grid-cols-4">
+            {catalogList.map((cat) => (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => openAddModal(cat.id)}
+                className="group flex flex-col justify-between rounded-xl border border-slate-800 bg-[#0A0D14] p-3 text-left transition hover:border-[#C8FF00]/60 cursor-pointer"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-extrabold text-white group-hover:text-[#C8FF00]">{cat.name}</span>
+                  <Plus className="h-3.5 w-3.5 shrink-0 text-slate-500 group-hover:text-[#C8FF00]" />
+                </div>
+                <p className="mt-1 line-clamp-2 text-[10px] text-slate-400">{cat.tagline}</p>
+                <div className="mt-2 flex flex-wrap gap-1">
+                  {cat.capabilities.map((cap) => (
+                    <span
+                      key={cap}
+                      className={`rounded border px-1.5 py-0.5 text-[9px] font-bold ${CAPABILITY_BADGE[cap].cls}`}
+                    >
+                      {CAPABILITY_BADGE[cap].label}
+                    </span>
+                  ))}
+                </div>
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Add / Edit Dynamic Credential Modal */}
@@ -1025,13 +1059,24 @@ export const DynamicAiVaultPanel: React.FC<Props> = ({
             </div>
 
             {enabledCaps.includes('text') && textModelsList.length > 0 && (
-              <div className="space-y-1">
-                <label className="flex items-center justify-between text-[11px] font-bold text-sky-400">
-                  <span>
-                    {langUI === 'bn' ? 'স্ক্রিপ্ট, রিসার্চ ও ফ্যাক্ট-চেক মডেল' : 'Script, Research & Fact-Check Model'}
-                  </span>
-                  <span className="font-mono text-[10px] text-slate-400">{textModelsList.length} models</span>
-                </label>
+              <div className="space-y-1.5 border-t border-slate-800/70 pt-3">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-[11px] font-extrabold text-sky-400">
+                    {langUI === 'bn' ? '১. স্ক্রিপ্ট, রিসার্চ ও ফ্যাক্ট-চেক মডেল' : '1. Script, Research & Fact-Check Model'}
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-[10px] text-slate-400">{textModelsList.length} models</span>
+                    {['openrouter', 'openai_compatible'].includes(providerType) && (
+                      <button
+                        type="button"
+                        onClick={() => setShowCustomSlug((s) => !s)}
+                        className="text-[10px] font-bold text-[#C8FF00] hover:underline cursor-pointer"
+                      >
+                        {showCustomSlug ? 'Hide ID' : 'Custom ID'}
+                      </button>
+                    )}
+                  </div>
+                </div>
                 <Select2
                   allowClear={false}
                   value={defaultModel}
@@ -1045,22 +1090,22 @@ export const DynamicAiVaultPanel: React.FC<Props> = ({
                     badge: m.price || undefined,
                   }))}
                 />
-                {['openrouter', 'openai_compatible'].includes(providerType) && (
+                {showCustomSlug && ['openrouter', 'openai_compatible'].includes(providerType) && (
                   <input
                     value={defaultModel}
                     onChange={(e) => setDefaultModel(e.target.value)}
-                    placeholder="Or type any exact model slug (e.g. deepseek/deepseek-v4.1-flash-1214)"
-                    className="w-full rounded-lg border border-slate-800 bg-[#0A0D14] px-2.5 py-1.5 font-mono text-[11px] text-slate-300 focus:border-[#C8FF00] focus:outline-none"
+                    placeholder="Exact model slug (e.g. deepseek/deepseek-v4.1-flash-1214)"
+                    className="w-full rounded-lg border border-slate-700 bg-[#10141F] px-2.5 py-1.5 font-mono text-[11px] text-white focus:border-[#C8FF00] focus:outline-none"
                   />
                 )}
               </div>
             )}
 
             {enabledCaps.includes('image') && imageModelsList.length > 0 && (
-              <div className="space-y-1">
-                <label className="flex items-center justify-between text-[11px] font-bold text-purple-400">
+              <div className="space-y-1.5 border-t border-slate-800/70 pt-3">
+                <label className="flex items-center justify-between text-[11px] font-extrabold text-purple-400">
                   <span>
-                    {langUI === 'bn' ? 'ইমেজ ও ভিজুয়াল জেনারেশন মডেল' : 'Image & Visual Generation Model'}
+                    {langUI === 'bn' ? '২. ইমেজ ও ভিজুয়াল জেনারেশন মডেল' : '2. Image & Visual Generation Model'}
                   </span>
                   <span className="font-mono text-[10px] text-slate-400">{imageModelsList.length} models</span>
                 </label>
@@ -1081,10 +1126,10 @@ export const DynamicAiVaultPanel: React.FC<Props> = ({
             )}
 
             {enabledCaps.includes('voice') && voiceModelsList.length > 0 && (
-              <div className="space-y-1">
-                <label className="flex items-center justify-between text-[11px] font-bold text-emerald-400">
+              <div className="space-y-1.5 border-t border-slate-800/70 pt-3">
+                <label className="flex items-center justify-between text-[11px] font-extrabold text-emerald-400">
                   <span>
-                    {langUI === 'bn' ? 'ভয়েসওভার (TTS / Audio) মডেল' : 'Voiceover (TTS / Audio) Model'}
+                    {langUI === 'bn' ? '৩. ভয়েসওভার (TTS / Audio) মডেল' : '3. Voiceover (TTS / Audio) Model'}
                   </span>
                   <span className="font-mono text-[10px] text-slate-400">{voiceModelsList.length} models</span>
                 </label>

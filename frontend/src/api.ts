@@ -336,6 +336,7 @@ export const api = {
       credentials: DynamicAiCredential[];
       catalog: Record<string, ProviderCatalogEntry>;
       routing: Record<string, AgentRoleRouting>;
+      priorities?: { text: string[]; image: string[]; voice: string[] };
     }>('/api/ai-credentials'),
   getTtsVoices: () => request<TtsVoicesCatalog>('/api/tts/voices'),
   testAiCredential: (data: {
@@ -388,10 +389,14 @@ export const api = {
         body: JSON.stringify({ enabled }),
       }
     ),
-  saveAiCredentialPriority: (orderedIds: string[]) =>
-    request<{ ok: boolean; credentials: DynamicAiCredential[] }>('/api/ai-credentials/priority', {
+  saveAiCredentialPriority: (orderedIds: string[], capability?: 'text' | 'image' | 'voice') =>
+    request<{
+      ok: boolean;
+      credentials: DynamicAiCredential[];
+      priorities?: { text: string[]; image: string[]; voice: string[] };
+    }>('/api/ai-credentials/priority', {
       method: 'POST',
-      body: JSON.stringify({ ordered_ids: orderedIds }),
+      body: JSON.stringify({ ordered_ids: orderedIds, capability }),
     }),
   getOAuthStatus: () =>
     request<{
