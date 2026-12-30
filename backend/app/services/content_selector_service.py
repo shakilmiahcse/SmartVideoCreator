@@ -617,3 +617,144 @@ def reorder_pipeline_topic(
     conn.commit()
     conn.close()
     return {"ok": True, "pipeline": get_script_pipeline_queue(user_id, workspace_id, settings)}
+
+
+def set_pipeline_order(
+    user_id: int,
+    workspace_id: int,
+    ordered_ids: List[int],
+    settings: Dict[str, str],
+) -> Dict[str, Any]:
+    """Persists an exact drag-and-drop sequence (`queue_order` 1..N) across queued scripts."""
+    queue_data = get_script_pipeline_queue(user_id, workspace_id, settings)
+    valid_ids = [int(it["id"]) for it in queue_data["queued"]]
+    valid_set = set(valid_ids)
+
+    final_ids: List[int] = []
+    seen = set()
+    for raw_id in ordered_ids:
+        tid = int(raw_id)
+        if tid in valid_set and tid not in seen:
+            final_ids.append(tid)
+            seen.add(tid)
+    for tid in valid_ids:
+        if tid not in seen:
+            final_ids.append(tid)
+
+    conn = get_connection()
+    for pos, tid in enumerate(final_ids, start=1):
+        conn.execute(
+            "UPDATE content_map SET queue_order = ? WHERE id = ? AND user_id = ? AND workspace_id = ?",
+            (pos, tid, user_id, workspace_id),
+        )
+    conn.commit()
+    conn.close()
+    return {"ok": True, "pipeline": get_script_pipeline_queue(user_id, workspace_id, settings)}
+
+
+def update_pipeline_topic(
+    user_id: int,
+    workspace_id: int,
+    topic_id: int,
+    settings: Dict[str, str],
+    title: Optional[str] = None,
+    topic: Optional[str] = None,
+    hook: Optional[str] = None,
+    script_beats: Optional[List[str]] = None,
+    cta_keyword: Optional[str] = None,
+    language: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Edits a queued pipeline script (title, topic, opening hook, and beat-by-beat outline) and syncs paired hook."""
+    conn = get_connection()
+    row = conn.execute(
+        "SELECT * FROM content_map WHERE id = ? AND user_id = ? AND workspace_id = ?",
+        (topic_id, user_id, workspace_id),
+    ).fetchone()
+    if not row:
+        conn.close()
+        return {"ok": False, "message": "Pipeline script not found."}
+    cur_d = dict(row)
+
+    new_title = (title if title is not None else cur_d.get("title") or "").strip()
+    new_topic = (topic if topic is not None else cur_d.get("topic") or "").strip() or new_title
+    if not new_title:
+        new_title = new_topic
+    new_hook = (hook if hook is not None else cur_d.get("hook_text") or "").strip()
+    new_lang = (language if language in ("en", "bn") else cur_d.get("language") or "bn").strip()
+
+    existing_outline = _parse_script_outline(
+        cur_d.get("script_outline"),
+        default_cta=(settings.get("default_cta_keyword") or "GUIDE").strip(),
+    )
+    new_beats = (
+        [str(b).strip() for b in script_beats if str(b).strip()]
+        if script_beats is not None
+        else existing_outline["beats"]
+    )
+    new_cta = (cta_keyword if cta_keyword is not None else existing_outline["cta_keyword"]).strip() or "GUIDE"
+    outline_json = json.dumps({"beats": new_beats, "cta_keyword": new_cta}, ensure_ascii=False)
+
+    conn.execute(
+        """
+        UPDATE content_map
+        SET title = ?, topic = ?, hook_text = ?, script_outline = ?, language = ?
+        WHERE id = ? AND user_id = ? AND workspace_id = ?
+        """,
+        (new_title[:140], new_topic[:240], new_hook[:300], outline_json, new_lang, topic_id, user_id, workspace_id),
+    )
+
+    # Keep paired hook_bank entry synced cleanly if hook changed
+    old_hook = (cur_d.get("hook_text") or "").strip()
+    if new_hook and new_hook != old_hook:
+        if old_hook:
+            conn.execute(
+                "UPDATE hook_bank SET hook_text = ?, language = ? WHERE user_id = ? AND workspace_id = ? AND hook_text = ?",
+                (new_hook, new_lang, user_id, workspace_id, old_hook),
+            )
+        exists_h = conn.execute(
+            "SELECT id FROM hook_bank WHERE user_id = ? AND workspace_id = ? AND hook_text = ?",
+            (user_id, workspace_id, new_hook),
+        ).fetchone()
+        if not exists_h:
+            from app.database import utc_now
+
+            conn.execute(
+                """
+                INSERT INTO hook_bank (user_id, workspace_id, hook_text, category, language, outlier_multiplier, is_winner, times_used, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, 1, 0, ?)
+                """,
+                (user_id, workspace_id, new_hook, f"Pair: {new_topic[:52]}", new_lang, float(cur_d.get("outlier_score") or 15.0), utc_now()),
+            )
+    conn.commit()
+    conn.close()
+    return {"ok": True, "pipeline": get_script_pipeline_queue(user_id, workspace_id, settings)}
+
+
+def delete_pipeline_topic(
+    user_id: int,
+    workspace_id: int,
+    topic_id: int,
+    settings: Dict[str, str],
+) -> Dict[str, Any]:
+    """Removes a script permanently from the Auto-Pilot queue (and cleans up its unused paired hook)."""
+    conn = get_connection()
+    row = conn.execute(
+        "SELECT id, hook_text FROM content_map WHERE id = ? AND user_id = ? AND workspace_id = ?",
+        (topic_id, user_id, workspace_id),
+    ).fetchone()
+    if not row:
+        conn.close()
+        return {"ok": False, "message": "Pipeline script not found."}
+    paired_hook = (row["hook_text"] or "").strip()
+    conn.execute(
+        "DELETE FROM content_map WHERE id = ? AND user_id = ? AND workspace_id = ?",
+        (topic_id, user_id, workspace_id),
+    )
+    if paired_hook:
+        conn.execute(
+            "DELETE FROM hook_bank WHERE user_id = ? AND workspace_id = ? AND hook_text = ? AND times_used = 0",
+            (user_id, workspace_id, paired_hook),
+        )
+    conn.commit()
+    conn.close()
+    return {"ok": True, "pipeline": get_script_pipeline_queue(user_id, workspace_id, settings)}

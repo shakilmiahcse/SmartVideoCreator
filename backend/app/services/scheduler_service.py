@@ -341,6 +341,7 @@ async def _run_scheduler_tick(tick_count: int) -> None:
                 OR publish_result_json LIKE '%"dispatched": false%'
                 OR publish_result_json LIKE '%"scheduled_waiting"%'
               )
+              AND (publish_result_json IS NULL OR publish_result_json NOT LIKE '%"publishing_live"%')
               AND scheduled_date != ''
               AND (scheduled_date < ? OR (scheduled_date = ? AND scheduled_time <= ?))
             LIMIT 3

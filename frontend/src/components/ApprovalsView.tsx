@@ -1,5 +1,24 @@
-import React, { useMemo, useState } from 'react';
-import { CheckCircle2, Clock, ExternalLink, Eye, Lightbulb, Loader2, RefreshCw, Search, Send, ThumbsDown, UploadCloud, Video, XCircle } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  ArrowDown,
+  CalendarClock,
+  CheckCircle2,
+  Clock,
+  ExternalLink,
+  Eye,
+  Lightbulb,
+  Loader2,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  Send,
+  ThumbsDown,
+  Trash2,
+  UploadCloud,
+  Video,
+  X,
+  XCircle,
+} from 'lucide-react';
 import { Bar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis } from 'recharts';
 import { api } from '../api';
 import type { ReelItem } from '../types';
@@ -49,12 +68,66 @@ export const ApprovalsView: React.FC<Props> = ({ reels, settingsMap, theme, lang
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(4);
   const [inspectReel, setInspectReel] = useState<ReelItem | null>(null);
+  const [scheduleFilter, setScheduleFilter] = useState<'all' | 'upcoming' | 'attention' | 'live'>('all');
+  const [statusNotice, setStatusNotice] = useState<{ type: 'success' | 'info' | 'warning'; text: string } | null>(null);
 
   const configuredPublish = settingsMap.daily_publish_time || '19:00';
   const configuredHour = parseInt(configuredPublish.split(':')[0] || '19', 10);
 
   const allPending = reels.filter((r) => r.status === 'ready_for_approval');
   const publishedReels = reels.filter((r) => r.status === 'published');
+
+  // Auto-poll while any approved reel is actively uploading live in background!
+  const hasUploadingLive = publishedReels.some(
+    (r) => ((r.publish_result || {}) as Record<string, any>).mode === 'publishing_live'
+  );
+  useEffect(() => {
+    if (!hasUploadingLive) return;
+    const t = window.setInterval(() => {
+      onRefreshAll();
+    }, 3000);
+    return () => window.clearInterval(t);
+  }, [hasUploadingLive, onRefreshAll]);
+
+  // Chronological Time-Ordered Schedule Pipeline sorting & filtering
+  const schedulePipeline = useMemo(() => {
+    const classify = (r: ReelItem) => {
+      const pub = (r.publish_result || {}) as Record<string, any>;
+      const liveUrls = (pub.live_urls || {}) as Record<string, string>;
+      const pubErrors = (pub.errors || {}) as Record<string, string>;
+      const succeededChs = (pub.succeeded_channels || Object.keys(liveUrls)) as string[];
+      const failedChs = (pub.failed_channels || Object.keys(pubErrors)) as string[];
+      const isPublishing = pub.mode === 'publishing_live';
+      const isWaiting = !isPublishing && (pub.mode === 'scheduled_waiting' || pub.dispatched === false);
+      const isPartial = pub.mode === 'partial_published' || (succeededChs.length > 0 && failedChs.length > 0);
+      const isFailed = !isPublishing && !isPartial && (pub.mode === 'publish_failed' || pub.mode === 'publish_needs_setup' || failedChs.length > 0);
+      const isAllLive = !isPublishing && !isWaiting && !isPartial && !isFailed && (pub.mode === 'live_published' || succeededChs.length > 0);
+      // Group rank: 0 = Uploading Now, 1 = Upcoming Scheduled (chronological ASC!), 2 = Needs Retry/Failed, 3 = Live History (newest first)
+      const rank = isPublishing ? 0 : isWaiting ? 1 : isPartial || isFailed ? 2 : 3;
+      const dtKey = `${r.scheduled_date || '9999-12-31'} ${r.scheduled_time || '23:59'}`;
+      return { r, pub, liveUrls, pubErrors, pubHints: (pub.error_hints || {}) as Record<string, string>, succeededChs, failedChs, isPublishing, isWaiting, isPartial, isFailed, isAllLive, rank, dtKey };
+    };
+
+    const items = publishedReels.map(classify);
+    items.sort((a, b) => {
+      if (a.rank !== b.rank) return a.rank - b.rank;
+      if (a.rank === 1) return a.dtKey.localeCompare(b.dtKey); // Upcoming: soonest first!
+      return b.dtKey.localeCompare(a.dtKey) || b.r.id - a.r.id; // Live/Others: latest first!
+    });
+
+    return {
+      all: items,
+      upcomingCount: items.filter((x) => x.isWaiting || x.isPublishing).length,
+      attentionCount: items.filter((x) => x.isPartial || x.isFailed).length,
+      liveCount: items.filter((x) => x.isAllLive).length,
+      filtered: items.filter((x) => {
+        if (scheduleFilter === 'upcoming') return x.isWaiting || x.isPublishing;
+        if (scheduleFilter === 'attention') return x.isPartial || x.isFailed;
+        if (scheduleFilter === 'live') return x.isAllLive;
+        return true;
+      }),
+    };
+  }, [publishedReels, scheduleFilter]);
 
   const filteredPending = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -68,31 +141,92 @@ export const ApprovalsView: React.FC<Props> = ({ reels, settingsMap, theme, lang
 
   const pagedPending = filteredPending.slice((page - 1) * pageSize, page * pageSize);
 
-  const handleAction = async (reel: ReelItem, action: 'approve' | 'reject') => {
+  const handleAction = async (reel: ReelItem, action: 'approve' | 'reject' | 'unschedule') => {
     const ok = await swal.confirm({
       title:
         action === 'approve'
           ? langUI === 'bn'
-            ? 'রিলটি অ্যাপ্রুভ করবেন?'
+            ? 'রিলটি অ্যাপ্রুভ ও শিডিউল করবেন?'
             : 'Approve & Schedule Reel?'
+          : action === 'unschedule'
+          ? langUI === 'bn'
+            ? 'শিডিউল বাতিল করে পেন্ডিংয়ে ফেরাবেন?'
+            : 'Decline / Cancel This Schedule?'
           : langUI === 'bn'
           ? 'রিলটি বাতিল করবেন?'
           : 'Reject This Reel?',
-      text: `${reel.title} · ${reel.scheduled_time}`,
+      text: `${reel.title} · ${reel.scheduled_date || 'Today'} ${reel.scheduled_time}`,
       variant: action === 'approve' ? 'question' : 'danger',
-      confirmText: action === 'approve' ? 'Approve ✓' : 'Yes, Reject',
+      confirmText:
+        action === 'approve'
+          ? 'Approve ✓'
+          : action === 'unschedule'
+          ? langUI === 'bn'
+            ? 'হ্যাঁ, আনশিডিউল করুন'
+            : 'Yes, Unschedule'
+          : 'Yes, Reject',
     });
     if (!ok) return;
 
     setBusyId(reel.id);
     try {
-      await api.approveReel(reel.id, { action, scheduled_date: reel.scheduled_date, scheduled_time: reel.scheduled_time, platforms: reel.platforms });
-      swal.toast(
-        action === 'approve' ? `Reel #${reel.id} Approved for ${reel.scheduled_time} ✓` : `Reel #${reel.id} Rejected`,
-        action === 'approve' ? 'success' : 'info'
-      );
+      const res = await api.approveReel(reel.id, {
+        action,
+        scheduled_date: reel.scheduled_date,
+        scheduled_time: reel.scheduled_time,
+        platforms: reel.platforms,
+      });
+      const pubMode = ((res?.publish_result || {}) as Record<string, any>).mode;
+      if (action === 'approve') {
+        const msg =
+          pubMode === 'publishing_live'
+            ? langUI === 'bn'
+              ? `রিল #${reel.id} অ্যাপ্রুভ হয়েছে ✓ এখন ব্যাকগ্রাউন্ডে লাইভ আপলোড চলছে — নিচে শিডিউল পাইপলাইনে লাইভ স্ট্যাটাস দেখুন।`
+              : `Reel #${reel.id} Approved ✓ Uploading live in background — watch live status in the Schedule Pipeline below.`
+            : langUI === 'bn'
+            ? `রিল #${reel.id} অ্যাপ্রুভ হয়ে ${reel.scheduled_date || 'Today'} ${reel.scheduled_time}-এর শিডিউল পাইপলাইনে যুক্ত হয়েছে ✓`
+            : `Reel #${reel.id} Approved & queued in Schedule Pipeline for ${reel.scheduled_date || 'Today'} ${reel.scheduled_time} ✓`;
+        setStatusNotice({ type: 'success', text: msg });
+        swal.toast(msg, 'success');
+      } else if (action === 'unschedule') {
+        const msg =
+          langUI === 'bn'
+            ? `রিল #${reel.id} শিডিউল থেকে সরিয়ে আবার "Ready for Approval"-এ নেওয়া হয়েছে।`
+            : `Reel #${reel.id} unscheduled and moved back to Ready for Approval.`;
+        setStatusNotice({ type: 'info', text: msg });
+        swal.toast(msg, 'info');
+      } else {
+        const msg = langUI === 'bn' ? `রিল #${reel.id} ডিক্লাইন করা হয়েছে` : `Reel #${reel.id} Rejected`;
+        setStatusNotice({ type: 'warning', text: msg });
+        swal.toast(msg, 'info');
+      }
       setInspectReel(null);
       onRefreshAll();
+    } catch (err) {
+      swal.toast(err instanceof Error ? err.message : 'Action failed', 'danger');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleDeleteReel = async (reel: ReelItem) => {
+    const ok = await swal.confirm({
+      title: langUI === 'bn' ? 'ভিডিওটি স্থায়ীভাবে ডিলিট করবেন?' : 'Permanently Delete This Video?',
+      text: `#${reel.id} · ${reel.title}`,
+      variant: 'danger',
+      confirmText: langUI === 'bn' ? 'হ্যাঁ, ডিলিট করুন' : 'Delete Permanently',
+    });
+    if (!ok) return;
+    setBusyId(reel.id);
+    try {
+      await api.deleteReel(reel.id);
+      const msg = langUI === 'bn' ? `রিল #${reel.id} ডিলিট করা হয়েছে` : `Reel #${reel.id} deleted`;
+      setStatusNotice({ type: 'info', text: msg });
+      swal.toast(msg, 'info');
+      if (inspectReel?.id === reel.id) setInspectReel(null);
+      onRefreshAll();
+    } catch (err) {
+      swal.toast(err instanceof Error ? err.message : 'Delete failed', 'danger');
     } finally {
       setBusyId(null);
     }
@@ -191,6 +325,35 @@ export const ApprovalsView: React.FC<Props> = ({ reels, settingsMap, theme, lang
 
   return (
     <div className="space-y-6 animate-fade-up">
+      {/* Instant Prominent Confirmation / Live Status Banner (Eliminates Approve confusion!) */}
+      {statusNotice && (
+        <div
+          className={`animate-fade-up flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-xs font-bold shadow-sm ${
+            statusNotice.type === 'success'
+              ? 'border-emerald-500/40 bg-emerald-500/12 text-emerald-400'
+              : statusNotice.type === 'warning'
+              ? 'border-amber-500/40 bg-amber-500/12 text-amber-300'
+              : 'border-sky-500/40 bg-sky-500/12 text-sky-300'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            {hasUploadingLive ? (
+              <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
+            ) : (
+              <CheckCircle2 className="h-4 w-4 shrink-0" />
+            )}
+            <span>{statusNotice.text}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setStatusNotice(null)}
+            className="rounded-lg p-1 opacity-75 hover:opacity-100 cursor-pointer"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
       {/* Compact Visual Peak Bar */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         <div className="grid grid-cols-2 gap-3 lg:col-span-4">
@@ -399,9 +562,19 @@ export const ApprovalsView: React.FC<Props> = ({ reels, settingsMap, theme, lang
                       <button
                         disabled={busyId === reel.id}
                         onClick={() => handleAction(reel, 'approve')}
-                        className="glow-lime inline-flex h-8 flex-1 items-center justify-center gap-1 rounded-lg bg-[#C8FF00] px-3 text-[11px] font-extrabold whitespace-nowrap text-slate-950 hover:bg-[#d8ff40] cursor-pointer"
+                        className="glow-lime inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#C8FF00] px-3 text-[11px] font-extrabold whitespace-nowrap text-slate-950 hover:bg-[#d8ff40] disabled:opacity-70 cursor-pointer"
                       >
-                        <CheckCircle2 className="h-3.5 w-3.5" /> Approve
+                        {busyId === reel.id ? (
+                          <>
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            <span>{langUI === 'bn' ? 'অ্যাপ্রুভ হচ্ছে...' : 'Approving...'}</span>
+                          </>
+                        ) : (
+                          <>
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            <span>{langUI === 'bn' ? 'অ্যাপ্রুভ ও শিডিউল' : 'Approve'}</span>
+                          </>
+                        )}
                       </button>
                       <button
                         onClick={() => setInspectReel(reel)}
@@ -446,12 +619,12 @@ export const ApprovalsView: React.FC<Props> = ({ reels, settingsMap, theme, lang
         </div>
       </SectionBlock>
 
-      {/* Block 3: Scheduled, Partial & Failed Publish Recovery Monitor */}
+      {/* Block 3: Chronological Time-Ordered Visual Schedule & Publish Pipeline */}
       {publishedReels.length > 0 && (
         <SectionBlock
-          icon={<UploadCloud className="h-4 w-4" />}
-          title={langUI === 'bn' ? 'শিডিউল, পার্শিয়াল ও ফেইল্ড রিকভারি মনিটর' : 'Scheduled, Partial & Failed Publish Recovery'}
-          count={publishedReels.length}
+          icon={<CalendarClock className="h-4 w-4" />}
+          title={langUI === 'bn' ? 'শিডিউল ও লাইভ পাবলিশ পাইপলাইন (সময় অনুযায়ী)' : 'Scheduled & Live Publish Pipeline (Chronological)'}
+          count={schedulePipeline.filtered.length}
           headerRight={
             <button
               type="button"
@@ -465,174 +638,303 @@ export const ApprovalsView: React.FC<Props> = ({ reels, settingsMap, theme, lang
             </button>
           }
         >
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-            {publishedReels.slice(0, 10).map((reel) => {
-              const pub = (reel.publish_result || {}) as Record<string, any>;
-              const liveUrls = (pub.live_urls || {}) as Record<string, string>;
-              const pubErrors = (pub.errors || {}) as Record<string, string>;
-              const pubHints = (pub.error_hints || {}) as Record<string, string>;
-              const succeededChs = (pub.succeeded_channels || Object.keys(liveUrls)) as string[];
-              const failedChs = (pub.failed_channels || Object.keys(pubErrors)) as string[];
-              const isWaiting = pub.mode === 'scheduled_waiting' || pub.dispatched === false;
-              const isAllLive = pub.mode === 'live_published' && failedChs.length === 0;
-              const isPartial = pub.mode === 'partial_published' || (succeededChs.length > 0 && failedChs.length > 0);
-              const isFailed = !isPartial && (pub.mode === 'publish_failed' || pub.mode === 'publish_needs_setup' || failedChs.length > 0);
-
-              return (
-                <div
-                  key={reel.id}
-                  className={`flex flex-col justify-between gap-3 rounded-2xl border bg-[#0A0D14] p-4 ${
-                    isPartial
-                      ? 'border-amber-500/45'
-                      : isFailed
-                      ? 'border-rose-500/45'
-                      : isAllLive
-                      ? 'border-emerald-500/35'
-                      : 'border-slate-800'
+          <div className="space-y-4">
+            {/* Pipeline Filter Pills */}
+            <div className="flex flex-wrap items-center gap-2">
+              {[
+                { id: 'all' as const, label: langUI === 'bn' ? 'সবগুলো' : 'All', cnt: schedulePipeline.all.length },
+                { id: 'upcoming' as const, label: langUI === 'bn' ? 'শিডিউলড / আপলোডিং' : 'Scheduled / Uploading', cnt: schedulePipeline.upcomingCount },
+                { id: 'attention' as const, label: langUI === 'bn' ? 'রিট্রাই প্রয়োজন' : 'Needs Retry', cnt: schedulePipeline.attentionCount },
+                { id: 'live' as const, label: langUI === 'bn' ? 'লাইভ পাবলিশড' : 'Live History', cnt: schedulePipeline.liveCount },
+              ].map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setScheduleFilter(t.id)}
+                  className={`rounded-xl border px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
+                    scheduleFilter === t.id
+                      ? 'border-[#C8FF00] bg-[#C8FF00] text-slate-950'
+                      : 'border-slate-800 bg-[#0A0D14] text-slate-300 hover:border-slate-700'
                   }`}
                 >
-                  <div className="space-y-2.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-mono text-xs font-bold text-[#C8FF00]">
-                        #{reel.id} · {reel.scheduled_date || 'Today'} {reel.scheduled_time}
-                      </span>
-                      <span
-                        className={`rounded-full px-2.5 py-0.5 text-[10px] font-extrabold ${
-                          isAllLive
-                            ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
-                            : isPartial
-                            ? 'bg-amber-500/15 text-amber-400 border border-amber-500/40'
-                            : isFailed
-                            ? 'bg-rose-500/15 text-rose-400 border border-rose-500/40'
+                  {t.label} <span className="ml-1 font-mono text-[10px] opacity-80">({t.cnt})</span>
+                </button>
+              ))}
+            </div>
+
+            {/* Connected Time-Ordered Vertical Pipeline Rail */}
+            {schedulePipeline.filtered.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-slate-800 bg-[#0A0D14] py-8 text-center text-xs text-slate-400">
+                {langUI === 'bn' ? 'এই ফিল্টারে কোনো ভিডিও নেই।' : 'No videos in this schedule filter.'}
+              </div>
+            ) : (
+              <div className="relative space-y-3">
+                {schedulePipeline.filtered.slice(0, 16).map((entry, idx, arr) => {
+                  const {
+                    r: reel,
+                    liveUrls,
+                    pubErrors,
+                    pubHints,
+                    succeededChs,
+                    failedChs,
+                    isPublishing,
+                    isWaiting,
+                    isPartial,
+                    isFailed,
+                    isAllLive,
+                  } = entry;
+                  const isLast = idx === arr.length - 1;
+
+                  return (
+                    <div key={reel.id} className="relative flex gap-3">
+                      {/* Left Chronological Timeline Node + Connector */}
+                      <div className="flex flex-col items-center pt-1">
+                        <div
+                          className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full border-2 transition ${
+                            isPublishing
+                              ? 'border-[#C8FF00] bg-[#C8FF00] text-slate-950 animate-pulse'
+                              : isWaiting
+                              ? 'border-sky-400 bg-sky-500/15 text-sky-400'
+                              : isPartial
+                              ? 'border-amber-400 bg-amber-500/15 text-amber-400'
+                              : isFailed
+                              ? 'border-rose-400 bg-rose-500/15 text-rose-400'
+                              : 'border-emerald-400 bg-emerald-500/15 text-emerald-400'
+                          }`}
+                        >
+                          {isPublishing ? (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                          ) : isWaiting ? (
+                            <Clock className="h-4 w-4" />
+                          ) : isAllLive ? (
+                            <CheckCircle2 className="h-4 w-4" />
+                          ) : (
+                            <XCircle className="h-4 w-4" />
+                          )}
+                        </div>
+                        {!isLast && (
+                          <div className="my-1 flex flex-1 flex-col items-center">
+                            <div className="w-0.5 flex-1 bg-gradient-to-b from-[#C8FF00]/45 via-slate-700 to-slate-800" />
+                            <ArrowDown className="h-3.5 w-3.5 -mt-1 text-slate-500" />
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Right Chronological Card */}
+                      <div
+                        className={`flex-1 rounded-2xl border bg-[#0A0D14] p-4 space-y-3 transition ${
+                          isPublishing
+                            ? 'border-[#C8FF00]/70 shadow-sm'
                             : isWaiting
-                            ? 'bg-sky-500/15 text-sky-400 border border-sky-500/30'
-                            : 'bg-slate-800 text-slate-300 border border-slate-700'
+                            ? 'border-sky-500/40'
+                            : isPartial
+                            ? 'border-amber-500/45'
+                            : isFailed
+                            ? 'border-rose-500/45'
+                            : 'border-emerald-500/35'
                         }`}
                       >
-                        {isAllLive
-                          ? langUI === 'bn'
-                            ? 'সব চ্যানেলে লাইভ ✓'
-                            : 'ALL LIVE ✓'
-                          : isPartial
-                          ? langUI === 'bn'
-                            ? `আংশিক: ${succeededChs.length} লাইভ · ${failedChs.length} ফেইল্ড`
-                            : `PARTIAL: ${succeededChs.length} LIVE · ${failedChs.length} FAILED`
-                          : isFailed
-                          ? langUI === 'bn'
-                            ? `পাবলিশ ফেইল্ড (${failedChs.length})`
-                            : `PUBLISH FAILED (${failedChs.length})`
-                          : isWaiting
-                          ? langUI === 'bn'
-                            ? 'শিডিউলের অপেক্ষায়'
-                            : 'WAITING FOR SCHEDULE'
-                          : langUI === 'bn'
-                          ? 'স্টুডিওতে রেডি'
-                          : 'READY IN STUDIO'}
-                      </span>
-                    </div>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="inline-flex items-center gap-1 rounded-full border border-sky-500/35 bg-sky-500/12 px-2.5 py-0.5 font-mono text-[10.5px] font-extrabold text-sky-400">
+                              <Clock className="h-3 w-3" />
+                              {reel.scheduled_date || 'Today'} · {reel.scheduled_time}
+                            </span>
+                            <span className="font-mono text-xs font-bold text-slate-400">#{reel.id}</span>
+                            <span
+                              className={`rounded-full px-2.5 py-0.5 text-[10px] font-extrabold ${
+                                isPublishing
+                                  ? 'bg-[#C8FF00] text-slate-950'
+                                  : isAllLive
+                                  ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
+                                  : isPartial
+                                  ? 'bg-amber-500/15 text-amber-400 border border-amber-500/40'
+                                  : isFailed
+                                  ? 'bg-rose-500/15 text-rose-400 border border-rose-500/40'
+                                  : 'bg-sky-500/15 text-sky-400 border border-sky-500/30'
+                              }`}
+                            >
+                              {isPublishing
+                                ? langUI === 'bn'
+                                  ? 'লাইভ আপলোড হচ্ছে...'
+                                  : 'UPLOADING LIVE...'
+                                : isAllLive
+                                ? langUI === 'bn'
+                                  ? 'সব চ্যানেলে লাইভ ✓'
+                                  : 'ALL LIVE ✓'
+                                : isPartial
+                                ? langUI === 'bn'
+                                  ? `আংশিক: ${succeededChs.length} লাইভ · ${failedChs.length} ফেইল্ড`
+                                  : `PARTIAL: ${succeededChs.length} LIVE · ${failedChs.length} FAILED`
+                                : isFailed
+                                ? langUI === 'bn'
+                                  ? `পাবলিশ ফেইল্ড (${failedChs.length})`
+                                  : `PUBLISH FAILED (${failedChs.length})`
+                                : langUI === 'bn'
+                                ? 'শিডিউলের অপেক্ষায়'
+                                : 'SCHEDULED · WAITING'}
+                            </span>
+                          </div>
 
-                    <h4 className="text-sm font-bold text-white">{reel.title}</h4>
+                          {/* Quick Pipeline Actions: Inspect + Unschedule/Decline + Delete */}
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setInspectReel(reel)}
+                              title={langUI === 'bn' ? 'প্রিভিউ দেখুন' : 'Inspect Video'}
+                              className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-700 bg-[#10141F] text-slate-300 hover:border-[#C8FF00] hover:text-[#C8FF00] cursor-pointer"
+                            >
+                              <Eye className="h-3.5 w-3.5" />
+                            </button>
 
-                    {/* Already Succeeded Channels (Protected from duplicate uploads!) */}
-                    {Object.keys(liveUrls).length > 0 && (
-                      <div className="flex flex-wrap gap-1.5">
-                        {Object.entries(liveUrls).map(([ch, url]) => (
-                          <a
-                            key={ch}
-                            href={url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-bold text-emerald-400 hover:bg-emerald-500/20"
-                          >
-                            <CheckCircle2 className="h-3 w-3" />
-                            <span>{ch.replace('_', ' ')}</span>
-                            <ExternalLink className="h-3 w-3 opacity-80" />
-                          </a>
-                        ))}
-                      </div>
-                    )}
+                            {!isAllLive && !isPublishing && (
+                              <button
+                                type="button"
+                                disabled={busyId === reel.id}
+                                onClick={() => handleAction(reel, 'unschedule')}
+                                title={langUI === 'bn' ? 'শিডিউল বাতিল করে পেন্ডিংয়ে ফেরান' : 'Decline / Cancel Schedule'}
+                                className="inline-flex h-7 items-center gap-1 rounded-lg border border-amber-500/35 bg-amber-500/10 px-2 text-[10.5px] font-bold text-amber-400 hover:bg-amber-500/20 disabled:opacity-50 cursor-pointer"
+                              >
+                                <RotateCcw className="h-3 w-3" />
+                                <span>{langUI === 'bn' ? 'ডিক্লাইন' : 'Unschedule'}</span>
+                              </button>
+                            )}
 
-                    {/* Failed Channels with Exact Error Reason + Fix Hint + Per-Channel 1-Click Retry */}
-                    {Object.keys(pubErrors).length > 0 && (
-                      <div className="space-y-2">
-                        {Object.entries(pubErrors).map(([ch, err]) => {
-                          const rKey = `${reel.id}:${ch}`;
-                          return (
-                            <div key={ch} className="rounded-xl border border-rose-500/35 bg-rose-500/10 p-2.5 text-xs space-y-1.5">
-                              <div className="flex flex-wrap items-center justify-between gap-2">
-                                <span className="inline-flex items-center gap-1 font-extrabold uppercase text-rose-400">
-                                  <XCircle className="h-3.5 w-3.5 shrink-0" />
-                                  <span>{ch.replace('_', ' ')}</span>
-                                </span>
+                            <button
+                              type="button"
+                              disabled={busyId === reel.id}
+                              onClick={() => handleDeleteReel(reel)}
+                              title={langUI === 'bn' ? 'ভিডিও ডিলিট করুন' : 'Delete Video'}
+                              className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-rose-500/35 bg-rose-500/10 text-rose-400 hover:bg-rose-500/20 disabled:opacity-50 cursor-pointer"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="flex items-start gap-3">
+                          {reel.cover_path && (
+                            <img
+                              src={reel.cover_path}
+                              alt=""
+                              className="h-14 w-9 shrink-0 rounded-lg border border-slate-800 bg-black object-cover"
+                            />
+                          )}
+                          <div className="min-w-0 flex-1 space-y-2">
+                            <h4 className="text-sm font-extrabold text-white">{reel.title}</h4>
+
+                            {/* Target / Live Channels Row */}
+                            <div className="flex flex-wrap gap-1.5">
+                              {Object.keys(liveUrls).length > 0
+                                ? Object.entries(liveUrls).map(([ch, url]) => (
+                                    <a
+                                      key={ch}
+                                      href={url}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-bold text-emerald-400 hover:bg-emerald-500/20"
+                                    >
+                                      <CheckCircle2 className="h-3 w-3" />
+                                      <span>{ch.replace('_', ' ')}</span>
+                                      <ExternalLink className="h-3 w-3 opacity-80" />
+                                    </a>
+                                  ))
+                                : (reel.platforms || []).map((p) => (
+                                    <span
+                                      key={p}
+                                      className="inline-flex items-center gap-1 rounded-lg border border-slate-800 bg-[#10141F] px-2 py-0.5 text-[10.5px] font-bold text-slate-300"
+                                    >
+                                      <SocialBadgeIcon platform={p} size="sm" />
+                                      <span>{p.replace('_shorts', '').replace('_reels', '')}</span>
+                                    </span>
+                                  ))}
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Failed Channels with Error Reason + Per-Channel Retry */}
+                        {Object.keys(pubErrors).length > 0 && (
+                          <div className="space-y-2">
+                            {Object.entries(pubErrors).map(([ch, err]) => {
+                              const rKey = `${reel.id}:${ch}`;
+                              return (
+                                <div key={ch} className="rounded-xl border border-rose-500/35 bg-rose-500/10 p-2.5 text-xs space-y-1.5">
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <span className="inline-flex items-center gap-1 font-extrabold uppercase text-rose-400">
+                                      <XCircle className="h-3.5 w-3.5 shrink-0" />
+                                      <span>{ch.replace('_', ' ')}</span>
+                                    </span>
+                                    <button
+                                      type="button"
+                                      disabled={retryingKey === rKey}
+                                      onClick={() => handleRetryChannels(reel, [ch])}
+                                      className="inline-flex items-center gap-1 rounded-lg border border-[#C8FF00]/50 bg-[#C8FF00] px-2.5 py-1 text-[11px] font-extrabold text-slate-950 hover:bg-[#d8ff40] disabled:opacity-50 cursor-pointer"
+                                    >
+                                      {retryingKey === rKey ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />}
+                                      {langUI === 'bn' ? 'আবার চেষ্টা করুন' : 'Retry Channel'}
+                                    </button>
+                                  </div>
+                                  <div className="text-[11px] text-rose-300 break-words">{err}</div>
+                                  {pubHints[ch] && (
+                                    <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-amber-300">
+                                      <Lightbulb className="h-3.5 w-3.5 shrink-0" />
+                                      <span>{pubHints[ch]}</span>
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+
+                        {/* Action Bar for Scheduled / Failed items */}
+                        {!isAllLive && !isPublishing && (
+                          <div className="flex flex-wrap items-center justify-end gap-1.5 border-t border-slate-800/80 pt-2.5">
+                            {failedChs.length > 0 ? (
+                              <>
                                 <button
                                   type="button"
-                                  disabled={retryingKey === rKey}
-                                  onClick={() => handleRetryChannels(reel, [ch])}
-                                  className="inline-flex items-center gap-1 rounded-lg border border-[#C8FF00]/50 bg-[#C8FF00] px-2.5 py-1 text-[11px] font-extrabold text-slate-950 hover:bg-[#d8ff40] disabled:opacity-50 cursor-pointer"
+                                  disabled={busyId === reel.id}
+                                  onClick={() => handleDismissErrors(reel)}
+                                  className="inline-flex h-8 items-center rounded-lg border border-slate-700 bg-slate-900 px-2.5 text-[11px] font-bold whitespace-nowrap text-slate-300 hover:text-white cursor-pointer"
                                 >
-                                  {retryingKey === rKey ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />}
-                                  {langUI === 'bn' ? 'আবার চেষ্টা করুন' : 'Retry Channel'}
+                                  {langUI === 'bn' ? 'স্কিপ' : 'Dismiss'}
                                 </button>
-                              </div>
-                              <div className="text-[11px] text-rose-300 break-words">{err}</div>
-                              {pubHints[ch] && (
-                                <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-amber-300">
-                                  <Lightbulb className="h-3.5 w-3.5 shrink-0" />
-                                  <span>{pubHints[ch]}</span>
-                                </div>
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Card Action Bar */}
-                  {!isAllLive && (
-                    <div className="flex flex-wrap items-center justify-end gap-1.5 pt-1">
-                      {failedChs.length > 0 ? (
-                        <>
-                          <button
-                            type="button"
-                            disabled={busyId === reel.id}
-                            onClick={() => handleDismissErrors(reel)}
-                            className="inline-flex h-8 items-center rounded-lg border border-slate-700 bg-slate-900 px-2.5 text-[11px] font-bold whitespace-nowrap text-slate-300 hover:text-white cursor-pointer"
-                          >
-                            {langUI === 'bn' ? 'স্কিপ' : 'Dismiss'}
-                          </button>
-                          <button
-                            type="button"
-                            disabled={retryingKey === `${reel.id}:failed`}
-                            onClick={() => handleRetryChannels(reel)}
-                            className="glow-lime inline-flex h-8 items-center gap-1 rounded-lg bg-[#C8FF00] px-3 text-[11px] font-extrabold whitespace-nowrap text-slate-950 hover:bg-[#d8ff40] disabled:opacity-50 cursor-pointer"
-                          >
-                            {retryingKey === `${reel.id}:failed` ? (
-                              <Loader2 className="h-3 w-3 animate-spin" />
+                                <button
+                                  type="button"
+                                  disabled={retryingKey === `${reel.id}:failed`}
+                                  onClick={() => handleRetryChannels(reel)}
+                                  className="glow-lime inline-flex h-8 items-center gap-1 rounded-lg bg-[#C8FF00] px-3 text-[11px] font-extrabold whitespace-nowrap text-slate-950 hover:bg-[#d8ff40] disabled:opacity-50 cursor-pointer"
+                                >
+                                  {retryingKey === `${reel.id}:failed` ? (
+                                    <Loader2 className="h-3 w-3 animate-spin" />
+                                  ) : (
+                                    <RefreshCw className="h-3 w-3" />
+                                  )}
+                                  {langUI === 'bn'
+                                    ? `ফেইল্ড রিট্রাই (${failedChs.length})`
+                                    : `Retry Failed (${failedChs.length})`}
+                                </button>
+                              </>
                             ) : (
-                              <RefreshCw className="h-3 w-3" />
+                              <button
+                                type="button"
+                                disabled={busyId === reel.id}
+                                onClick={() => handlePublishNow(reel)}
+                                className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#C8FF00]/50 bg-[#C8FF00]/15 px-3 text-[11px] font-extrabold whitespace-nowrap text-[#C8FF00] hover:bg-[#C8FF00]/25 disabled:opacity-50 cursor-pointer"
+                              >
+                                {busyId === reel.id ? <Loader2 className="h-3 w-3 animate-spin" /> : <UploadCloud className="h-3 w-3" />}
+                                {langUI === 'bn' ? 'এখনই লাইভ পাবলিশ' : 'Publish Now'}
+                              </button>
                             )}
-                            {langUI === 'bn'
-                              ? `ফেইল্ড রিট্রাই (${failedChs.length})`
-                              : `Retry Failed (${failedChs.length})`}
-                          </button>
-                        </>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={busyId === reel.id}
-                          onClick={() => handlePublishNow(reel)}
-                          className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#C8FF00]/50 bg-[#C8FF00]/15 px-3 text-[11px] font-extrabold whitespace-nowrap text-[#C8FF00] hover:bg-[#C8FF00]/25 disabled:opacity-50 cursor-pointer"
-                        >
-                          {busyId === reel.id ? <Loader2 className="h-3 w-3 animate-spin" /> : <UploadCloud className="h-3 w-3" />}
-                          {langUI === 'bn' ? 'লাইভ পাবলিশ' : 'Publish Now'}
-                        </button>
-                      )}
+                          </div>
+                        )}
+                      </div>
                     </div>
-                  )}
-                </div>
-              );
-            })}
+                  );
+                })}
+              </div>
+            )}
           </div>
         </SectionBlock>
       )}

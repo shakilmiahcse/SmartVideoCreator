@@ -230,6 +230,30 @@ export const api = {
       `/api/intelligence/pipeline/${topicId}/reorder`,
       { method: 'POST', body: JSON.stringify({ action }) }
     ),
+  setPipelineOrder: (ordered_ids: number[]) =>
+    request<{ ok: boolean; pipeline: PipelineQueueResponse }>('/api/intelligence/pipeline/order', {
+      method: 'POST',
+      body: JSON.stringify({ ordered_ids }),
+    }),
+  updatePipelineTopic: (
+    topicId: number,
+    data: {
+      title?: string;
+      topic?: string;
+      hook?: string;
+      script_beats?: string[];
+      cta_keyword?: string;
+      language?: string;
+    }
+  ) =>
+    request<{ ok: boolean; pipeline: PipelineQueueResponse }>(`/api/intelligence/pipeline/${topicId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    }),
+  deletePipelineTopic: (topicId: number) =>
+    request<{ ok: boolean; pipeline: PipelineQueueResponse }>(`/api/intelligence/pipeline/${topicId}`, {
+      method: 'DELETE',
+    }),
   startIntelligenceRun: () => request<{ run_id: number; status: string }>('/api/intelligence/run', { method: 'POST' }),
   getIntelligenceRun: (runId: number) => request<IntelligenceRun>(`/api/intelligence/runs/${runId}`),
   saveCompetitorBrands: (brands: CompetitorBrand[]) =>
@@ -534,7 +558,12 @@ export const api = {
   duplicateReel: (id: number) => request<ReelItem>(`/api/reels/${id}/duplicate`, { method: 'POST' }),
   approveReel: (
     id: number,
-    payload: { action: 'approve' | 'reject'; scheduled_date?: string; scheduled_time?: string; platforms?: string[] }
+    payload: {
+      action: 'approve' | 'reject' | 'unschedule';
+      scheduled_date?: string;
+      scheduled_time?: string;
+      platforms?: string[];
+    }
   ) => request<ReelItem>(`/api/reels/${id}/approve`, { method: 'POST', body: JSON.stringify(payload) }),
   publishReelNow: (id: number) => request<ReelItem>(`/api/reels/${id}/publish-now`, { method: 'POST' }),
   retryReelPublish: (id: number, channels?: string[]) =>

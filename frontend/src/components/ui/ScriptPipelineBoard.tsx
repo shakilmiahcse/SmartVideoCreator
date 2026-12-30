@@ -9,12 +9,18 @@ import {
   ChevronDown,
   ChevronUp,
   Clapperboard,
+  Edit3,
   ExternalLink,
   FileText,
   Flame,
+  GripVertical,
   ListOrdered,
+  Loader2,
   Play,
-  Sparkles,
+  Plus,
+  Save,
+  Trash2,
+  X,
   Zap,
 } from 'lucide-react';
 import type { PipelineCompletedItem, PipelineQueueItem, PipelineQueueResponse } from '../../types';
@@ -28,6 +34,19 @@ interface ScriptPipelineModalProps {
   reorderingId: number | null;
   initialFocusId?: number | null;
   onReorder: (topicId: number, action: 'top' | 'up' | 'down') => void;
+  onDragReorder?: (orderedIds: number[]) => void;
+  onUpdateScript?: (
+    topicId: number,
+    data: {
+      title?: string;
+      topic?: string;
+      hook?: string;
+      script_beats?: string[];
+      cta_keyword?: string;
+      language?: string;
+    }
+  ) => Promise<void>;
+  onDeleteScript?: (topicId: number, title: string) => void;
   onCreateNow?: (topic: string, hook?: string) => void;
   onOpenReel?: (reelId: number) => void;
 }
@@ -226,15 +245,31 @@ export const ScriptPipelineModal: React.FC<ScriptPipelineModalProps> = ({
   reorderingId,
   initialFocusId,
   onReorder,
+  onDragReorder,
+  onUpdateScript,
+  onDeleteScript,
   onCreateNow,
   onOpenReel,
 }) => {
   const [tab, setTab] = useState<'queued' | 'completed'>('queued');
   const [expandedIds, setExpandedIds] = useState<Record<number, boolean>>({});
+  const [dragId, setDragId] = useState<number | null>(null);
+  const [dragOverId, setDragOverId] = useState<number | null>(null);
+
+  // Inline Script Editor state
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [editTitle, setEditTitle] = useState('');
+  const [editTopic, setEditTopic] = useState('');
+  const [editHook, setEditHook] = useState('');
+  const [editCta, setEditCta] = useState('GUIDE');
+  const [editLang, setEditLang] = useState<'bn' | 'en'>('bn');
+  const [editBeats, setEditBeats] = useState<string[]>([]);
+  const [savingEdit, setSavingEdit] = useState(false);
 
   React.useEffect(() => {
     if (open) {
       setTab('queued');
+      setEditingId(null);
       if (initialFocusId) {
         setExpandedIds((prev) => ({ ...prev, [initialFocusId]: true }));
       } else if (pipeline?.queued?.[0]) {
@@ -245,6 +280,57 @@ export const ScriptPipelineModal: React.FC<ScriptPipelineModalProps> = ({
 
   const toggleExpand = (id: number) => {
     setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const startEditing = (item: PipelineQueueItem) => {
+    setEditingId(item.id);
+    setEditTitle(item.title || '');
+    setEditTopic(item.topic || '');
+    setEditHook(item.hook || '');
+    setEditCta(item.cta_keyword || 'GUIDE');
+    setEditLang(item.language === 'en' ? 'en' : 'bn');
+    setEditBeats(item.script_beats.length > 0 ? [...item.script_beats] : ['', '', '', '', '']);
+    setExpandedIds((prev) => ({ ...prev, [item.id]: true }));
+  };
+
+  const handleSaveEdit = async (topicId: number) => {
+    if (!onUpdateScript) return;
+    setSavingEdit(true);
+    try {
+      await onUpdateScript(topicId, {
+        title: editTitle.trim(),
+        topic: editTopic.trim() || editTitle.trim(),
+        hook: editHook.trim(),
+        cta_keyword: editCta.trim() || 'GUIDE',
+        language: editLang,
+        script_beats: editBeats.map((b) => b.trim()).filter(Boolean),
+      });
+      setEditingId(null);
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  const handleDropOn = (targetId: number) => {
+    if (dragId === null || dragId === targetId || !onDragReorder) {
+      setDragId(null);
+      setDragOverId(null);
+      return;
+    }
+    const ids = queued.map((q) => q.id);
+    const fromIdx = ids.indexOf(dragId);
+    const toIdx = ids.indexOf(targetId);
+    if (fromIdx === -1 || toIdx === -1) {
+      setDragId(null);
+      setDragOverId(null);
+      return;
+    }
+    const nextIds = [...ids];
+    const [moved] = nextIds.splice(fromIdx, 1);
+    nextIds.splice(toIdx, 0, moved);
+    setDragId(null);
+    setDragOverId(null);
+    onDragReorder(nextIds);
   };
 
   const queued: PipelineQueueItem[] = pipeline?.queued || [];
@@ -317,12 +403,28 @@ export const ScriptPipelineModal: React.FC<ScriptPipelineModalProps> = ({
           </div>
         </div>
 
-        {/* TAB 1: QUEUED PIPELINE — CONNECTED VERTICAL STEP-BY-STEP FLOW */}
+        {/* TAB 1: QUEUED PIPELINE — CONNECTED VERTICAL STEP-BY-STEP FLOW WITH DRAG & DROP + EDIT + DELETE */}
         {tab === 'queued' && (
           <div className="space-y-2">
+            {queued.length > 1 && onDragReorder && (
+              <div className="flex items-center justify-between rounded-xl border border-slate-800/80 bg-[#0A0D14] px-3 py-1.5 text-[11px] text-slate-400">
+                <span className="inline-flex items-center gap-1.5">
+                  <GripVertical className="h-3.5 w-3.5 text-[#C8FF00]" />
+                  {langUI === 'bn'
+                    ? 'যেকোনো স্ক্রিপ্ট কার্ড ড্র্যাগ অ্যান্ড ড্রপ করে উপরে-নিচে সাজান, অথবা এডিট/ডিলিট করুন।'
+                    : 'Drag & drop any script card to reorder sequence, or edit/remove any script.'}
+                </span>
+                {reorderingId !== null && (
+                  <span className="inline-flex items-center gap-1 font-bold text-[#C8FF00]">
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                    {langUI === 'bn' ? 'সেভ হচ্ছে...' : 'Saving...'}
+                  </span>
+                )}
+              </div>
+            )}
             {queued.length === 0 ? (
               <div className="rounded-2xl border border-dashed border-slate-800 bg-[#0A0D14] py-12 text-center">
-                <Sparkles className="mx-auto h-7 w-7 text-[#C8FF00]" />
+                <ListOrdered className="mx-auto h-7 w-7 text-[#C8FF00]" />
                 <div className="mt-2 text-sm font-bold text-white">
                   {langUI === 'bn' ? 'পাইপলাইনে কোনো স্ক্রিপ্ট বাকি নেই' : 'No Scripts Currently Queued'}
                 </div>
@@ -339,9 +441,35 @@ export const ScriptPipelineModal: React.FC<ScriptPipelineModalProps> = ({
                   const isLast = idx === queued.length - 1;
                   const expanded = !!expandedIds[item.id];
                   const isBusy = reorderingId === item.id;
+                  const isEditing = editingId === item.id;
+                  const isDragging = dragId === item.id;
+                  const isDropTarget = dragOverId === item.id && dragId !== null && dragId !== item.id;
 
                   return (
-                    <div key={item.id} className="relative flex gap-3">
+                    <div
+                      key={item.id}
+                      draggable={!isEditing && !!onDragReorder}
+                      onDragStart={(e) => {
+                        setDragId(item.id);
+                        e.dataTransfer.effectAllowed = 'move';
+                      }}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        if (dragOverId !== item.id) setDragOverId(item.id);
+                      }}
+                      onDragLeave={() => {
+                        if (dragOverId === item.id) setDragOverId(null);
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        handleDropOn(item.id);
+                      }}
+                      onDragEnd={() => {
+                        setDragId(null);
+                        setDragOverId(null);
+                      }}
+                      className={`relative flex gap-3 transition ${isDragging ? 'opacity-45' : ''}`}
+                    >
                       {/* Left Visual Timeline Column (#1 -> #2 -> #3) */}
                       <div className="flex flex-col items-center pt-1">
                         <div
@@ -364,7 +492,9 @@ export const ScriptPipelineModal: React.FC<ScriptPipelineModalProps> = ({
                       {/* Right Script Card */}
                       <div
                         className={`flex-1 rounded-2xl border p-4 transition ${
-                          isFirst
+                          isDropTarget
+                            ? 'border-2 border-dashed border-[#C8FF00] bg-[#C8FF00]/10 shadow-lg'
+                            : isFirst
                             ? 'border-[#C8FF00]/55 bg-[#0A0D14]'
                             : 'border-slate-800 bg-[#0A0D14]/90 hover:border-slate-700'
                         }`}
@@ -372,6 +502,14 @@ export const ScriptPipelineModal: React.FC<ScriptPipelineModalProps> = ({
                         {/* Meta Badges Row */}
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex flex-wrap items-center gap-1.5">
+                            {onDragReorder && !isEditing && (
+                              <span
+                                title={langUI === 'bn' ? 'টেনে সিরিয়াল বদলান' : 'Drag to reorder'}
+                                className="inline-flex h-6 w-5 items-center justify-center rounded text-slate-400 hover:text-[#C8FF00] cursor-grab active:cursor-grabbing"
+                              >
+                                <GripVertical className="h-4 w-4" />
+                              </span>
+                            )}
                             {isFirst && (
                               <span className="inline-flex items-center gap-1 rounded-full bg-[#C8FF00] px-2.5 py-0.5 text-[10px] font-black uppercase text-slate-950">
                                 <Flame className="h-3 w-3" />
@@ -384,16 +522,16 @@ export const ScriptPipelineModal: React.FC<ScriptPipelineModalProps> = ({
                                 ? `${formatShortDate(item.estimated_date, langUI)} · ${item.estimated_generate_time} → ${item.estimated_publish_time}`
                                 : `${item.estimated_generate_time} → ${item.estimated_publish_time}`}
                             </span>
-                            <span className="rounded-md bg-slate-800/90 px-2 py-0.5 text-[10px] font-bold text-slate-300">
+                            <span className="rounded-md border border-slate-700 bg-slate-900 px-2 py-0.5 text-[10px] font-bold text-slate-300">
                               {item.source_badge}
                             </span>
-                            <span className="rounded-md bg-slate-900 px-2 py-0.5 font-mono text-[10px] font-bold text-slate-400">
+                            <span className="rounded-md border border-slate-800 bg-slate-900 px-2 py-0.5 font-mono text-[10px] font-bold text-slate-400">
                               {item.language === 'bn' ? 'বাংলা' : 'EN'} · {item.outlier_score}×
                             </span>
                           </div>
 
-                          {/* Reorder & Create Controls */}
-                          <div className="flex items-center gap-1">
+                          {/* Reorder, Edit, Delete & Create Controls */}
+                          <div className="flex flex-wrap items-center gap-1">
                             {!isFirst && (
                               <button
                                 type="button"
@@ -424,14 +562,41 @@ export const ScriptPipelineModal: React.FC<ScriptPipelineModalProps> = ({
                             >
                               <ArrowDown className="h-3 w-3" />
                             </button>
-                            {onCreateNow && (
+                            {onUpdateScript && (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => (isEditing ? setEditingId(null) : startEditing(item))}
+                                title={langUI === 'bn' ? 'স্ক্রিপ্ট এডিট করুন' : 'Edit Script'}
+                                className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-bold cursor-pointer ${
+                                  isEditing
+                                    ? 'border-sky-400 bg-sky-500/20 text-sky-300'
+                                    : 'border-slate-700 bg-[#10141F] text-slate-300 hover:border-sky-400 hover:text-sky-300'
+                                }`}
+                              >
+                                <Edit3 className="h-3 w-3" />
+                                <span className="hidden sm:inline">{langUI === 'bn' ? 'এডিট' : 'Edit'}</span>
+                              </button>
+                            )}
+                            {onDeleteScript && (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => onDeleteScript(item.id, item.title)}
+                                title={langUI === 'bn' ? 'পাইপলাইন থেকে ডিলিট করুন' : 'Remove / Delete Script'}
+                                className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-1 text-rose-400 hover:bg-rose-500/20 cursor-pointer"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                              </button>
+                            )}
+                            {onCreateNow && !isEditing && (
                               <button
                                 type="button"
                                 onClick={() => {
                                   onClose();
                                   onCreateNow(item.topic, item.hook || undefined);
                                 }}
-                                className="ml-1 inline-flex items-center gap-1 rounded-lg bg-[#C8FF00] px-2.5 py-1 text-[10.5px] font-extrabold text-slate-950 hover:bg-[#d8ff40] cursor-pointer"
+                                className="ml-0.5 inline-flex items-center gap-1 rounded-lg bg-[#C8FF00] px-2.5 py-1 text-[10.5px] font-extrabold text-slate-950 hover:bg-[#d8ff40] cursor-pointer"
                               >
                                 <Play className="h-3 w-3 fill-slate-950" />
                                 {langUI === 'bn' ? 'এখনই বানান' : 'Create Now'}
@@ -440,102 +605,218 @@ export const ScriptPipelineModal: React.FC<ScriptPipelineModalProps> = ({
                           </div>
                         </div>
 
-                        {/* Title & Topic */}
-                        <div className="mt-2.5">
-                          <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                            {langUI === 'bn' ? 'ভিডিও টাইটেল' : 'Video Title'}
-                          </div>
-                          <h4 className="mt-0.5 text-sm font-extrabold text-white">{item.title}</h4>
-                          {item.topic && item.topic !== item.title && (
-                            <div className="mt-0.5 text-[11px] text-slate-400">
-                              {langUI === 'bn' ? 'টপিক:' : 'Topic:'} {item.topic}
+                        {isEditing ? (
+                          /* INLINE FULL SCRIPT EDITOR */
+                          <div className="mt-3 space-y-3 rounded-xl border border-sky-500/35 bg-[#10141F] p-3.5">
+                            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                              <div>
+                                <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">
+                                  {langUI === 'bn' ? 'ভিডিও টাইটেল' : 'Video Title'}
+                                </label>
+                                <input
+                                  value={editTitle}
+                                  onChange={(e) => setEditTitle(e.target.value)}
+                                  className="w-full rounded-xl border border-slate-700 bg-[#0A0D14] px-3 py-1.5 text-xs font-bold text-white focus:border-[#C8FF00] focus:outline-none"
+                                />
+                              </div>
+                              <div>
+                                <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">
+                                  {langUI === 'bn' ? 'টপিক' : 'Topic'}
+                                </label>
+                                <input
+                                  value={editTopic}
+                                  onChange={(e) => setEditTopic(e.target.value)}
+                                  className="w-full rounded-xl border border-slate-700 bg-[#0A0D14] px-3 py-1.5 text-xs text-white focus:border-[#C8FF00] focus:outline-none"
+                                />
+                              </div>
                             </div>
-                          )}
-                        </div>
 
-                        {/* Opening Hook Box */}
-                        <div className="mt-2.5 rounded-xl border border-[#C8FF00]/25 bg-[#C8FF00]/8 px-3 py-2">
-                          <div className="flex items-center justify-between gap-2 text-[10px] font-extrabold uppercase text-[#C8FF00]">
-                            <span className="inline-flex items-center gap-1">
-                              <Zap className="h-3 w-3" />
-                              {langUI === 'bn' ? 'ওপেনিং হুক (প্রথম ২ সেকেন্ড)' : 'Opening Hook (First 2s)'}
-                            </span>
-                            <span className="font-mono text-[9.5px] text-slate-400">
-                              {item.hook_source === 'paired'
-                                ? langUI === 'bn'
-                                  ? 'পেয়ার্ড হুক'
-                                  : 'PAIRED'
-                                : item.hook_source === 'matched_bank'
-                                ? langUI === 'bn'
-                                  ? 'হুক ব্যাংক ম্যাচ'
-                                  : 'MATCHED'
-                                : langUI === 'bn'
-                                ? 'AI অটো-টেলর'
-                                : 'AUTO-CRAFT'}
-                            </span>
-                          </div>
-                          <p className="mt-1 text-xs font-semibold text-white">
-                            {item.hook
-                              ? `“${item.hook}”`
-                              : langUI === 'bn'
-                              ? 'ভিডিও জেনারেশনের সময় AI এই টপিকের জন্য একদম নতুন ২-সেকেন্ডের হুক তৈরি করবে।'
-                              : 'Script Agent will dynamically craft a fresh topic-aligned 2-second opening hook on generation.'}
-                          </p>
-                        </div>
+                            <div>
+                              <label className="mb-1 block text-[10px] font-bold uppercase text-[#C8FF00]">
+                                {langUI === 'bn' ? 'ওপেনিং হুক (প্রথম ২ সেকেন্ড)' : 'Opening Hook (First 2s)'}
+                              </label>
+                              <textarea
+                                rows={2}
+                                value={editHook}
+                                onChange={(e) => setEditHook(e.target.value)}
+                                className="w-full rounded-xl border border-slate-700 bg-[#0A0D14] px-3 py-1.5 text-xs text-white focus:border-[#C8FF00] focus:outline-none"
+                              />
+                            </div>
 
-                        {/* Expandable 1-by-1 Script Beats Breakdown */}
-                        <div className="mt-2.5">
-                          <button
-                            type="button"
-                            onClick={() => toggleExpand(item.id)}
-                            className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-sky-400 hover:text-sky-300 cursor-pointer"
-                          >
-                            <FileText className="h-3.5 w-3.5" />
-                            <span>
-                              {item.script_beats.length > 0
-                                ? langUI === 'bn'
-                                  ? `স্ক্রিপ্ট ব্রেকডাউন (${item.script_beats.length}টি ধাপ)`
-                                  : `Script Breakdown (${item.script_beats.length} Beats)`
-                                : langUI === 'bn'
-                                ? 'স্ক্রিপ্ট নোট দেখুন'
-                                : 'View Script Details'}
-                            </span>
-                            {expanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
-                          </button>
-
-                          {expanded && (
-                            <div className="mt-2 space-y-1.5 rounded-xl border border-slate-800 bg-[#10141F] p-3">
-                              {item.script_beats.length > 0 ? (
-                                item.script_beats.map((beat, bIdx) => (
-                                  <div
-                                    key={bIdx}
-                                    className="flex items-start gap-2.5 rounded-lg border border-slate-800/70 bg-[#0A0D14] px-2.5 py-2 text-xs text-slate-200"
-                                  >
-                                    <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-[#C8FF00]/15 font-mono text-[10px] font-black text-[#C8FF00]">
-                                      {String(bIdx + 1).padStart(2, '0')}
-                                    </span>
-                                    <span className="leading-relaxed">{beat}</span>
-                                  </div>
-                                ))
-                              ) : (
-                                <div className="text-xs text-slate-400">
-                                  {langUI === 'bn'
-                                    ? 'এটি আগের ফরম্যাটের টপিক — অটো-পাইলট রান হওয়ার সময় AI ব্র্যান্ড কিট ও হুক অনুযায়ী পূর্ণ ৫-সিনের স্ক্রিপ্ট লিখবে। নতুন স্মার্ট অ্যানালাইসিস চালালে প্রতিটি আইটেমের সম্পূর্ণ স্ক্রিপ্ট এখানেই দেখা যাবে।'
-                                    : 'Legacy topic row — Script Agent will expand this into a full 5-scene script on run. Future Smart Analysis runs automatically populate full beat-by-beat scripts right here.'}
-                                </div>
-                              )}
-                              {item.cta_keyword && (
-                                <div className="flex items-center justify-between pt-1 text-[10.5px] text-slate-400">
-                                  <span>
-                                    CTA Keyword:{' '}
-                                    <strong className="font-mono text-[#C8FF00]">{item.cta_keyword}</strong>
+                            <div className="space-y-1.5">
+                              <div className="flex items-center justify-between">
+                                <label className="text-[10px] font-bold uppercase text-slate-400">
+                                  {langUI === 'bn' ? 'স্ক্রিপ্ট ধাপসমূহ (Beat-by-Beat)' : 'Script Beats (Step-by-Step)'}
+                                </label>
+                                <button
+                                  type="button"
+                                  onClick={() => setEditBeats((prev) => [...prev, ''])}
+                                  className="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-[#0A0D14] px-2 py-0.5 text-[10px] font-bold text-[#C8FF00] cursor-pointer"
+                                >
+                                  <Plus className="h-3 w-3" /> {langUI === 'bn' ? 'ধাপ যোগ' : 'Add Beat'}
+                                </button>
+                              </div>
+                              {editBeats.map((bt, bi) => (
+                                <div key={bi} className="flex items-center gap-1.5">
+                                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded bg-[#C8FF00]/15 font-mono text-[10px] font-black text-[#C8FF00]">
+                                    {String(bi + 1).padStart(2, '0')}
                                   </span>
-                                  <span>Niche: {item.niche}</span>
+                                  <input
+                                    value={bt}
+                                    onChange={(e) =>
+                                      setEditBeats((prev) => prev.map((v, i) => (i === bi ? e.target.value : v)))
+                                    }
+                                    placeholder={`Scene ${bi + 1} narration / beat...`}
+                                    className="flex-1 rounded-lg border border-slate-700 bg-[#0A0D14] px-2.5 py-1.5 text-xs text-white focus:border-[#C8FF00] focus:outline-none"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditBeats((prev) => prev.filter((_, i) => i !== bi))}
+                                    className="rounded-lg p-1 text-slate-400 hover:text-rose-400 cursor-pointer"
+                                  >
+                                    <X className="h-3.5 w-3.5" />
+                                  </button>
+                                </div>
+                              ))}
+                            </div>
+
+                            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-2.5">
+                              <div className="flex items-center gap-2">
+                                <select
+                                  value={editLang}
+                                  onChange={(e) => setEditLang(e.target.value === 'en' ? 'en' : 'bn')}
+                                  className="rounded-lg border border-slate-700 bg-[#0A0D14] px-2 py-1 text-[11px] font-bold text-white"
+                                >
+                                  <option value="bn">বাংলা</option>
+                                  <option value="en">EN</option>
+                                </select>
+                                <input
+                                  value={editCta}
+                                  onChange={(e) => setEditCta(e.target.value)}
+                                  placeholder="CTA (e.g. DEMO)"
+                                  className="w-28 rounded-lg border border-slate-700 bg-[#0A0D14] px-2 py-1 font-mono text-[11px] font-bold text-[#C8FF00]"
+                                />
+                              </div>
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingId(null)}
+                                  className="rounded-lg border border-slate-700 bg-[#0A0D14] px-3 py-1.5 text-[11px] font-bold text-slate-300 cursor-pointer"
+                                >
+                                  {langUI === 'bn' ? 'বাতিল' : 'Cancel'}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={savingEdit}
+                                  onClick={() => handleSaveEdit(item.id)}
+                                  className="glow-lime inline-flex items-center gap-1 rounded-lg bg-[#C8FF00] px-3 py-1.5 text-[11px] font-extrabold text-slate-950 disabled:opacity-60 cursor-pointer"
+                                >
+                                  {savingEdit ? <Loader2 className="h-3 w-3 animate-spin" /> : <Save className="h-3 w-3" />}
+                                  {langUI === 'bn' ? 'সেভ করুন' : 'Save Script'}
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        ) : (
+                          <>
+                            {/* Title & Topic */}
+                            <div className="mt-2.5">
+                              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                {langUI === 'bn' ? 'ভিডিও টাইটেল' : 'Video Title'}
+                              </div>
+                              <h4 className="mt-0.5 text-sm font-extrabold text-white">{item.title}</h4>
+                              {item.topic && item.topic !== item.title && (
+                                <div className="mt-0.5 text-[11px] text-slate-400">
+                                  {langUI === 'bn' ? 'টপিক:' : 'Topic:'} {item.topic}
                                 </div>
                               )}
                             </div>
-                          )}
-                        </div>
+
+                            {/* Opening Hook Box */}
+                            <div className="mt-2.5 rounded-xl border border-[#C8FF00]/25 bg-[#C8FF00]/8 px-3 py-2">
+                              <div className="flex items-center justify-between gap-2 text-[10px] font-extrabold uppercase text-[#C8FF00]">
+                                <span className="inline-flex items-center gap-1">
+                                  <Zap className="h-3 w-3" />
+                                  {langUI === 'bn' ? 'ওপেনিং হুক (প্রথম ২ সেকেন্ড)' : 'Opening Hook (First 2s)'}
+                                </span>
+                                <span className="font-mono text-[9.5px] text-slate-400">
+                                  {item.hook_source === 'paired'
+                                    ? langUI === 'bn'
+                                      ? 'পেয়ার্ড হুক'
+                                      : 'PAIRED'
+                                    : item.hook_source === 'matched_bank'
+                                    ? langUI === 'bn'
+                                      ? 'হুক ব্যাংক ম্যাচ'
+                                      : 'MATCHED'
+                                    : langUI === 'bn'
+                                    ? 'AI অটো-টেলর'
+                                    : 'AUTO-CRAFT'}
+                                </span>
+                              </div>
+                              <p className="mt-1 text-xs font-semibold text-white">
+                                {item.hook
+                                  ? `“${item.hook}”`
+                                  : langUI === 'bn'
+                                  ? 'ভিডিও জেনারেশনের সময় AI এই টপিকের জন্য একদম নতুন ২-সেকেন্ডের হুক তৈরি করবে।'
+                                  : 'Script Agent will dynamically craft a fresh topic-aligned 2-second opening hook on generation.'}
+                              </p>
+                            </div>
+
+                            {/* Expandable 1-by-1 Script Beats Breakdown */}
+                            <div className="mt-2.5">
+                              <button
+                                type="button"
+                                onClick={() => toggleExpand(item.id)}
+                                className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-sky-400 hover:text-sky-300 cursor-pointer"
+                              >
+                                <FileText className="h-3.5 w-3.5" />
+                                <span>
+                                  {item.script_beats.length > 0
+                                    ? langUI === 'bn'
+                                      ? `স্ক্রিপ্ট ব্রেকডাউন (${item.script_beats.length}টি ধাপ)`
+                                      : `Script Breakdown (${item.script_beats.length} Beats)`
+                                    : langUI === 'bn'
+                                    ? 'স্ক্রিপ্ট নোট দেখুন'
+                                    : 'View Script Details'}
+                                </span>
+                                {expanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+                              </button>
+
+                              {expanded && (
+                                <div className="mt-2 space-y-1.5 rounded-xl border border-slate-800 bg-[#10141F] p-3">
+                                  {item.script_beats.length > 0 ? (
+                                    item.script_beats.map((beat, bIdx) => (
+                                      <div
+                                        key={bIdx}
+                                        className="flex items-start gap-2.5 rounded-lg border border-slate-800/70 bg-[#0A0D14] px-2.5 py-2 text-xs text-slate-200"
+                                      >
+                                        <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-[#C8FF00]/15 font-mono text-[10px] font-black text-[#C8FF00]">
+                                          {String(bIdx + 1).padStart(2, '0')}
+                                        </span>
+                                        <span className="leading-relaxed">{beat}</span>
+                                      </div>
+                                    ))
+                                  ) : (
+                                    <div className="text-xs text-slate-400">
+                                      {langUI === 'bn'
+                                        ? 'এটি আগের ফরম্যাটের টপিক — আপনি উপরে "এডিট" বাটনে ক্লিক করে নিজের স্ক্রিপ্ট লিখতে পারবেন।'
+                                        : 'Legacy topic row — click "Edit" above to write your custom beats, or Auto-Pilot will expand it automatically.'}
+                                    </div>
+                                  )}
+                                  {item.cta_keyword && (
+                                    <div className="flex items-center justify-between pt-1 text-[10.5px] text-slate-400">
+                                      <span>
+                                        CTA Keyword:{' '}
+                                        <strong className="font-mono text-[#C8FF00]">{item.cta_keyword}</strong>
+                                      </span>
+                                      <span>Niche: {item.niche}</span>
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          </>
+                        )}
                       </div>
                     </div>
                   );

@@ -20,7 +20,6 @@ import {
   Plus,
   Radio,
   RotateCcw,
-  Sparkles,
   TrendingUp,
   X,
   XCircle,
@@ -167,6 +166,64 @@ export const IntelligenceEvolutionHub: React.FC<Props> = ({
     }
   };
 
+  const handleDragReorderPipeline = async (orderedIds: number[]) => {
+    setReorderingId(-1);
+    try {
+      const res = await api.setPipelineOrder(orderedIds);
+      if (res.pipeline) setPipeline(res.pipeline);
+      onCompleted?.();
+      swal.toast(
+        langUI === 'bn' ? 'ড্র্যাগ করে সিরিয়াল সেভ হয়েছে ✓' : 'Pipeline order saved ✓',
+        'success'
+      );
+    } catch (err) {
+      swal.toast(err instanceof Error ? err.message : 'Drag reorder failed', 'danger');
+    } finally {
+      setReorderingId(null);
+    }
+  };
+
+  const handleUpdatePipelineScript = async (
+    topicId: number,
+    data: { title?: string; topic?: string; hook?: string; script_beats?: string[]; cta_keyword?: string; language?: string }
+  ) => {
+    setReorderingId(topicId);
+    try {
+      const res = await api.updatePipelineTopic(topicId, data);
+      if (res.pipeline) setPipeline(res.pipeline);
+      await loadOverview();
+      onCompleted?.();
+      swal.toast(langUI === 'bn' ? 'স্ক্রিপ্ট আপডেট হয়েছে ✓' : 'Script updated ✓', 'success');
+    } catch (err) {
+      swal.toast(err instanceof Error ? err.message : 'Update failed', 'danger');
+      throw err;
+    } finally {
+      setReorderingId(null);
+    }
+  };
+
+  const handleDeletePipelineScript = async (topicId: number, title: string) => {
+    const ok = await swal.confirm({
+      title: langUI === 'bn' ? 'স্ক্রিপ্টটি পাইপলাইন থেকে মুছে ফেলবেন?' : 'Remove Script From Pipeline?',
+      text: title,
+      variant: 'danger',
+      confirmText: langUI === 'bn' ? 'হ্যাঁ, ডিলিট করুন' : 'Delete Script',
+    });
+    if (!ok) return;
+    setReorderingId(topicId);
+    try {
+      const res = await api.deletePipelineTopic(topicId);
+      if (res.pipeline) setPipeline(res.pipeline);
+      await loadOverview();
+      onCompleted?.();
+      swal.toast(langUI === 'bn' ? 'স্ক্রিপ্ট পাইপলাইন থেকে সরানো হয়েছে' : 'Script removed from pipeline', 'info');
+    } catch (err) {
+      swal.toast(err instanceof Error ? err.message : 'Delete failed', 'danger');
+    } finally {
+      setReorderingId(null);
+    }
+  };
+
   useEffect(() => {
     loadOverview();
     return () => {
@@ -303,12 +360,12 @@ export const IntelligenceEvolutionHub: React.FC<Props> = ({
       <div className="rounded-2xl border border-slate-800 bg-[#10141F] overflow-hidden shadow-sm">
         {/* Sleek Top Action Strip */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800/80 px-5 py-3.5">
-          <div className="flex items-center gap-3">
+          <div className="flex min-w-[240px] flex-1 items-center gap-3">
             <div className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#C8FF00]/15 text-[#C8FF00]">
               <Activity className="h-4.5 w-4.5" />
               {running && <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-[#C8FF00] animate-ping" />}
             </div>
-            <div>
+            <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-sm font-extrabold text-white">
                   {langUI === 'bn' ? 'স্মার্ট গ্রোথ ও অটো-লার্নিং ইঞ্জিন' : 'Smart Growth & Self-Learning Engine'}
@@ -326,7 +383,7 @@ export const IntelligenceEvolutionHub: React.FC<Props> = ({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-2">
             <button
               type="button"
               onClick={() => {
@@ -598,6 +655,9 @@ export const IntelligenceEvolutionHub: React.FC<Props> = ({
         reorderingId={reorderingId}
         initialFocusId={pipelineFocusId}
         onReorder={handleReorderPipeline}
+        onDragReorder={handleDragReorderPipeline}
+        onUpdateScript={handleUpdatePipelineScript}
+        onDeleteScript={handleDeletePipelineScript}
         onCreateNow={onCreateFromScript}
         onOpenReel={onOpenReel}
       />
@@ -918,7 +978,7 @@ export const IntelligenceEvolutionHub: React.FC<Props> = ({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#C8FF00]/15 text-[#C8FF00]">
-                        <Sparkles className="h-4 w-4" />
+                        <FileText className="h-4 w-4" />
                       </div>
                       <div>
                         <div className="text-xs font-extrabold text-white">

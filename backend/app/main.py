@@ -1015,6 +1015,76 @@ async def api_intelligence_pipeline_reorder(
     return res
 
 
+class PipelineOrderBulkInput(BaseModel):
+    ordered_ids: List[int]
+
+
+class PipelineScriptUpdateInput(BaseModel):
+    title: Optional[str] = None
+    topic: Optional[str] = None
+    hook: Optional[str] = None
+    script_beats: Optional[List[str]] = None
+    cta_keyword: Optional[str] = None
+    language: Optional[str] = None
+
+
+@app.post("/api/intelligence/pipeline/order")
+async def api_intelligence_pipeline_bulk_order(
+    body: PipelineOrderBulkInput,
+    request: Request,
+    user: Dict[str, Any] = Depends(require_approved_user),
+) -> Dict[str, Any]:
+    from app.services.content_selector_service import set_pipeline_order
+
+    ws_id = _get_workspace_id(request, user)
+    settings = get_all_settings(raw=True, user_id=user["id"])
+    return set_pipeline_order(user["id"], ws_id, body.ordered_ids, settings)
+
+
+@app.patch("/api/intelligence/pipeline/{topic_id}")
+async def api_intelligence_pipeline_update(
+    topic_id: int,
+    body: PipelineScriptUpdateInput,
+    request: Request,
+    user: Dict[str, Any] = Depends(require_approved_user),
+) -> Dict[str, Any]:
+    from app.services.content_selector_service import update_pipeline_topic
+
+    ws_id = _get_workspace_id(request, user)
+    settings = get_all_settings(raw=True, user_id=user["id"])
+    res = update_pipeline_topic(
+        user["id"],
+        ws_id,
+        topic_id,
+        settings,
+        title=body.title,
+        topic=body.topic,
+        hook=body.hook,
+        script_beats=body.script_beats,
+        cta_keyword=body.cta_keyword,
+        language=body.language,
+    )
+    if not res.get("ok"):
+        raise HTTPException(status_code=404, detail=res.get("message", "Pipeline script not found"))
+    return res
+
+
+@app.delete("/api/intelligence/pipeline/{topic_id}")
+async def api_intelligence_pipeline_delete(
+    topic_id: int,
+    request: Request,
+    user: Dict[str, Any] = Depends(require_approved_user),
+) -> Dict[str, Any]:
+    from app.services.content_selector_service import delete_pipeline_topic
+
+    ws_id = _get_workspace_id(request, user)
+    settings = get_all_settings(raw=True, user_id=user["id"])
+    res = delete_pipeline_topic(user["id"], ws_id, topic_id, settings)
+    if not res.get("ok"):
+        raise HTTPException(status_code=404, detail=res.get("message", "Pipeline script not found"))
+    return res
+
+
 @app.post("/api/intelligence/run")
 async def api_intelligence_run(
     request: Request,
@@ -2982,10 +3052,61 @@ async def upload_direct_video(
     return _serialize_reel(row, include_logs=True)
 
 
+async def _bg_dispatch_approved_reel(
+    reel_id: int,
+    user_id: int,
+    platforms: List[str],
+    sched_date: str,
+    sched_time: str,
+) -> None:
+    """Runs live social media upload in background so Approve returns instantaneously (<40ms) with live status."""
+    conn = get_connection()
+    row = conn.execute("SELECT * FROM reels WHERE id = ?", (reel_id,)).fetchone()
+    conn.close()
+    if not row:
+        return
+    reel = dict(row)
+    settings = get_all_settings(raw=True, user_id=user_id)
+    try:
+        pub_res = await dispatch_publish(reel, platforms, sched_time, settings, scheduled_date=sched_date, force_now=True)
+    except Exception as exc:
+        pub_res = {
+            "mode": "publish_failed",
+            "dispatched": False,
+            "errors": {"publisher": str(exc)[:220]},
+            "failed_channels": platforms,
+            "succeeded_channels": [],
+            "live_urls": {},
+        }
+
+    conn2 = get_connection()
+    conn2.execute(
+        "UPDATE reels SET publish_result_json = ?, updated_at = ? WHERE id = ?",
+        (json.dumps(pub_res, ensure_ascii=False), utc_now(), reel_id),
+    )
+    conn2.commit()
+    conn2.close()
+
+    if pub_res.get("mode") == "live_published":
+        urls = ", ".join(pub_res.get("live_urls", {}).values())
+        msg = f"Published live to {', '.join(pub_res.get('live_urls', {}).keys())} ✓ {urls}".strip()
+        log_pipeline(reel_id, "Publisher Agent", "completed", msg, pub_res)
+    elif pub_res.get("errors"):
+        msg = "Publish notice: " + " | ".join(f"{k}: {v}" for k, v in pub_res["errors"].items())
+        log_pipeline(reel_id, "Publisher Agent", "failed", msg, pub_res)
+        try:
+            await send_publish_status_alert(settings, reel_id, reel.get("title", ""), pub_res)
+        except Exception:
+            pass
+    else:
+        log_pipeline(reel_id, "Publisher Agent", "completed", f"Approved for {', '.join(platforms)} ({sched_time}).", pub_res)
+
+
 @app.post("/api/reels/{reel_id}/approve")
 async def approve_reel(
     reel_id: int,
     req: ReelApproveRequest,
+    background_tasks: BackgroundTasks,
     user: Dict[str, Any] = Depends(require_approved_user),
 ) -> Dict[str, Any]:
     conn = get_connection()
@@ -3005,11 +3126,65 @@ async def approve_reel(
         log_pipeline(reel_id, "Human Approval", "rejected", "Reel rejected in Studio review.")
         return {"ok": True, "status": "rejected"}
 
-    settings = get_all_settings(raw=True, user_id=user["id"])
+    if req.action in ("unschedule", "decline_schedule"):
+        # Moves a scheduled / waiting / failed item cleanly back to Ready for Approval (cancels auto-publish!)
+        conn.execute(
+            """
+            UPDATE reels
+            SET approval_status = 'pending',
+                status = 'ready_for_approval',
+                current_step = 'awaiting_approval',
+                publish_result_json = '{}',
+                updated_at = ?
+            WHERE id = ?
+            """,
+            (utc_now(), reel_id),
+        )
+        conn.commit()
+        updated = conn.execute("SELECT * FROM reels WHERE id = ?", (reel_id,)).fetchone()
+        conn.close()
+        log_pipeline(reel_id, "Schedule Cancelled", "completed", "Moved back to Ready for Approval (unscheduled).")
+        return _serialize_reel(updated, include_logs=True)
+
     platforms = req.platforms or json.loads(reel["platforms_json"] or '["instagram","facebook_reels","tiktok","youtube_shorts"]')
-    sched = req.scheduled_time or reel["scheduled_time"]
+    sched = req.scheduled_time or reel["scheduled_time"] or "19:00"
     sched_date = req.scheduled_date or reel.get("scheduled_date") or datetime.now().date().isoformat()
-    pub_res = await dispatch_publish(reel, platforms, sched, settings, scheduled_date=sched_date, force_now=False)
+
+    # Check immediately if scheduled time is in the future vs due right now!
+    is_future = False
+    try:
+        target_dt = datetime.strptime(f"{sched_date} {sched}", "%Y-%m-%d %H:%M")
+        is_future = target_dt > datetime.now()
+    except Exception:
+        is_future = False
+
+    if is_future:
+        pub_res: Dict[str, Any] = {
+            "mode": "scheduled_waiting",
+            "dispatched": False,
+            "scheduled_date": sched_date,
+            "scheduled_time": sched,
+            "platforms": platforms,
+            "live_urls": {},
+            "errors": {},
+            "succeeded_channels": [],
+            "failed_channels": [],
+        }
+        msg = f"Approved & queued for auto-publish on {sched_date} at {sched} across {', '.join(platforms)}."
+    else:
+        pub_res = {
+            "mode": "publishing_live",
+            "dispatched": False,
+            "scheduled_date": sched_date,
+            "scheduled_time": sched,
+            "platforms": platforms,
+            "live_urls": {},
+            "errors": {},
+            "succeeded_channels": [],
+            "failed_channels": [],
+            "message": f"Approved ✓ Uploading live to {', '.join(platforms)}...",
+        }
+        msg = f"Approved ✓ Uploading live to {', '.join(platforms)} in background..."
 
     conn.execute(
         """
@@ -3030,23 +3205,10 @@ async def approve_reel(
     updated = conn.execute("SELECT * FROM reels WHERE id = ?", (reel_id,)).fetchone()
     conn.close()
 
-    if pub_res.get("mode") == "scheduled_waiting":
-        msg = f"Approved & queued for auto-publish on {sched_date} at {sched} across {', '.join(platforms)}."
-    elif pub_res.get("mode") == "live_published":
-        urls = ", ".join(pub_res.get("live_urls", {}).values())
-        msg = f"Published live to {', '.join(pub_res.get('live_urls', {}).keys())} ✓ {urls}".strip()
-    elif pub_res.get("errors"):
-        msg = "Approved, with channel notice: " + " | ".join(f"{k}: {v}" for k, v in pub_res["errors"].items())
-    else:
-        msg = f"Approved for {', '.join(platforms)} ({sched})."
+    log_pipeline(reel_id, "Human Approval", "completed", msg, pub_res)
+    if not is_future:
+        background_tasks.add_task(_bg_dispatch_approved_reel, reel_id, user["id"], platforms, sched_date, sched)
 
-    log_pipeline(
-        reel_id,
-        "Publisher Agent",
-        "completed" if not pub_res.get("errors") else "failed",
-        msg,
-        pub_res,
-    )
     return _serialize_reel(updated, include_logs=True)
 
 
