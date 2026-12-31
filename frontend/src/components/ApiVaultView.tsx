@@ -2078,8 +2078,32 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
 
             {/* Configurable Growth Analysis Interval & Time */}
             <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/8 p-3.5 space-y-3">
-              <div className="text-xs font-extrabold text-white">
-                {langUI === 'bn' ? 'অটো গ্রোথ অ্যানালাইসিস কত দিন পরপর চলবে?' : 'Auto Growth Analysis Frequency'}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs font-extrabold text-white">
+                  {langUI === 'bn' ? 'অটো গ্রোথ অ্যানালাইসিস কত দিন পরপর চলবে?' : 'Auto Growth Analysis Frequency'}
+                </div>
+                {(() => {
+                  const activeSlotCount = Math.max(1, parsedSlots.filter((s) => s.enabled !== false).length);
+                  const rawDays = parseInt(growthInterval || '3', 10);
+                  const effDays = rawDays > 0 ? rawDays : 3;
+                  const freq = (form.autopilot_frequency || 'daily').toLowerCase();
+                  const activeDays =
+                    freq === 'every_2_days'
+                      ? Math.max(1, Math.ceil(effDays / 2))
+                      : freq === 'weekdays'
+                      ? Math.max(1, Math.round((effDays * 5) / 7))
+                      : freq === 'weekly'
+                      ? Math.max(1, Math.ceil(effDays / 7))
+                      : effDays;
+                  const batchCount = Math.max(3, Math.min(14, activeSlotCount * activeDays));
+                  return (
+                    <span className="rounded-full border border-[#C8FF00]/45 bg-[#C8FF00]/15 px-2.5 py-0.5 font-mono text-[10px] font-extrabold text-[#C8FF00]">
+                      {langUI === 'bn'
+                        ? `প্রতি রানে ${batchCount}টি স্ক্রিপ্ট (${activeSlotCount} স্লট × ${activeDays} দিন)`
+                        : `${batchCount} scripts / run (${activeSlotCount} slots × ${activeDays}d)`}
+                    </span>
+                  );
+                })()}
               </div>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>

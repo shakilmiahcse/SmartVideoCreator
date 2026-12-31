@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import uuid
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -317,6 +318,56 @@ def _resolve_analysis_filters(settings: Dict[str, str]) -> Dict[str, Any]:
     }
 
 
+def _calculate_required_script_count(settings: Dict[str, str]) -> Dict[str, Any]:
+    """
+    Dynamically computes how many scripts Smart Growth Analysis must generate per run
+    so the Auto-Pilot pipeline stays 100% stocked until the next scheduled run:
+        target = active_slots_per_run_day * active_days_in_interval
+    Example: 2 active daily slots (Morning + Evening) x 3-day Run Interval = 6 scripts.
+    """
+    from app.services.scheduler_service import _get_autopilot_slots
+
+    active_slots = [s for s in _get_autopilot_slots(settings) if s.get("enabled", True)]
+    slots_per_day = max(1, len(active_slots))
+    default_lang = (settings.get("default_language") or "en").strip().lower()
+
+    try:
+        interval_days = int(str(settings.get("growth_analysis_interval_days") or "3").strip())
+    except Exception:
+        interval_days = 3
+    effective_days = interval_days if interval_days > 0 else 3
+
+    freq = (settings.get("autopilot_frequency") or "daily").strip().lower()
+    if freq == "every_2_days":
+        active_days = max(1, math.ceil(effective_days / 2))
+    elif freq == "weekdays":
+        active_days = max(1, round(effective_days * 5 / 7))
+    elif freq == "weekly":
+        active_days = max(1, math.ceil(effective_days / 7))
+    else:
+        active_days = effective_days
+
+    raw_needed = slots_per_day * active_days
+    target_scripts = max(3, min(14, raw_needed))
+
+    slot_langs: List[str] = []
+    if active_slots:
+        for i in range(target_scripts):
+            sl = active_slots[i % len(active_slots)]
+            slot_langs.append(str(sl.get("language") or default_lang).strip().lower())
+    else:
+        slot_langs = [default_lang] * target_scripts
+
+    return {
+        "target_scripts": target_scripts,
+        "slots_per_day": slots_per_day,
+        "interval_days": effective_days,
+        "active_days": active_days,
+        "frequency": freq,
+        "slot_langs": slot_langs,
+    }
+
+
 def _get_recently_analyzed_history(user_id: int, workspace_id: int, limit_runs: int = 8) -> Tuple[set, List[str]]:
     """Returns previously analyzed competitor video titles & generated topics so every run uses fresh, non-repeating data."""
     seen_titles: set = set()
@@ -561,6 +612,9 @@ async def execute_three_day_intelligence(
     niche = settings.get("default_niche") or "AI Automation & Tech"
     language = settings.get("default_language") or "en"
     filters = _resolve_analysis_filters(settings)
+    script_plan = _calculate_required_script_count(settings)
+    target_scripts = script_plan["target_scripts"]
+    slot_langs = script_plan["slot_langs"]
     min_own_views = filters["min_own_views"]
     max_age_days = filters["max_video_age_days"]
     target_region = filters["target_region"]
@@ -869,20 +923,23 @@ async def execute_three_day_intelligence(
             "peer_stage": peer_stage,
             "recency_days": max_age_days,
             "min_own_views": min_own_views,
+            "required_scripts": target_scripts,
+            "schedule_formula": f"{script_plan['slots_per_day']} slots/day x {script_plan['active_days']} days",
             "strategy": strategy_mode,
             "pain_points": brand_pain,
             "value_promise": brand_promise,
             "lang": language,
+            "slot_languages": slot_langs,
             "own_qualified_count": len(qualified_own),
             "own_stats": {"avg_v": own_avg_views, "eng_pct": own_eng_rate, "hit_pct": hit_rate_pct},
             "own_hits": compact_own_hits,
             "own_lows": compact_own_lows,
             "growing_brands": compact_brands,
-            "avoid_repeating_topics": prev_generated_topics[:10],
+            "avoid_repeating_topics": prev_generated_topics[:12],
             "skills": compact_skills,
         }
         payload_str = json.dumps(compact_payload, ensure_ascii=False, separators=(",", ":"))
-        est_in_tokens = _estimate_tokens(payload_str) + 240
+        est_in_tokens = _estimate_tokens(payload_str) + 260
         tokens_saved_pct = max(62, min(94, int(round((1 - (est_in_tokens / max(1, naive_token_est))) * 100))))
 
         _set_stage(
@@ -897,7 +954,15 @@ async def execute_three_day_intelligence(
         await asyncio.sleep(0.25)
 
         # ================= STAGE 4: SINGLE BATCH AI CALL (GROWTH COACH AGENT) =================
-        _set_stage(run_id, steps, 3, "running", "1 Batch Call", "Comparing fresh regional peer trends & generating new strategy", 82)
+        _set_stage(
+            run_id,
+            steps,
+            3,
+            "running",
+            f"1 Call → {target_scripts} scripts",
+            f"Generating {target_scripts} scripts ({script_plan['slots_per_day']} slots × {script_plan['active_days']}d)",
+            82,
+        )
 
         an_sys = (
             settings.get("agent_prompt_analytics")
@@ -912,39 +977,210 @@ async def execute_three_day_intelligence(
         system_prompt = (
             f"{an_sys} Focus strictly on contemporary (last {max_age_days} days) short-form trends for the '{region_name}' market and realistic growing peers (never compare a small growing business to global megabrands like OpenAI/Apple). "
             f"{own_rule_note} "
+            f"You MUST generate EXACTLY {target_scripts} completely distinct, non-repeating scripts in `topic_hooks` to cover {script_plan['slots_per_day']} daily slot(s) across {script_plan['active_days']} day(s). "
             "Every new topic & hook MUST be 100% brand-relevant, fresh, and NEVER duplicate anything in avoid_repeating_topics. "
-            "Pair each topic with a matching hook in topic_hooks. Be ultra-concise to save tokens. Return ONLY compact valid JSON."
+            "Match each item's language to slot_languages[index] when mixed. Be ultra-concise to save tokens. Return ONLY compact valid JSON."
         )
         user_prompt = (
             f"Data:{payload_str}\n"
-            "Return strictly this JSON:\n"
+            f"Return strictly this JSON with EXACTLY {target_scripts} unique items in `topic_hooks`:\n"
             "{"
             '"gap_score":0-100,'
             '"own_vs_brand_insight":"1 sharp sentence comparing own performance vs growing brands",'
             '"winning_patterns":["short pattern 1","short pattern 2","short pattern 3"],'
             '"topic_hooks":['
-            '{"title":"punchy short title 1 (<=55 chars)","topic":"brand-relevant topic 1","hook":"matching 2s hook 1","script_beats":["01 Hook: spoken opening line","02 Problem: real audience pain","03 Fix: actionable step","04 Proof: real result","05 CTA: natural closing invite"],"cta_keyword":"GUIDE"},'
-            '{"title":"punchy short title 2","topic":"brand-relevant topic 2","hook":"matching 2s hook 2","script_beats":["01 Hook: ...","02 Problem: ...","03 Fix: ...","04 Proof: ...","05 CTA: ..."],"cta_keyword":"GUIDE"},'
-            '{"title":"punchy short title 3","topic":"brand-relevant topic 3","hook":"matching 2s hook 3","script_beats":["01 Hook: ...","02 Problem: ...","03 Fix: ...","04 Proof: ...","05 CTA: ..."],"cta_keyword":"GUIDE"}'
+            '{"title":"punchy short title (<=55 chars)","topic":"unique brand-relevant topic","hook":"matching 2s hook","script_beats":["01 Hook: spoken opening line","02 Problem: real audience pain","03 Fix: actionable step","04 Proof: real result","05 CTA: natural closing invite"],"cta_keyword":"GUIDE","language":"bn or en"}'
+            f' /* REPEAT FOR ALL {target_scripts} COMPLETELY DIFFERENT ANGLES */'
             '],'
             '"lesson":"1 concrete repeatable lesson",'
             '"skill_evolution":{"action":"update"|"create","target_skill_id":"id or empty","skill_name":"short name","new_instruction":"concise actionable rule <= 160 chars","reason":"why this improves reach"}'
             "}"
         )
 
+        batch_max_tokens = max(1800, min(6000, 750 + target_scripts * 380))
         parsed, engine_used = await call_llm_json(
             settings,
             system_prompt,
             user_prompt,
-            max_tokens=1650,
+            max_tokens=batch_max_tokens,
             agent_role="analytics",
         )
 
         default_cta = (settings.get("default_cta_keyword") or "GUIDE").strip() or "GUIDE"
+        top_brand_handle = top_brand_outliers[0]["account_handle"] if top_brand_outliers else "@TopNicheBrand"
+        brand_label = brand_name or niche
+
+        def _build_local_blueprints(needed: int) -> List[Dict[str, Any]]:
+            bn_templates = [
+                (
+                    f"{brand_label}: যে ১টি ভুলে সময় ও খরচ দ্বিগুণ হচ্ছে",
+                    f"{brand_label}: কাস্টমারদের যে ১টি ভুলে সময় ও খরচ দ্বিগুণ হচ্ছে",
+                    f"{niche}-এ কাজ করতে গিয়ে আপনিও কি এই ১টি ভুলে প্রতিদিন সময় নষ্ট করছেন?",
+                    "বেশিরভাগ মানুষ ম্যানুয়াল ও অগোছালো ধাপে ঘণ্টার পর ঘণ্টা নষ্ট করে।",
+                    "শুরুতেই মূল সমস্যাটা আলাদা করে একটি সহজ চেকলিস্ট চালু করুন।",
+                    f"এতে ভুল কমে, সময় বাঁচে এবং {brand_label}-এর মতো পরিষ্কার রেজাল্ট মেলে।",
+                ),
+                (
+                    f"স্মার্ট মানুষগুলো কীভাবে {niche} সহজ করে নিচ্ছে",
+                    f"স্মার্ট লার্নার ও টিমগুলো কীভাবে {niche} দ্রুত আয়ত্ত করছে",
+                    f"{top_brand_handle}-এর মতো সেরা চ্যানেলগুলো যে ১টি কৌশলে দ্রুত এগিয়ে যাচ্ছে দেখুন।",
+                    "সবাই শুধু বেশি সময় দেয়, কিন্তু সঠিক সিস্টেম ছাড়া ফলাফল আটকে থাকে।",
+                    f"৩ ধাপে রুটিন স্ট্যান্ডার্ডাইজ করুন ও প্রতি সপ্তাহের উন্নতি ট্র্যাক করুন।",
+                    "টানা ২ সপ্তাহ ফলো করলেই আত্মবিশ্বাস ও রেজাল্ট চোখে পড়ার মতো বাড়ে।",
+                ),
+                (
+                    f"৩ ধাপে প্রতিদিনের ঝামেলা কমানোর বাস্তব ফর্মুলা",
+                    f"{brand_label} গাইড: ৩ ধাপে প্রতিদিনের বাধা দূর করার সহজ ফর্মুলা",
+                    "বারবার একই জায়গায় আটকে যাচ্ছেন? আজ থেকেই এই ৩ ধাপের নিয়মটা শুরু করুন।",
+                    "ছোট ছোট রিপিটেড ভুল জমতে জমতে পুরো সপ্তাহের প্ল্যান নষ্ট করে।",
+                    f"প্রতিদিন সকালে ১টি মূল প্রায়োরিটি ঠিক করে {niche}-এর স্মার্ট রুল ফলো করুন।",
+                    "আগের চেয়ে কম চাপে নিয়মিত ও নির্ভুল আউটপুট পাওয়া সম্ভব হয়।",
+                ),
+                (
+                    f"{niche}: বিগিনারদের ৫টি সাধারণ ভুল ও সহজ সমাধান",
+                    f"{niche}-এ নতুনদের যে ভুলগুলোর কারণে উন্নতি থেমে থাকে",
+                    "৯০% মানুষ শুরুতেই এই ছোট ভুলটা করে—আপনিও কি করছেন না তো?",
+                    "ভুল অভ্যাসের কারণে প্রচুর পরিশ্রম করেও কাঙ্ক্ষিত স্কোর বা গ্রোথ আসে না।",
+                    "প্রতিটি ধাপ ছোট অংশে ভাগ করে প্রতিদিন মাত্র ২০ মিনিট ফোকাসড প্র্যাকটিস করুন।",
+                    "সঠিক মেথড ধরলেই অর্ধেক সময়ে দ্বিগুণ উন্নতি দেখা যায়।",
+                ),
+                (
+                    f"আগে বনাম পরে: স্মার্ট স্ট্র্যাটেজিতে বাস্তব পরিবর্তন",
+                    f"আগে বনাম পরে: {niche}-এ সঠিক ফ্রেমওয়ার্ক ব্যবহারের ফলাফল",
+                    "আন্দাজে চেষ্টা করা বন্ধ করুন—একটি পরিষ্কার ফ্রেমওয়ার্কে কী পরিবর্তন হয় দেখুন।",
+                    "দিকনির্দেশনা ছাড়া কাজ করলে শুধু হতাশা ও সময় নষ্ট হয়।",
+                    "একটি প্রমাণিত স্টেপ-বাই-স্টেপ রুটিন বেছে নিয়ে প্রতিদিন সেটিই রিপিট করুন।",
+                    "আগে ছিল কনফিউশন, আর এখন প্রতিটি ধাপে পরিষ্কার কনফিডেন্স ও রেজাল্ট।",
+                ),
+                (
+                    f"মাত্র ৭ দিনের চ্যালেঞ্জ: {niche}-এ দৃশ্যমান উন্নতি",
+                    f"৭ দিনের প্র্যাকটিক্যাল প্ল্যান: {niche} সহজ করার রোডম্যাপ",
+                    "আগামী ৭ দিন এই ১টি সহজ রুটিন মানলে আপনার পারফরম্যান্স বদলে যাবে।",
+                    "বড় লক্ষ্য দেখে অনেকেই শুরু করার আগেই পিছিয়ে পড়ে।",
+                    "দিন ১ থেকে ৭ পর্যন্ত প্রতিদিন ১টি নির্দিষ্ট স্কিল টার্গেট করে শেষ করুন।",
+                    "এক সপ্তাহ পরেই নিজের আগের ও এখনকার পার্থক্য পরিষ্কার বুঝতে পারবেন।",
+                ),
+                (
+                    f"কম সময়ে বেশি রেজাল্ট আনার ৩টি সিক্রেট ট্রিক",
+                    f"ব্যস্ত মানুষের জন্য {niche}-এ দ্রুত সফল হওয়ার ৩টি শর্টকাট",
+                    "হাতে সময় কম? তবুও প্রতিদিন মাত্র ১৫ মিনিটে কীভাবে এগিয়ে থাকবেন জানুন।",
+                    "ব্যস্ত রুটিনের কারণে বেশিরভাগ মানুষ ধারাবাহিকতা ধরে রাখতে পারে না।",
+                    "হাই-ইমপ্যাক্ট ২০% কাজের ওপর ফোকাস করুন এবং অপ্রয়োজনীয় ধাপ বাদ দিন।",
+                    "ধারাবাহিক ১৫ মিনিটও মাসের শেষে বড় পরিবর্তনে রূপ নেয়।",
+                ),
+                (
+                    f"ফ্রি রিসোর্স বনাম পেইড গাইড: কখন কোনটা দরকার?",
+                    f"{niche}-এ নিজে শেখা বনাম এক্সপার্ট ফিডব্যাকের আসল পার্থক্য",
+                    "শুধু ফ্রি ভিডিও দেখেই কি পুরো রেজাল্ট পাওয়া সম্ভব? সত্যটা জানুন।",
+                    "নিজের ভুল নিজে ধরা কঠিন—তাই একই ভুল বারবার হতে থাকে।",
+                    "বেসিক ফ্রি রিসোর্স থেকে শিখে নিয়মিত বাস্তব মূল্যায়ন ও ফিডব্যাক নিন।",
+                    "সঠিক ফিডব্যাক পেলেই দুর্বল জায়গাগুলো দ্রুত ঠিক হয়ে যায়।",
+                ),
+            ]
+            en_templates = [
+                (
+                    f"The #1 Hidden Bottleneck in {niche}",
+                    f"{brand_label}: The #1 Hidden Bottleneck Costing Results in {niche}",
+                    f"Most people in {niche} lose weeks to this one easily fixable mistake.",
+                    "Repeating unguided habits creates frustration without measurable progress.",
+                    "Isolate the single biggest weak spot first and apply a 1-page checklist.",
+                    f"Fixing that one step unlocks faster clarity and stronger outcomes.",
+                ),
+                (
+                    f"3-Step {niche} System Top Performers Use",
+                    f"3-Step {niche} Framework High-Performers Repeat Daily",
+                    f"Why leaders like {top_brand_handle} get {top_mult:.1f}x faster results with less effort.",
+                    "Working harder on a broken method only multiplies burnout, not growth.",
+                    "Standardize your daily workflow into 3 clear steps and review weekly wins.",
+                    "Consistent systems deliver predictable progress without overwhelm.",
+                ),
+                (
+                    f"Before vs After: Fixing Daily Chaos in {niche}",
+                    f"Before vs After: Solving Real Daily Frustrations in {niche}",
+                    "Stop guessing every day — watch what happens with one repeatable structure.",
+                    "Scattered routines drain energy and make progress impossible to measure.",
+                    "Replace guesswork with a focused 20-minute daily execution block.",
+                    "Before: stuck and stressed. After: clear daily momentum and real confidence.",
+                ),
+                (
+                    f"5 Beginner Traps Holding You Back in {niche}",
+                    f"Common Beginner Traps in {niche} (And How to Fix Them Fast)",
+                    "90% of beginners fall into this exact trap on week one — here is the fix.",
+                    "Small unnoticed mistakes quietly cap your score and waste precious hours.",
+                    "Audit your weak areas once a week and fix one habit at a time.",
+                    "Small daily corrections compound into massive breakthroughs.",
+                ),
+                (
+                    f"7-Day Action Challenge for {niche}",
+                    f"7-Day Practical Roadmap to Level Up Fast in {niche}",
+                    "Follow this simple 7-day routine and watch your confidence transform.",
+                    "Big vague goals make most people procrastinate before they even start.",
+                    "Pick one micro-target each day for 7 days and track completion.",
+                    "By day 7, you will have real proof and unstoppable momentum.",
+                ),
+                (
+                    f"Busy Schedule? 15-Minute {niche} Method",
+                    f"The 15-Minute Daily Method for Busy People in {niche}",
+                    "Short on time? Here is how 15 focused minutes beats 2 distracted hours.",
+                    "Waiting for a free 3-hour block means days go by with zero progress.",
+                    "Focus strictly on the top 20% high-impact drills for 15 minutes daily.",
+                    "Daily consistency always beats occasional marathon sessions.",
+                ),
+                (
+                    f"Self-Study vs Real Feedback in {niche}",
+                    f"Why Feedback Is the Fastest Shortcut in {niche}",
+                    "Watching 100 tips won't fix the blind spot you can't see yourself.",
+                    "Without honest evaluation, people keep repeating the same hidden errors.",
+                    "Pair smart daily practice with targeted review on your weakest skill.",
+                    "One honest correction can save you months of trial and error.",
+                ),
+                (
+                    f"1-Minute Checklist Before Your Next {niche} Step",
+                    f"Quick Pre-Check Formula for Instant Results in {niche}",
+                    "Save this 3-point checklist before you make your next move.",
+                    "Rushing in without a quick check leads to avoidable setbacks.",
+                    "Verify your goal, remove one distraction, and execute step 1 immediately.",
+                    "Simple preparation separates top performers from everyone else.",
+                ),
+            ]
+            out_list: List[Dict[str, Any]] = []
+            for i in range(needed):
+                sl_lang = slot_langs[i] if i < len(slot_langs) else language
+                pool = bn_templates if sl_lang == "bn" else en_templates
+                t_title, t_topic, t_hook, t_prob, t_fix, t_proof = pool[(i + run_id) % len(pool)]
+                if i >= len(pool):
+                    t_title = f"{t_title} #{i + 1}"
+                    t_topic = f"{t_topic} (Part {i + 1})"
+                beats = (
+                    [
+                        f"০১ হুক: {t_hook}",
+                        f"০২ সমস্যা: {t_prob}",
+                        f"০৩ সমাধান: {t_fix}",
+                        f"০৪ প্রমাণ: {t_proof}",
+                        f"০৫ CTA: ভিডিওটি সেভ করুন এবং গাইড পেতে কমেন্টে লিখুন {default_cta}।",
+                    ]
+                    if sl_lang == "bn"
+                    else [
+                        f"01 Hook: {t_hook}",
+                        f"02 Problem: {t_prob}",
+                        f"03 Fix: {t_fix}",
+                        f"04 Proof: {t_proof}",
+                        f"05 CTA: Save this and comment {default_cta} for the full guide.",
+                    ]
+                )
+                out_list.append(
+                    {
+                        "title": t_title[:80],
+                        "topic": t_topic,
+                        "hook": t_hook,
+                        "script_beats": beats,
+                        "cta_keyword": default_cta,
+                        "language": sl_lang,
+                    }
+                )
+            return out_list
+
         if not isinstance(parsed, dict) or not parsed.get("lesson"):
-            # Built-in 0-token local dual-intelligence fallback grounded in active Brand Kit
-            top_brand_handle = top_brand_outliers[0]["account_handle"] if top_brand_outliers else "@TopNicheBrand"
-            brand_label = brand_name or niche
             gap_score = min(96, max(48, int(55 + (hit_rate_pct * 0.35))))
             parsed = {
                 "gap_score": gap_score,
@@ -954,91 +1190,7 @@ async def execute_three_day_intelligence(
                     else f"Growing brands like {top_brand_handle} hit {top_mult:.1f}x breakouts by showing a concrete customer outcome for {brand_label} in the first 2 seconds."
                 ),
                 "winning_patterns": ["Customer-Pain 2s Hook", "Before vs After Proof", "Fast 5-Scene Pacing"],
-                "topic_hooks": (
-                    [
-                        {
-                            "title": f"{brand_label}: যে ১টি ভুলে সময় ও খরচ দ্বিগুণ হচ্ছে",
-                            "topic": f"{brand_label}: কাস্টমারদের যে ১টি ভুলে সময় ও খরচ দ্বিগুণ হচ্ছে",
-                            "hook": f"{niche}-এ কাজ করতে গিয়ে আপনিও কি এই ১টি ভুলে প্রতিদিন সময় নষ্ট করছেন?",
-                            "script_beats": [
-                                f"০১ হুক: {niche}-এ কাজ করতে গিয়ে আপনিও কি এই ১টি ভুলে প্রতিদিন সময় নষ্ট করছেন?",
-                                f"০২ সমস্যা: বেশিরভাগ টিম ম্যানুয়াল ও অগোছালো ধাপে ঘণ্টার পর ঘণ্টা নষ্ট করে।",
-                                f"০৩ সমাধান: কাজের শুরুতেই মূল বটলনেক আলাদা করে একটি সহজ চেকলিস্ট চালু করুন।",
-                                f"০৪ প্রমাণ: এতে ভুল কমে, ডেলিভারি দ্রুত হয় এবং {brand_label}-এর মতো পরিষ্কার রেজাল্ট মেলে।",
-                                f"০৫ CTA: সম্পূর্ণ গাইড পেতে সেভ করুন এবং কমেন্টে লিখুন {default_cta}।",
-                            ],
-                            "cta_keyword": default_cta,
-                        },
-                        {
-                            "title": f"স্মার্ট টিমগুলো কীভাবে {niche} সহজ করে নিচ্ছে",
-                            "topic": f"স্মার্ট প্রতিষ্ঠানগুলো কীভাবে {niche} সহজ করে নিচ্ছে ({brand_label} গাইড)",
-                            "hook": f"{top_brand_handle}-এর মতো সেরা ব্র্যান্ডগুলো কীভাবে অর্ধেক সময়ে দ্বিগুণ রেজাল্ট আনে দেখুন।",
-                            "script_beats": [
-                                f"০১ হুক: {top_brand_handle}-এর মতো সেরা ব্র্যান্ডগুলো কীভাবে অর্ধেক সময়ে দ্বিগুণ রেজাল্ট আনে দেখুন।",
-                                "০২ সমস্যা: সবাই শুধু বেশি কাজ করতে চায়, কিন্তু সঠিক সিস্টেম ছাড়া গ্রোথ আটকে থাকে।",
-                                f"০৩ সমাধান: ৩ ধাপে রুটিন কাজ স্ট্যান্ডার্ডাইজ করুন ও প্রতি সপ্তাহের ডেটা ট্র্যাক করুন।",
-                                f"০৪ প্রমাণ: টানা ২ সপ্তাহ ফলো করলেই টিমের স্পিড ও কাস্টমার ট্রাস্ট চোখে পড়ার মতো বাড়ে।",
-                                f"০৫ CTA: এই ফ্রেমওয়ার্কটি নিতে কমেন্টে লিখুন {default_cta}।",
-                            ],
-                            "cta_keyword": default_cta,
-                        },
-                        {
-                            "title": f"৩ ধাপে প্রতিদিনের ঝামেলা কমানোর বাস্তব ফর্মুলা",
-                            "topic": f"{brand_label} ইনসাইট: ৩ ধাপে প্রতিদিনের ঝামেলা কমানোর বাস্তব ফর্মুলা",
-                            "hook": "কাজ বারবার আটকে যাচ্ছে? আজ থেকেই এই ৩ ধাপের সহজ নিয়মটা শুরু করুন।",
-                            "script_beats": [
-                                "০১ হুক: কাজ বারবার আটকে যাচ্ছে? আজ থেকেই এই ৩ ধাপের সহজ নিয়মটা শুরু করুন।",
-                                "০২ সমস্যা: ছোট ছোট রিপিটেড ভুল জমতে জমতে পুরো সপ্তাহের প্ল্যান নষ্ট করে।",
-                                f"০৩ সমাধান: প্রতিদিন সকালে ১টি মূল প্রায়োরিটি ঠিক করে {niche}-এর স্মার্ট রুল ফলো করুন।",
-                                "০৪ প্রমাণ: আগের চেয়ে কম চাপে নিয়মিত ও নির্ভুল আউটপুট পাওয়া সম্ভব হয়।",
-                                f"০৫ CTA: ভিডিওটি সেভ রাখুন আর চেকলিস্টের জন্য কমেন্টে লিখুন {default_cta}।",
-                            ],
-                            "cta_keyword": default_cta,
-                        },
-                    ]
-                    if language == "bn"
-                    else [
-                        {
-                            "title": f"The #1 Hidden Bottleneck in {niche}",
-                            "topic": f"{brand_label}: The #1 Hidden Bottleneck Costing Teams Time in {niche}",
-                            "hook": f"Most organizations in {niche} lose hours every week to this one fixable mistake.",
-                            "script_beats": [
-                                f"01 Hook: Most organizations in {niche} lose hours every week to this one fixable mistake.",
-                                "02 Problem: Teams repeat manual checks without realizing where delays quietly pile up.",
-                                f"03 Fix: Standardize the first handoff step and track one clear daily outcome metric.",
-                                f"04 Proof: Teams that apply this see cleaner handoffs and faster execution within days.",
-                                f"05 CTA: Save this breakdown and comment {default_cta} for the practical checklist.",
-                            ],
-                            "cta_keyword": default_cta,
-                        },
-                        {
-                            "title": f"3-Step {niche} System High-Growth Teams Use",
-                            "topic": f"3-Step {niche} System High-Growth Teams Use ({brand_label} Breakdown)",
-                            "hook": f"Why top teams like {top_brand_handle} get {top_mult:.1f}x faster results with less effort.",
-                            "script_beats": [
-                                f"01 Hook: Why top teams like {top_brand_handle} get {top_mult:.1f}x faster results with less effort.",
-                                "02 Problem: Working harder on broken workflows only multiplies stress, not output.",
-                                f"03 Fix: Audit repetitive steps, build one repeatable template, and review weekly wins.",
-                                f"04 Proof: Consistent systems let {brand_label} audiences scale reliably without chaos.",
-                                f"05 CTA: Comment {default_cta} below and we'll share the 3-step blueprint.",
-                            ],
-                            "cta_keyword": default_cta,
-                        },
-                        {
-                            "title": f"Before vs After: Solving Daily Chaos in {niche}",
-                            "topic": f"Before vs After: Solving Real Daily Problems in {niche}",
-                            "hook": "Stop wasting effort on manual chaos — show the clear result in second 1.",
-                            "script_beats": [
-                                "01 Hook: Stop wasting effort on manual chaos — show the clear result in second 1.",
-                                "02 Problem: Scattered processes leave clients waiting and teams constantly firefighting.",
-                                f"03 Fix: Replace guesswork with one transparent workflow everyone on the team can follow.",
-                                "04 Proof: Before: missed follow-ups. After: predictable delivery and stronger client trust.",
-                                f"05 CTA: Save for your team and comment {default_cta} to get the starter sheet.",
-                            ],
-                            "cta_keyword": default_cta,
-                        },
-                    ]
-                ),
+                "topic_hooks": _build_local_blueprints(target_scripts),
                 "lesson": (
                     f"গ্রোয়িং ব্র্যান্ডের ({top_brand_handle}) প্যাটার্ন অনুযায়ী {brand_label}-এর রিলে প্রথম ২ সেকেন্ডে কাস্টমারের বাস্তব সমস্যা ও সমাধান দেখালে সেভ ও শেয়ার বাড়ে।"
                     if language == "bn"
@@ -1057,7 +1209,7 @@ async def execute_three_day_intelligence(
         tokens_out = _estimate_tokens(json.dumps(parsed, ensure_ascii=False))
         est_cost = _estimate_cost_usd(engine_used, tokens_in, tokens_out)
 
-        # Persist paired topic_hooks (plus backward-compatible new_topics/new_hooks) with top priority!
+        # Persist paired topic_hooks (exact `target_scripts` matching slots × interval!) with top priority!
         conn = get_connection()
         # If user switched to a real configured brand/niche, prune stale unused generic AI-demo starter rows
         if brand_name or niche.lower() != "ai automation & tech":
@@ -1081,7 +1233,7 @@ async def execute_three_day_intelligence(
         raw_pairs = parsed.get("topic_hooks") or []
         script_blueprints: List[Dict[str, Any]] = []
         if isinstance(raw_pairs, list) and raw_pairs:
-            for item in raw_pairs[:3]:
+            for i_idx, item in enumerate(raw_pairs[:target_scripts]):
                 if isinstance(item, dict):
                     tp_s = str(item.get("topic") or "").strip()
                     hk_s = str(item.get("hook") or "").strip()
@@ -1092,6 +1244,9 @@ async def execute_three_day_intelligence(
                         if str(b).strip()
                     ]
                     cta_s = str(item.get("cta_keyword") or default_cta).strip() or default_cta
+                    item_lang = str(item.get("language") or (slot_langs[i_idx] if i_idx < len(slot_langs) else language)).strip().lower()
+                    if item_lang not in ("en", "bn"):
+                        item_lang = language
                     if tp_s or hk_s:
                         script_blueprints.append(
                             {
@@ -1100,11 +1255,12 @@ async def execute_three_day_intelligence(
                                 "hook": hk_s,
                                 "script_beats": beats[:6],
                                 "cta_keyword": cta_s[:24],
+                                "language": item_lang,
                             }
                         )
         if not script_blueprints:
-            r_topics = [str(t).strip() for t in (parsed.get("new_topics") or [])[:3] if str(t).strip()]
-            r_hooks = [str(h).strip() for h in (parsed.get("new_hooks") or [])[:3] if str(h).strip()]
+            r_topics = [str(t).strip() for t in (parsed.get("new_topics") or [])[:target_scripts] if str(t).strip()]
+            r_hooks = [str(h).strip() for h in (parsed.get("new_hooks") or [])[:target_scripts] if str(h).strip()]
             for i in range(max(len(r_topics), len(r_hooks))):
                 tp_s = r_topics[i] if i < len(r_topics) else ""
                 hk_s = r_hooks[i] if i < len(r_hooks) else ""
@@ -1116,8 +1272,19 @@ async def execute_three_day_intelligence(
                             "hook": hk_s,
                             "script_beats": [],
                             "cta_keyword": default_cta,
+                            "language": slot_langs[i] if i < len(slot_langs) else language,
                         }
                     )
+
+        # If cloud LLM returned fewer scripts than `slots × interval`, gracefully top up so pipeline never runs dry!
+        if len(script_blueprints) < target_scripts:
+            existing_l = {(b["topic"] or "").strip().lower() for b in script_blueprints}
+            for fb in _build_local_blueprints(target_scripts + 2):
+                if len(script_blueprints) >= target_scripts:
+                    break
+                if (fb["topic"] or "").strip().lower() not in existing_l:
+                    script_blueprints.append(fb)
+                    existing_l.add((fb["topic"] or "").strip().lower())
 
         generated_scripts_log: List[Dict[str, Any]] = []
         for idx, bp in enumerate(script_blueprints):
@@ -1126,7 +1293,8 @@ async def execute_three_day_intelligence(
             hk_s = bp["hook"]
             beats = bp["script_beats"]
             cta_s = bp["cta_keyword"]
-            # Slight descending priority score so items preserve exact #1, #2, #3 order in pipeline
+            bp_lang = bp.get("language") or language
+            # Slight descending priority score so items preserve exact #1..#N order in pipeline
             item_score = round(pair_score + max(0.0, (len(script_blueprints) - idx) * 0.1), 1)
             outline_json = json.dumps({"beats": beats, "cta_keyword": cta_s}, ensure_ascii=False)
 
@@ -1147,7 +1315,7 @@ async def execute_three_day_intelligence(
                         )
                         VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, 'not_yet', ?, ?, 'Dual Analytics · Brand-Aligned', ?)
                         """,
-                        (user_id, workspace_id, tp_s, tt_s, hk_s, outline_json, run_id, niche, language, item_score, now),
+                        (user_id, workspace_id, tp_s, tt_s, hk_s, outline_json, run_id, niche, bp_lang, item_score, now),
                     )
                     topic_id = int(cur_t.lastrowid)
                     added_topics += 1
@@ -1176,7 +1344,7 @@ async def execute_three_day_intelligence(
                         INSERT INTO hook_bank (user_id, workspace_id, hook_text, category, language, outlier_multiplier, is_winner, created_at)
                         VALUES (?, ?, ?, ?, ?, ?, 1, ?)
                         """,
-                        (user_id, workspace_id, hk_s, hk_cat, language, item_score, now),
+                        (user_id, workspace_id, hk_s, hk_cat, bp_lang, item_score, now),
                     )
                     hook_id = int(cur_h.lastrowid)
                     added_hooks += 1
@@ -1193,7 +1361,7 @@ async def execute_three_day_intelligence(
                     "hook": hk_s,
                     "script_beats": beats,
                     "cta_keyword": cta_s,
-                    "language": language,
+                    "language": bp_lang,
                     "outlier_score": item_score,
                 }
             )
@@ -1332,6 +1500,9 @@ async def execute_three_day_intelligence(
             "winning_patterns": (parsed.get("winning_patterns") or [])[:4],
             "added_hooks": added_hooks,
             "added_topics": added_topics,
+            "planned_script_count": target_scripts,
+            "slots_per_day": script_plan["slots_per_day"],
+            "interval_days": script_plan["interval_days"],
             "lesson": lesson_txt,
             "skill_evolution": evo_record,
             "top_brand_outliers": compact_brands,
