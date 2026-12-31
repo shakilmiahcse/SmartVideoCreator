@@ -614,7 +614,10 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
                     </p>
                   </div>
                 </div>
-                {statusPill(!!metaByKey.facebook_page_access_token?.configured)}
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {guideButton('facebook')}
+                  {statusPill(!!metaByKey.facebook_page_access_token?.configured)}
+                </div>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
@@ -674,7 +677,10 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
                     </p>
                   </div>
                 </div>
-                {statusPill(!!metaByKey.meta_access_token?.configured)}
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {guideButton('instagram')}
+                  {statusPill(!!metaByKey.meta_access_token?.configured)}
+                </div>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
@@ -725,7 +731,10 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
                     </p>
                   </div>
                 </div>
-                {statusPill(!!metaByKey.youtube_refresh_token?.configured)}
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {guideButton('youtube')}
+                  {statusPill(!!metaByKey.youtube_refresh_token?.configured)}
+                </div>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
@@ -788,7 +797,10 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
                     </p>
                   </div>
                 </div>
-                {statusPill(!!metaByKey.tiktok_access_token?.configured)}
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {guideButton('tiktok')}
+                  {statusPill(!!metaByKey.tiktok_access_token?.configured)}
+                </div>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
