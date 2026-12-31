@@ -23,6 +23,7 @@ import type { HealthData, LessonItem, ReelItem, SchedulerStatus, TabKey } from '
 import { BrandLogo } from './ui/BrandLogo';
 import { DetailModal } from './ui/DetailModal';
 import { HomeAnalyticsPulse } from './ui/HomeAnalyticsPulse';
+import { InfoTip } from './ui/InfoTip';
 import { PaginationBar } from './ui/PaginationBar';
 import { QuickEditReelModal } from './ui/QuickEditReelModal';
 import { SectionBlock } from './ui/SectionBlock';
@@ -178,23 +179,55 @@ export const DashboardView: React.FC<Props> = ({
               {langUI === 'bn' ? 'স্মার্ট রিল ক্রিয়েটর স্টুডিও' : 'Smart Reel Creator Studio'}
             </h1>
             <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
-              <span className="inline-flex items-center gap-1 font-semibold text-emerald-400">
-                <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-                {schedulerStatus?.running
-                  ? langUI === 'bn'
-                    ? '২৪/৭ অটো-ইঞ্জিন সক্রিয়'
-                    : '24/7 Auto-Engine Active'
-                  : langUI === 'bn'
-                  ? 'ভিডিও ইঞ্জিন প্রস্তুত'
-                  : 'Video Studio Ready'}
-              </span>
+              <InfoTip
+                side="bottom"
+                title={langUI === 'bn' ? '২৪/৭ অটোমেশন ইঞ্জিন' : '24/7 Auto-Engine'}
+                text={
+                  langUI === 'bn'
+                    ? 'নির্ধারিত সময়ে অটো ভিডিও তৈরি, শিডিউল পোস্ট, টেলিগ্রাম নোটিফিকেশন ও ব্যাকআপ অটোমেটিক চলছে।'
+                    : 'Automatically generates scheduled videos, publishes at peak hours, polls Telegram, and runs backups.'
+                }
+              >
+                <span className="inline-flex items-center gap-1 font-semibold text-emerald-400 cursor-help border-b border-dotted border-emerald-500/40">
+                  <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
+                  {schedulerStatus?.running
+                    ? langUI === 'bn'
+                      ? '২৪/৭ অটো-ইঞ্জিন সক্রিয়'
+                      : '24/7 Auto-Engine Active'
+                    : langUI === 'bn'
+                    ? 'ভিডিও ইঞ্জিন প্রস্তুত'
+                    : 'Video Studio Ready'}
+                </span>
+              </InfoTip>
               <span>·</span>
-              <span>HD {resolution === '1080x1920' ? 'Vertical' : resolution}</span>
+              <InfoTip
+                side="bottom"
+                title={langUI === 'bn' ? 'ভিডিও ফরম্যাট (9:16)' : 'Vertical HD Format (9:16)'}
+                text={
+                  langUI === 'bn'
+                    ? 'ফেসবুক রিলস, ইউটিউব শর্টস, ইনস্টাগ্রাম ও টিকটকের জন্য ফুল HD 1080×1920 ভার্টিকাল ভিডিও।'
+                    : 'Full HD 1080×1920 vertical format tailored for Facebook Reels, YouTube Shorts, Instagram & TikTok.'
+                }
+              >
+                <span className="cursor-help border-b border-dotted border-slate-500/40">
+                  HD {resolution === '1080x1920' ? 'Vertical' : resolution}
+                </span>
+              </InfoTip>
               <span>·</span>
-              <span className="inline-flex items-center gap-1">
-                <Activity className="h-3 w-3 text-[#C8FF00]" />
-                {langUI === 'bn' ? 'অটো-মিউজিক ও ভয়েস চালু' : 'Voice + Auto-Duck BGM'}
-              </span>
+              <InfoTip
+                side="bottom"
+                title={langUI === 'bn' ? 'ভয়েস + অটো-ডাকিং মিউজিক' : 'Voice + Auto-Duck BGM'}
+                text={
+                  langUI === 'bn'
+                    ? 'ভয়েসওভার বলার সময় ব্যাকগ্রাউন্ড মিউজিকের সাউন্ড অটো কমে যায়, যাতে কথা পরিষ্কার শোনা যায়।'
+                    : 'Automatically lowers background music volume whenever narration speaks so voice stays crystal clear.'
+                }
+              >
+                <span className="inline-flex items-center gap-1 cursor-help border-b border-dotted border-slate-500/40">
+                  <Activity className="h-3 w-3 text-[#C8FF00]" />
+                  {langUI === 'bn' ? 'অটো-মিউজিক ও ভয়েস চালু' : 'Voice + Auto-Duck BGM'}
+                </span>
+              </InfoTip>
             </div>
           </div>
         </div>
@@ -231,6 +264,10 @@ export const DashboardView: React.FC<Props> = ({
             label: langUI === 'bn' ? 'মোট ভিউ' : 'Total Reach',
             val: formatCompact(totalViews),
             chip: `${hitCount} HIT`,
+            chipTip:
+              langUI === 'bn'
+                ? 'যেসব ভিডিও আপনার টার্গেট ভিউ অতিক্রম করে ভাইরাল (HIT) হিসেবে চিহ্নিত হয়েছে।'
+                : 'Videos that crossed your viral view threshold and are marked as HIT performers.',
             chipIcon: Flame,
             icon: Eye,
             color: isLight ? '#65A30D' : '#C8FF00',
@@ -241,6 +278,10 @@ export const DashboardView: React.FC<Props> = ({
             label: langUI === 'bn' ? 'রিল তৈরি' : 'Studio Reels',
             val: String(reels.length),
             chip: `${stats?.published_reels ?? 0} Live`,
+            chipTip:
+              langUI === 'bn'
+                ? 'মোট তৈরি ভিডিওর মধ্যে কতগুলো ইতিমধ্যে সোশ্যাল মিডিয়ায় পাবলিশ/শিডিউল হয়েছে।'
+                : 'How many generated videos are already published or scheduled on social channels.',
             icon: Clapperboard,
             color: isLight ? '#0284C7' : '#38BDF8',
             data: sparkReels,
@@ -250,6 +291,10 @@ export const DashboardView: React.FC<Props> = ({
             label: langUI === 'bn' ? 'অ্যাপ্রুভাল বাকি' : '1-Tap Queue',
             val: String(stats?.ready_approval ?? 0),
             chip: `${publishTime} Peak`,
+            chipTip:
+              langUI === 'bn'
+                ? `আপনার সেট করা সেরা পোস্ট টাইম (${publishTime}) যখন দর্শক সবচেয়ে বেশি অ্যাক্টিভ থাকে।`
+                : `Your configured peak posting time (${publishTime}) when audience engagement is highest.`,
             icon: CheckCircle2,
             color: isLight ? '#059669' : '#10B981',
             data: sparkQueue,
@@ -259,6 +304,10 @@ export const DashboardView: React.FC<Props> = ({
             label: langUI === 'bn' ? 'কানেক্টেড অ্যাপস' : 'Connected Apps',
             val: `${health?.configured_api_count ?? 0}/9`,
             chip: `${stats?.hooks_count ?? 0} Openers`,
+            chipTip:
+              langUI === 'bn'
+                ? 'হুক ব্যাংকে জমানো ওপেনিং লাইন (Openers), যা ভিডিওর প্রথম ২ সেকেন্ডে দর্শক আটকে রাখে।'
+                : 'Saved viral opening hooks (Openers) used in the first 2 seconds to stop scrolling.',
             icon: Sliders,
             color: isLight ? '#7C3AED' : '#A855F7',
             data: sparkApps,
@@ -281,10 +330,12 @@ export const DashboardView: React.FC<Props> = ({
               <div className="mt-2 flex items-end justify-between gap-2">
                 <div>
                   <div className="text-2xl font-extrabold tracking-tight text-white">{card.val}</div>
-                  <span className="mt-1 inline-flex items-center gap-1 rounded-md bg-slate-900 px-2 py-0.5 font-mono text-[10px] font-semibold text-slate-300">
-                    {'chipIcon' in card && card.chipIcon ? <card.chipIcon className="h-3 w-3 text-amber-400" /> : null}
-                    <span>{card.chip}</span>
-                  </span>
+                  <InfoTip side="bottom" text={card.chipTip}>
+                    <span className="mt-1 inline-flex items-center gap-1 rounded-md bg-slate-900 px-2 py-0.5 font-mono text-[10px] font-semibold text-slate-300">
+                      {'chipIcon' in card && card.chipIcon ? <card.chipIcon className="h-3 w-3 text-amber-400" /> : null}
+                      <span>{card.chip}</span>
+                    </span>
+                  </InfoTip>
                 </div>
                 <div className="h-11 w-20 opacity-85">
                   <ResponsiveContainer width="100%" height="100%">

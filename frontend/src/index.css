@@ -635,3 +635,25 @@ html.light .select2-solid-menu {
   background-color: #ffffff !important;
   border-color: #cbd5e1 !important;
 }
+
+/* ================================================================
+   Instant Portal Tooltip (.infotip-bubble)
+   Always crisp, high-contrast dark pill in both Light & Dark modes.
+   ================================================================ */
+.infotip-bubble {
+  background-color: rgba(15, 23, 42, 0.97) !important;
+  border: 1px solid rgba(148, 163, 184, 0.28) !important;
+  box-shadow: 0 14px 36px -8px rgba(2, 6, 23, 0.65), 0 4px 12px rgba(2, 6, 23, 0.35) !important;
+  backdrop-filter: blur(12px) !important;
+  -webkit-backdrop-filter: blur(12px) !important;
+  animation: fadeSlideUp 0.14s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.infotip-title {
+  color: #c8ff00 !important;
+  margin-bottom: 2px;
+}
+
+.infotip-text {
+  color: #f1f5f9 !important;
+}

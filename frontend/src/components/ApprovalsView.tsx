@@ -25,6 +25,7 @@ import type { ReelItem } from '../types';
 import { StatusPill } from './DashboardView';
 import { ChartTooltip } from './ui/ChartTooltip';
 import { DetailModal } from './ui/DetailModal';
+import { InfoTip } from './ui/InfoTip';
 import { PaginationBar } from './ui/PaginationBar';
 import { ReelChannelPreview } from './ui/ReelChannelPreview';
 import { SectionBlock } from './ui/SectionBlock';
@@ -401,7 +402,18 @@ export const ApprovalsView: React.FC<Props> = ({ reels, settingsMap, theme, lang
               {langUI === 'bn' ? 'অপেক্ষমাণ' : 'Pending'}
             </span>
             <div className="mt-2 font-mono text-4xl font-black text-[#C8FF00]">{allPending.length}</div>
-            <span className="mt-2 text-[11px] text-slate-500">1-Tap Ready</span>
+            <InfoTip
+              side="bottom"
+              text={
+                langUI === 'bn'
+                  ? 'মাত্র ১ ক্লিকেই (অথবা টেলিগ্রাম থেকে) অ্যাপ্রুভ করে সব সিলেক্টেড চ্যানেলে শিডিউল/পোস্ট করার জন্য প্রস্তুত ভিডিও।'
+                  : 'Videos ready to publish or schedule across all selected channels in 1 click (or via Telegram).'
+              }
+            >
+              <span className="mt-2 text-[11px] text-slate-500 cursor-help border-b border-dotted border-slate-500/40">
+                1-Tap Ready
+              </span>
+            </InfoTip>
           </div>
           <div className="flex flex-col justify-between rounded-2xl border border-slate-800 bg-[#10141F] p-5">
             <span className="text-[11px] font-bold uppercase text-slate-400">
@@ -414,13 +426,32 @@ export const ApprovalsView: React.FC<Props> = ({ reels, settingsMap, theme, lang
 
         <div className="rounded-2xl border border-slate-800 bg-[#10141F] p-4 lg:col-span-8">
           <div className="mb-2 flex items-center justify-between">
-            <span className="flex items-center gap-2 text-xs font-bold text-white">
-              <Clock className="h-3.5 w-3.5 text-[#C8FF00]" />
-              {langUI === 'bn' ? 'অডিয়েন্স পিক আওয়ার' : 'Audience Peak Hours'}
-            </span>
-            <span className="rounded-full bg-[#C8FF00] px-2.5 py-0.5 font-mono text-[10px] font-black text-slate-950">
-              {configuredPublish}
-            </span>
+            <InfoTip
+              side="top"
+              title={langUI === 'bn' ? 'অডিয়েন্স পিক আওয়ার' : 'Audience Peak Hours'}
+              text={
+                langUI === 'bn'
+                  ? 'দিনের কোন সময়ে আপনার দর্শকরা সোশ্যাল মিডিয়ায় সবচেয়ে বেশি অনলাইনে থাকে — সবুজ বারটি আপনার সেট করা পোস্ট টাইম।'
+                  : 'Shows when your audience is most active online — the highlighted lime bar marks your configured posting time.'
+              }
+            >
+              <span className="flex items-center gap-2 text-xs font-bold text-white cursor-help">
+                <Clock className="h-3.5 w-3.5 text-[#C8FF00]" />
+                {langUI === 'bn' ? 'অডিয়েন্স পিক আওয়ার' : 'Audience Peak Hours'}
+              </span>
+            </InfoTip>
+            <InfoTip
+              side="top"
+              text={
+                langUI === 'bn'
+                  ? 'আপনার ডিফল্ট ডেইলি পাবলিশ টাইম (Settings থেকে পরিবর্তন করা যাবে)'
+                  : 'Your default daily publish time (configurable in Settings)'
+              }
+            >
+              <span className="rounded-full bg-[#C8FF00] px-2.5 py-0.5 font-mono text-[10px] font-black text-slate-950 cursor-help">
+                {configuredPublish}
+              </span>
+            </InfoTip>
           </div>
           <div className="h-28 w-full">
             <ResponsiveContainer width="100%" height="100%">
@@ -490,38 +521,43 @@ export const ApprovalsView: React.FC<Props> = ({ reels, settingsMap, theme, lang
                   : `Approve All (${filteredPending.length})`}
               </button>
             )}
-            <button
-              type="button"
-              disabled={syncingTg}
-              onClick={async () => {
-                setSyncingTg(true);
-                try {
-                  const res = await api.syncTelegram().catch(() => null);
-                  onRefreshAll();
-                  if (res && (res.imported_videos > 0 || res.approvals_processed > 0)) {
-                    swal.toast(res.message, 'success');
-                  } else {
-                    swal.toast(
-                      langUI === 'bn'
-                        ? 'সব চ্যানেল ও রিমোট কিউ রিফ্রেশ হয়েছে ✓'
-                        : 'Approval queue & remote actions refreshed ✓',
-                      'success'
-                    );
-                  }
-                } finally {
-                  setSyncingTg(false);
-                }
-              }}
-              title={
+            <InfoTip
+              side="bottom"
+              title={langUI === 'bn' ? 'কিউ সিঙ্ক ও রিফ্রেশ' : 'Sync & Refresh Queue'}
+              text={
                 langUI === 'bn'
-                  ? 'নতুন ভিডিও, স্ট্যাটাস ও টেলিগ্রাম বটের রিমোট অ্যাপ্রুভাল সিঙ্ক করে'
-                  : 'Refreshes queue status across all channels and syncs mobile Telegram Bot approvals'
+                  ? 'নতুন ভিডিও, সব চ্যানেলের লাইভ স্ট্যাটাস এবং টেলিগ্রাম বট থেকে করা অ্যাপ্রুভাল একসাথে সিঙ্ক করে।'
+                  : 'Refreshes live status across all channels and pulls any approvals or video uploads from your Telegram Bot.'
               }
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-[#0A0D14] px-3 py-1.5 text-xs font-bold text-slate-200 hover:border-[#C8FF00]/60 hover:text-[#C8FF00] cursor-pointer"
             >
-              <RefreshCw className={`h-3.5 w-3.5 text-[#C8FF00] ${syncingTg ? 'animate-spin' : ''}`} />
-              {langUI === 'bn' ? 'কিউ সিঙ্ক ও রিফ্রেশ' : 'Sync & Refresh'}
-            </button>
+              <button
+                type="button"
+                disabled={syncingTg}
+                onClick={async () => {
+                  setSyncingTg(true);
+                  try {
+                    const res = await api.syncTelegram().catch(() => null);
+                    onRefreshAll();
+                    if (res && (res.imported_videos > 0 || res.approvals_processed > 0)) {
+                      swal.toast(res.message, 'success');
+                    } else {
+                      swal.toast(
+                        langUI === 'bn'
+                          ? 'সব চ্যানেল ও রিমোট কিউ রিফ্রেশ হয়েছে ✓'
+                          : 'Approval queue & remote actions refreshed ✓',
+                        'success'
+                      );
+                    }
+                  } finally {
+                    setSyncingTg(false);
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-[#0A0D14] px-3 py-1.5 text-xs font-bold text-slate-200 hover:border-[#C8FF00]/60 hover:text-[#C8FF00] cursor-pointer"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 text-[#C8FF00] ${syncingTg ? 'animate-spin' : ''}`} />
+                {langUI === 'bn' ? 'কিউ সিঙ্ক ও রিফ্রেশ' : 'Sync & Refresh'}
+              </button>
+            </InfoTip>
           </div>
         }
         filterContent={

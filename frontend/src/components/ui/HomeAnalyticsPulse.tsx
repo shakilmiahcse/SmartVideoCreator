@@ -23,6 +23,7 @@ import {
 } from 'recharts';
 import type { LessonItem, ReelItem, TabKey } from '../../types';
 import { ChartTooltip } from './ChartTooltip';
+import { InfoTip } from './InfoTip';
 
 interface Props {
   reels: ReelItem[];
@@ -159,10 +160,20 @@ export const HomeAnalyticsPulse: React.FC<Props> = ({
               <h2 className="text-sm font-extrabold text-white">
                 {langUI === 'bn' ? 'লাইভ পারফরম্যান্স অ্যানালিটিক্স' : 'Live Performance Analytics'}
               </h2>
-              <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-400">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                {langUI === 'bn' ? 'অটো-বিশ্লেষণ চালু' : 'Auto-Analyzing'}
-              </span>
+              <InfoTip
+                side="bottom"
+                title={langUI === 'bn' ? 'অটো পারফরম্যান্স ট্র্যাকিং' : 'Auto Performance Tracking'}
+                text={
+                  langUI === 'bn'
+                    ? 'আপনার পাবলিশ হওয়া ভিডিওর ভিউ, সেভ ও শেয়ার অটোমেটিক বিশ্লেষণ করে সেরা স্টাইল ও হুক শিখে নেয়।'
+                    : 'Continuously tracks views, saves & shares of your live videos to learn which hooks and styles perform best.'
+                }
+              >
+                <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-400 cursor-help">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                  {langUI === 'bn' ? 'অটো-বিশ্লেষণ চালু' : 'Auto-Analyzing'}
+                </span>
+              </InfoTip>
             </div>
           </div>
         </div>
@@ -192,15 +203,30 @@ export const HomeAnalyticsPulse: React.FC<Props> = ({
               </p>
             </div>
             <div className="flex items-center gap-2 text-[10px] font-bold">
-              <span className="inline-flex items-center gap-1 text-emerald-400">
-                <span className="h-2 w-2 rounded-full bg-[#C8FF00]" /> HIT
-              </span>
-              <span className="inline-flex items-center gap-1 text-sky-400">
-                <span className="h-2 w-2 rounded-full bg-sky-400" /> Active
-              </span>
-              <span className="inline-flex items-center gap-1 text-rose-400">
-                <span className="h-2 w-2 rounded-full bg-rose-400" /> Low
-              </span>
+              <InfoTip
+                side="top"
+                text={langUI === 'bn' ? 'টার্গেট ভিউ ছাড়িয়ে যাওয়া ভাইরাল ভিডিও' : 'Viral videos that crossed your HIT view target'}
+              >
+                <span className="inline-flex items-center gap-1 text-emerald-400 cursor-help">
+                  <span className="h-2 w-2 rounded-full bg-[#C8FF00]" /> HIT
+                </span>
+              </InfoTip>
+              <InfoTip
+                side="top"
+                text={langUI === 'bn' ? 'নতুন ভিডিও যেগুলোর রিচ এখনো সংগ্রহ হচ্ছে' : 'Recent videos currently collecting views'}
+              >
+                <span className="inline-flex items-center gap-1 text-sky-400 cursor-help">
+                  <span className="h-2 w-2 rounded-full bg-sky-400" /> Active
+                </span>
+              </InfoTip>
+              <InfoTip
+                side="top"
+                text={langUI === 'bn' ? 'কম রিচ পাওয়া ভিডিও — AI এগুলো থেকে উন্নতির রুল শেখে' : 'Lower-reach videos — AI learns improvement rules from these'}
+              >
+                <span className="inline-flex items-center gap-1 text-rose-400 cursor-help">
+                  <span className="h-2 w-2 rounded-full bg-rose-400" /> Low
+                </span>
+              </InfoTip>
             </div>
           </div>
 

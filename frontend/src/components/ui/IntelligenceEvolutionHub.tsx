@@ -36,6 +36,7 @@ import type {
   SkillEvolutionItem,
 } from '../../types';
 import { DetailModal } from './DetailModal';
+import { InfoTip } from './InfoTip';
 import { ScriptPipelineModal } from './ScriptPipelineBoard';
 import { useSwal } from './SweetAlert';
 
@@ -388,10 +389,20 @@ export const IntelligenceEvolutionHub: React.FC<Props> = ({
                 <h2 className="text-sm font-extrabold text-white">
                   {langUI === 'bn' ? 'স্মার্ট গ্রোথ ও অটো-লার্নিং ইঞ্জিন' : 'Smart Growth Engine'}
                 </h2>
-                <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/35 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-extrabold text-emerald-400">
-                  <Zap className="h-2.5 w-2.5" />
-                  {langUI === 'bn' ? 'অটো চালু' : 'Auto ON'}
-                </span>
+                <InfoTip
+                  side="bottom"
+                  title={langUI === 'bn' ? 'স্বয়ংক্রিয় গ্রোথ লুপ চালু' : 'Automated Self-Learning Loop'}
+                  text={
+                    langUI === 'bn'
+                      ? 'আপনার সেট করা দিন পর পর নিজে থেকেই আপনার ভিডিও ও গ্রোয়িং ব্র্যান্ড বিশ্লেষণ করে নতুন হুক, স্ক্রিপ্ট ও স্কিল আপডেট করে।'
+                      : 'Automatically compares your reels vs. growing brands on your set interval and upgrades your scripts & AI skills.'
+                  }
+                >
+                  <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/35 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-extrabold text-emerald-400 cursor-help">
+                    <Zap className="h-2.5 w-2.5" />
+                    {langUI === 'bn' ? 'অটো চালু' : 'Auto ON'}
+                  </span>
+                </InfoTip>
               </div>
             </div>
           </div>
@@ -551,74 +562,107 @@ export const IntelligenceEvolutionHub: React.FC<Props> = ({
           {/* 3 Clean Visual Metric Rings (Zero Text Clutter — Click Any Card for Modal!) */}
           <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
             {/* Ring 1: Own vs Growing Brands Match */}
-            <button
-              type="button"
-              onClick={() => setActiveModal('brands')}
-              className="group flex items-center gap-3.5 rounded-2xl border border-slate-800 bg-[#0A0D14] px-3.5 py-3 text-left transition hover:border-sky-400/60 cursor-pointer"
+            <InfoTip
+              side="top"
+              block
+              title={langUI === 'bn' ? 'গ্রোয়িং ব্র্যান্ডের সাথে তুলনা' : 'Growing Brands Benchmark'}
+              text={
+                langUI === 'bn'
+                  ? 'আপনার চ্যানেলের গড় ভিউ বনাম ইন্ডাস্ট্রির গ্রোয়িং ব্র্যান্ডগুলোর গড় ভিউয়ের অনুপাত। ব্র্যান্ড লিস্ট এডিট করতে ক্লিক করুন।'
+                  : 'Compares your channel average reach against tracked growing brands in your niche. Click to manage tracked brands.'
+              }
             >
-              <MiniRing percent={gapScore} color="#38BDF8" trackColor={trackColor} center={`${gapScore}%`} />
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center justify-between gap-1">
-                  <span className="truncate text-xs font-extrabold text-white">
-                    {langUI === 'bn' ? 'ব্র্যান্ডস ম্যাচ' : 'Brands Match'}
-                  </span>
-                  <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-slate-500 group-hover:text-sky-400" />
+              <button
+                type="button"
+                onClick={() => setActiveModal('brands')}
+                className="group flex w-full items-center gap-3.5 rounded-2xl border border-slate-800 bg-[#0A0D14] px-3.5 py-3 text-left transition hover:border-sky-400/60 cursor-pointer"
+              >
+                <MiniRing percent={gapScore} color="#38BDF8" trackColor={trackColor} center={`${gapScore}%`} />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="truncate text-xs font-extrabold text-white">
+                      {langUI === 'bn' ? 'ব্র্যান্ডস ম্যাচ' : 'Brands Match'}
+                    </span>
+                    <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-slate-500 group-hover:text-sky-400" />
+                  </div>
+                  <div className="mt-1 flex items-center gap-1.5 font-mono text-[10.5px]">
+                    <span className="text-[#C8FF00] font-bold">{fmtCompact(ownAvg)}</span>
+                    <span className="text-slate-500">vs</span>
+                    <span className="text-sky-400 font-bold">{fmtCompact(brandAvg)}</span>
+                    <span className="text-slate-500">· {brands.length}</span>
+                  </div>
                 </div>
-                <div className="mt-1 flex items-center gap-1.5 font-mono text-[10.5px]">
-                  <span className="text-[#C8FF00] font-bold">{fmtCompact(ownAvg)}</span>
-                  <span className="text-slate-500">vs</span>
-                  <span className="text-sky-400 font-bold">{fmtCompact(brandAvg)}</span>
-                  <span className="text-slate-500">· {brands.length}</span>
-                </div>
-              </div>
-            </button>
+              </button>
+            </InfoTip>
 
             {/* Ring 2: Auto-Learning Skills */}
-            <button
-              type="button"
-              onClick={() => setActiveModal('skills')}
-              className="group flex items-center gap-3.5 rounded-2xl border border-slate-800 bg-[#0A0D14] px-3.5 py-3 text-left transition hover:border-[#C8FF00]/60 cursor-pointer"
+            <InfoTip
+              side="top"
+              block
+              title={langUI === 'bn' ? 'অটো-আপডেটেড AI স্কিলস' : 'Self-Updating AI Skills'}
+              text={
+                langUI === 'bn'
+                  ? 'প্রতি অ্যানালাইসিসের পর AI নিজে থেকেই হুক ও স্ক্রিপ্টের নিয়ম উন্নত করে। হিস্ট্রি দেখতে বা ১ ক্লিকে Undo করতে ক্লিক করুন।'
+                  : 'AI automatically refines hook and script rules after every growth cycle. Click to view version history or 1-click Undo.'
+              }
             >
-              <div className="flex h-14 w-14 shrink-0 flex-col items-center justify-center rounded-2xl border border-[#C8FF00]/35 bg-[#C8FF00]/12 text-[#C8FF00]">
-                <Layers className="h-4.5 w-4.5" />
-                <span className="mt-0.5 font-mono text-[10px] font-black">{evolutions.length}</span>
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center justify-between gap-1">
-                  <span className="truncate text-xs font-extrabold text-white">
-                    {langUI === 'bn' ? 'অটো স্কিল' : 'Auto-Skills'}
-                  </span>
-                  <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-slate-500 group-hover:text-[#C8FF00]" />
+              <button
+                type="button"
+                onClick={() => setActiveModal('skills')}
+                className="group flex w-full items-center gap-3.5 rounded-2xl border border-slate-800 bg-[#0A0D14] px-3.5 py-3 text-left transition hover:border-[#C8FF00]/60 cursor-pointer"
+              >
+                <div className="flex h-14 w-14 shrink-0 flex-col items-center justify-center rounded-2xl border border-[#C8FF00]/35 bg-[#C8FF00]/12 text-[#C8FF00]">
+                  <Layers className="h-4.5 w-4.5" />
+                  <span className="mt-0.5 font-mono text-[10px] font-black">{evolutions.length}</span>
                 </div>
-                <div className="mt-1 truncate text-[11px] font-bold text-emerald-400">
-                  {latestEvo
-                    ? `${latestEvo.skill_name} · v${latestEvo.version_after}`
-                    : langUI === 'bn'
-                    ? 'রেডি'
-                    : 'Ready'}
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="truncate text-xs font-extrabold text-white">
+                      {langUI === 'bn' ? 'অটো স্কিল' : 'Auto-Skills'}
+                    </span>
+                    <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-slate-500 group-hover:text-[#C8FF00]" />
+                  </div>
+                  <div className="mt-1 truncate text-[11px] font-bold text-emerald-400">
+                    {latestEvo
+                      ? `${latestEvo.skill_name} · v${latestEvo.version_after}`
+                      : langUI === 'bn'
+                      ? 'রেডি'
+                      : 'Ready'}
+                  </div>
                 </div>
-              </div>
-            </button>
+              </button>
+            </InfoTip>
 
             {/* Ring 3: Smart Cost Saver */}
-            <button
-              type="button"
-              onClick={() => setActiveModal('efficiency')}
-              className="group flex items-center gap-3.5 rounded-2xl border border-slate-800 bg-[#0A0D14] px-3.5 py-3 text-left transition hover:border-emerald-400/60 cursor-pointer"
+            <InfoTip
+              side="top"
+              block
+              title={langUI === 'bn' ? 'টোকেন ও খরচ সাশ্রয়' : 'Token & Cost Efficiency'}
+              text={
+                langUI === 'bn'
+                  ? 'লোকাল ডাটা কম্প্রেশন ও ১-কল ব্যাচ AI ব্যবহার করে কত শতাংশ টোকেন খরচ বাঁচানো হয়েছে। বিস্তারিত দেখতে ক্লিক করুন।'
+                  : 'Percentage of AI token cost saved via local 0-token compression & single-call batching. Click for breakdown.'
+              }
             >
-              <MiniRing percent={savedPct} color={limeStroke} trackColor={trackColor} center={`${savedPct}%`} />
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center justify-between gap-1">
-                  <span className="truncate text-xs font-extrabold text-white">
-                    {langUI === 'bn' ? 'খরচ সাশ্রয়' : 'Cost Saver'}
-                  </span>
-                  <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-slate-500 group-hover:text-emerald-400" />
+              <button
+                type="button"
+                onClick={() => setActiveModal('efficiency')}
+                className="group flex w-full items-center gap-3.5 rounded-2xl border border-slate-800 bg-[#0A0D14] px-3.5 py-3 text-left transition hover:border-emerald-400/60 cursor-pointer"
+              >
+                <MiniRing percent={savedPct} color={limeStroke} trackColor={trackColor} center={`${savedPct}%`} />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="truncate text-xs font-extrabold text-white">
+                      {langUI === 'bn' ? 'খরচ সাশ্রয়' : 'Cost Saver'}
+                    </span>
+                    <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-slate-500 group-hover:text-emerald-400" />
+                  </div>
+                  <div className="mt-1 font-mono text-[11px] font-extrabold text-emerald-400">
+                    ${(activeRun?.estimated_cost_usd || 0).toFixed(4)} / run
+                  </div>
                 </div>
-                <div className="mt-1 font-mono text-[11px] font-extrabold text-emerald-400">
-                  ${(activeRun?.estimated_cost_usd || 0).toFixed(4)} / run
-                </div>
-              </div>
-            </button>
+              </button>
+            </InfoTip>
           </div>
 
           {/* Ultra-Compact 1-Line Next-Up Strip (Full Queue & AI Insights Open Cleanly in Modals!) */}
@@ -627,9 +671,19 @@ export const IntelligenceEvolutionHub: React.FC<Props> = ({
             return (
               <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-slate-800 bg-[#0A0D14] px-3.5 py-2.5">
                 <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                  <span className="shrink-0 rounded-md bg-[#C8FF00] px-2 py-0.5 font-mono text-[10px] font-black text-slate-950">
-                    #1 NEXT
-                  </span>
+                  <InfoTip
+                    side="top"
+                    title={langUI === 'bn' ? 'পরবর্তী অটো-ভিডিও সিরিয়াল' : 'Next Auto-Pilot Video'}
+                    text={
+                      langUI === 'bn'
+                        ? 'অটো-পাইলট শিডিউল অনুযায়ী এই স্ক্রিপ্টটি সবার আগে ভিডিও হিসেবে রেন্ডার হবে। সিরিয়াল বদলাতে Queue বাটনে ক্লিক করুন।'
+                        : 'This script is #1 in queue and will render next on Auto-Pilot. Click Queue to reorder or edit scripts.'
+                    }
+                  >
+                    <span className="shrink-0 rounded-md bg-[#C8FF00] px-2 py-0.5 font-mono text-[10px] font-black text-slate-950 cursor-help">
+                      #1 NEXT
+                    </span>
+                  </InfoTip>
                   <span className="truncate text-xs font-extrabold text-white">
                     {nextItem
                       ? nextItem.title

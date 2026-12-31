@@ -27,6 +27,7 @@ import { api } from '../api';
 import type { HealthData, HookItem, ReelItem, TabKey, TopicItem } from '../types';
 import { StatusPill } from './DashboardView';
 import { ActiveEnginesBar } from './ui/ActiveEnginesBar';
+import { InfoTip } from './ui/InfoTip';
 import { BGM_OPTIONS, QuickEditReelModal } from './ui/QuickEditReelModal';
 import { ReelChannelPreview } from './ui/ReelChannelPreview';
 import { Select2 } from './ui/Select2';
@@ -958,29 +959,39 @@ export const ReelStudioView: React.FC<Props> = ({
               </span>
               <div className="flex items-center gap-2">
                 {/* Video Brightness / Theme Mode Toggle (Auto Mix | Bright Light | Dark) */}
-                <div className="inline-flex rounded-lg border border-slate-800 bg-[#10141F] p-0.5 text-[10px]">
-                  {(
-                    [
-                      { id: 'auto_mix', label: langUI === 'bn' ? 'অটো মিক্স' : 'Auto Mix' },
-                      { id: 'light', label: langUI === 'bn' ? 'লাইট' : 'Light' },
-                      { id: 'dark', label: langUI === 'bn' ? 'ডার্ক' : 'Dark' },
-                    ] as const
-                  ).map((tm) => (
-                    <button
-                      key={tm.id}
-                      type="button"
-                      onClick={() => {
-                        setVideoTone(tm.id);
-                        api.updateSettings({ video_theme_mode: tm.id }).catch(() => {});
-                      }}
-                      className={`rounded-md px-2 py-0.5 font-bold transition cursor-pointer ${
-                        videoTone === tm.id ? 'bg-[#C8FF00] text-slate-950' : 'text-slate-400 hover:text-white'
-                      }`}
-                    >
-                      {tm.label}
-                    </button>
-                  ))}
-                </div>
+                <InfoTip
+                  side="top"
+                  title={langUI === 'bn' ? 'ভিডিও ব্যাকগ্রাউন্ড টোন' : 'Video Background Tone'}
+                  text={
+                    langUI === 'bn'
+                      ? 'Auto Mix: প্রতিটি ভিডিওতে আলাদা লাইট/ডার্ক কালার মিক্স করবে। Light: উজ্জ্বল সাদা/ডে-লাইট। Dark: ডার্ক সিনেমাটিক।'
+                      : 'Auto Mix rotates bright & dark themes per video for variety. Light uses bright editorial themes; Dark uses moody themes.'
+                  }
+                >
+                  <div className="inline-flex rounded-lg border border-slate-800 bg-[#10141F] p-0.5 text-[10px]">
+                    {(
+                      [
+                        { id: 'auto_mix', label: langUI === 'bn' ? 'অটো মিক্স' : 'Auto Mix' },
+                        { id: 'light', label: langUI === 'bn' ? 'লাইট' : 'Light' },
+                        { id: 'dark', label: langUI === 'bn' ? 'ডার্ক' : 'Dark' },
+                      ] as const
+                    ).map((tm) => (
+                      <button
+                        key={tm.id}
+                        type="button"
+                        onClick={() => {
+                          setVideoTone(tm.id);
+                          api.updateSettings({ video_theme_mode: tm.id }).catch(() => {});
+                        }}
+                        className={`rounded-md px-2 py-0.5 font-bold transition cursor-pointer ${
+                          videoTone === tm.id ? 'bg-[#C8FF00] text-slate-950' : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        {tm.label}
+                      </button>
+                    ))}
+                  </div>
+                </InfoTip>
                 <button
                   type="button"
                   onClick={() => setShowPresetStyles((s) => !s)}
@@ -1081,10 +1092,20 @@ export const ReelStudioView: React.FC<Props> = ({
             {/* Background Music (Auto-Ducked BGM) Picker */}
             <div className="space-y-1.5">
               <div className="flex items-center justify-between text-[10px]">
-                <span className="inline-flex items-center gap-1 font-bold text-slate-400">
-                  <Music className="h-3 w-3 text-[#C8FF00]" />
-                  {langUI === 'bn' ? 'ব্যাকগ্রাউন্ড মিউজিক (অটো-ডাকিং)' : 'Background Music (Auto-Duck)'}
-                </span>
+                <InfoTip
+                  side="top"
+                  title={langUI === 'bn' ? 'অটো-ডাকিং মিউজিক (Auto-Duck)' : 'Auto-Duck Background Music'}
+                  text={
+                    langUI === 'bn'
+                      ? 'ভয়েসওভার বলার সময় ব্যাকগ্রাউন্ড মিউজিক অটো হালকা হয়ে যায়, যাতে কথা পরিষ্কার শোনা যায় এবং কপিরাইট ফ্রি থাকে।'
+                      : 'Royalty-free background music that automatically lowers volume while narration speaks.'
+                  }
+                >
+                  <span className="inline-flex items-center gap-1 font-bold text-slate-400 cursor-help border-b border-dotted border-slate-500/40">
+                    <Music className="h-3 w-3 text-[#C8FF00]" />
+                    {langUI === 'bn' ? 'ব্যাকগ্রাউন্ড মিউজিক (অটো-ডাকিং)' : 'Background Music (Auto-Duck)'}
+                  </span>
+                </InfoTip>
                 <span className="font-semibold text-emerald-400">Royalty-Free ✓</span>
               </div>
               <div className="flex flex-wrap gap-1.5">
@@ -1107,12 +1128,23 @@ export const ReelStudioView: React.FC<Props> = ({
 
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
-                <span className="text-[10px] font-bold text-slate-400">CTA:</span>
+                <InfoTip
+                  side="top"
+                  title={langUI === 'bn' ? 'CTA কমেন্ট কীওয়ার্ড' : 'Call-To-Action (CTA) Keyword'}
+                  text={
+                    langUI === 'bn'
+                      ? 'ভিডিওর শেষে দর্শকদের কোন শব্দটি কমেন্ট করতে বলা হবে (যেমন: DEMO, POS বা INFO) যাতে লিড বা মেসেজ বাড়ে।'
+                      : 'The exact word viewers are asked to comment at the end of the reel (e.g. DEMO, POS, INFO) to drive leads.'
+                  }
+                >
+                  <span className="text-[10px] font-bold text-slate-400 cursor-help border-b border-dotted border-slate-500/40">
+                    CTA:
+                  </span>
+                </InfoTip>
                 <input
                   value={ctaKeyword}
                   onChange={(e) => setCtaKeyword(e.target.value)}
                   className="w-20 rounded-lg border border-slate-800 bg-[#0A0D14] px-2 py-1 font-mono text-[11px] text-[#C8FF00]"
-                  title="Comment Keyword"
                 />
               </div>
               <div className="flex items-center gap-1.5">

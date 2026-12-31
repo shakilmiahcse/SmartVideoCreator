@@ -7,6 +7,7 @@ import {
   Clapperboard,
   Compass,
   Flame,
+  HelpCircle,
   LayoutDashboard,
   Loader2,
   LogOut,
@@ -37,6 +38,7 @@ import { TechTourModal } from './components/TechTourModal';
 import { BrandLogo } from './components/ui/BrandLogo';
 import { CommandPalette } from './components/ui/CommandPalette';
 import { DetailModal } from './components/ui/DetailModal';
+import { InfoTip } from './components/ui/InfoTip';
 import { useSwal } from './components/ui/SweetAlert';
 import type {
   HealthData,
@@ -426,11 +428,33 @@ export default function App() {
           </div>
           {schedulerStatus?.running && (
             <div className="mt-2 flex items-center justify-between px-1 text-[10px] font-semibold text-emerald-400">
-              <span className="inline-flex items-center gap-1">
-                <Activity className="h-3 w-3 animate-pulse" />
-                {langUI === 'bn' ? '২৪/৭ অটো-ইঞ্জিন চালু' : '24/7 Engine Active'}
-              </span>
-              <span className="font-mono text-slate-500">TG: {schedulerStatus.telegram_polls}</span>
+              <InfoTip
+                side="right"
+                title={langUI === 'bn' ? '২৪/৭ ব্যাকগ্রাউন্ড অটো-ইঞ্জিন' : '24/7 Background Scheduler'}
+                text={
+                  langUI === 'bn'
+                    ? 'প্রতিদিনের অটো ভিডিও তৈরি, নির্ধারিত সময়ে সোশ্যাল পোস্ট, ব্যাকআপ এবং গ্রোথ অ্যানালাইসিস ব্যাকগ্রাউন্ডে ২৪ ঘণ্টা চলছে।'
+                    : 'Runs daily video creation, scheduled social publishing, backups, and growth checks automatically in the background 24/7.'
+                }
+              >
+                <span className="inline-flex items-center gap-1 cursor-help border-b border-dotted border-emerald-500/50">
+                  <Activity className="h-3 w-3 animate-pulse" />
+                  {langUI === 'bn' ? '২৪/৭ অটো-ইঞ্জিন চালু' : '24/7 Engine Active'}
+                </span>
+              </InfoTip>
+              <InfoTip
+                side="right"
+                title={langUI === 'bn' ? 'টেলিগ্রাম বট সিঙ্ক কাউন্টার' : 'Telegram Bot Sync Counter'}
+                text={
+                  langUI === 'bn'
+                    ? `টেলিগ্রাম বট এখন পর্যন্ত ${schedulerStatus.telegram_polls} বার চেক করেছে আপনি মোবাইল থেকে কোনো ভিডিও অ্যাপ্রুভ বা আপলোড করেছেন কি না।`
+                    : `Telegram bot has checked ${schedulerStatus.telegram_polls} times for remote approvals or videos sent from your phone.`
+                }
+              >
+                <span className="font-mono text-slate-500 cursor-help border-b border-dotted border-slate-500/50">
+                  TG: {schedulerStatus.telegram_polls}
+                </span>
+              </InfoTip>
             </div>
           )}
         </div>
@@ -477,22 +501,71 @@ export default function App() {
 
         {/* System Status + User Profile Footer */}
         <div className="border-t border-slate-800/80 p-3.5 space-y-2.5">
-          <div className="rounded-xl border border-slate-800 bg-[#0E1320] p-3 text-[11px]">
-            <div className="flex items-center justify-between">
-              <span className="text-slate-400">Studio</span>
-              <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-400">
-                <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-                {backendError ? 'Offline' : 'Ready'}
-              </span>
-            </div>
-            <div className="mt-1.5 flex items-center justify-between text-slate-400">
-              <span>Mode</span>
-              <span className="font-mono text-[10px] text-[#C8FF00]">
-                {health?.active_llm.provider === 'local_smart_demo'
-                  ? 'Built-in Smart'
-                  : health?.active_llm.provider.toUpperCase() || '...'}
-              </span>
-            </div>
+          <div className="rounded-xl border border-slate-800 bg-[#0E1320] p-3 text-[11px] space-y-1.5">
+            <InfoTip
+              side="right"
+              block
+              title={langUI === 'bn' ? 'স্টুডিও ইঞ্জিন স্ট্যাটাস' : 'Studio Engine Status'}
+              text={
+                backendError
+                  ? langUI === 'bn'
+                    ? 'সার্ভারের সাথে সংযোগ বিচ্ছিন্ন রয়েছে। পেজ রিফ্রেশ করুন অথবা সার্ভার চেক করুন।'
+                    : 'Backend API connection is offline. Refresh the page or check the server.'
+                  : langUI === 'bn'
+                  ? 'সার্ভার, ডাটাবেস ও FFmpeg ভিডিও রেন্ডারার পুরোপুরি সচল এবং নতুন ভিডিও বানানোর জন্য প্রস্তুত।'
+                  : 'Backend server, database, and FFmpeg video renderer are online and ready to render videos.'
+              }
+            >
+              <div className="flex w-full items-center justify-between cursor-help">
+                <span className="inline-flex items-center gap-1 text-slate-400">
+                  <span>{langUI === 'bn' ? 'স্টুডিও ইঞ্জিন' : 'Studio'}</span>
+                  <HelpCircle className="h-3 w-3 opacity-60" />
+                </span>
+                <span
+                  className={`inline-flex items-center gap-1.5 font-semibold ${
+                    backendError ? 'text-rose-400' : 'text-emerald-400'
+                  }`}
+                >
+                  <span
+                    className={`h-2 w-2 rounded-full ${
+                      backendError ? 'bg-rose-400' : 'bg-emerald-400 animate-pulse'
+                    }`}
+                  />
+                  {backendError ? 'Offline' : 'Ready'}
+                </span>
+              </div>
+            </InfoTip>
+
+            <InfoTip
+              side="right"
+              block
+              title={langUI === 'bn' ? 'অ্যাক্টিভ প্রাইমারি AI ব্রেইন' : 'Active Primary AI Brain'}
+              text={
+                health?.active_llm.provider === 'local_smart_demo'
+                  ? langUI === 'bn'
+                    ? 'এখন বিল্ট-ইন ফ্রি লোকাল ইঞ্জিন চলছে। ক্লাউড AI (Gemini/OpenRouter) যুক্ত করতে ক্লিক করুন।'
+                    : 'Running on the built-in local fallback engine. Click to connect Gemini, OpenRouter, or Claude.'
+                  : langUI === 'bn'
+                  ? `স্ক্রিপ্ট, হুক ও বিশ্লেষণের জন্য এখন ${health?.active_llm.provider?.toUpperCase() || 'AI'} প্রাইমারি মডেল হিসেবে কাজ করছে। পরিবর্তন করতে ক্লিক করুন।`
+                  : `${health?.active_llm.provider?.toUpperCase() || 'AI'} is currently active as your #1 AI engine for scripts & insights. Click to manage AI models.`
+              }
+            >
+              <button
+                type="button"
+                onClick={() => setActiveTab('settings')}
+                className="flex w-full items-center justify-between text-slate-400 hover:text-white transition cursor-pointer"
+              >
+                <span className="inline-flex items-center gap-1">
+                  <span>{langUI === 'bn' ? 'AI মোড' : 'Mode'}</span>
+                  <HelpCircle className="h-3 w-3 opacity-60" />
+                </span>
+                <span className="font-mono text-[10px] font-bold text-[#C8FF00]">
+                  {health?.active_llm.provider === 'local_smart_demo'
+                    ? 'Built-in Smart'
+                    : health?.active_llm.provider.toUpperCase() || '...'}
+                </span>
+              </button>
+            </InfoTip>
           </div>
 
           <div className="flex items-center justify-between rounded-xl border border-slate-800 bg-[#0E1320] px-3 py-2.5">
@@ -540,34 +613,63 @@ export default function App() {
 
           <div data-tour="topbar-controls" className="flex items-center gap-2">
             {/* Global Ctrl+K Command Palette Trigger */}
-            <button
-              type="button"
-              onClick={() => setCmdOpen(true)}
-              className="hidden items-center gap-2 rounded-xl border border-slate-800 bg-[#10141F] px-3 py-1.5 text-xs font-semibold text-slate-400 transition hover:border-[#C8FF00]/50 hover:text-white md:inline-flex cursor-pointer"
-              title="Quick Jump & Actions (Ctrl+K)"
+            <InfoTip
+              side="bottom"
+              title={langUI === 'bn' ? 'কুইক সার্চ (Ctrl+K)' : 'Quick Command Search (Ctrl+K)'}
+              text={
+                langUI === 'bn'
+                  ? 'যেকোনো পেজ, ভিডিও বা অ্যাকশনে মুহূর্তেই যেতে ক্লিক করুন বা Ctrl+K চাপুন।'
+                  : 'Press Ctrl+K or click to jump instantly to any page, video, or action.'
+              }
             >
-              <Search className="h-3.5 w-3.5 text-[#C8FF00]" />
-              <span>{langUI === 'bn' ? 'কুইক সার্চ...' : 'Quick Jump...'}</span>
-              <kbd className="rounded bg-[#0A0D14] px-1.5 py-0.5 font-mono text-[9px] text-slate-400">Ctrl K</kbd>
-            </button>
+              <button
+                type="button"
+                onClick={() => setCmdOpen(true)}
+                className="hidden items-center gap-2 rounded-xl border border-slate-800 bg-[#10141F] px-3 py-1.5 text-xs font-semibold text-slate-400 transition hover:border-[#C8FF00]/50 hover:text-white md:inline-flex cursor-pointer"
+              >
+                <Search className="h-3.5 w-3.5 text-[#C8FF00]" />
+                <span>{langUI === 'bn' ? 'কুইক সার্চ...' : 'Quick Jump...'}</span>
+                <kbd className="rounded bg-[#0A0D14] px-1.5 py-0.5 font-mono text-[9px] text-slate-400">Ctrl K</kbd>
+              </button>
+            </InfoTip>
 
             {/* Quick Guide Tour Button */}
-            <button
-              onClick={() => setTourOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#C8FF00]/40 bg-[#C8FF00]/10 px-3 py-1.5 text-xs font-bold text-[#C8FF00] hover:bg-[#C8FF00]/20 cursor-pointer"
+            <InfoTip
+              side="bottom"
+              title={langUI === 'bn' ? 'স্টেপ-বাই-স্টেপ গাইড' : 'Interactive Quick Guide'}
+              text={
+                langUI === 'bn'
+                  ? 'নতুন ইউজারদের জন্য পুরো অ্যাপের সহজ ট্যুর ও কাজের ধাপ দেখুন।'
+                  : 'Open a step-by-step walkthrough explaining how the studio works.'
+              }
             >
-              <Compass className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">{langUI === 'bn' ? 'সহজ গাইড' : 'Quick Guide'}</span>
-            </button>
+              <button
+                onClick={() => setTourOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#C8FF00]/40 bg-[#C8FF00]/10 px-3 py-1.5 text-xs font-bold text-[#C8FF00] hover:bg-[#C8FF00]/20 cursor-pointer"
+              >
+                <Compass className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">{langUI === 'bn' ? 'সহজ গাইড' : 'Quick Guide'}</span>
+              </button>
+            </InfoTip>
 
             {/* Quick Settings shortcut */}
-            <button
-              onClick={() => setActiveTab('settings')}
-              className="hidden items-center gap-1.5 rounded-xl border border-slate-800 bg-[#10141F] px-3 py-1.5 text-xs font-semibold text-slate-300 hover:border-[#C8FF00]/50 hover:text-[#C8FF00] md:inline-flex cursor-pointer"
+            <InfoTip
+              side="bottom"
+              title={langUI === 'bn' ? 'কানেক্টেড অ্যাপস ও API' : 'Connected Apps & APIs'}
+              text={
+                langUI === 'bn'
+                  ? `বর্তমানে ${health?.configured_api_count ?? 0}টি সার্ভিস (AI মডেল, ভয়েস, টেলিগ্রাম ও সোশ্যাল চ্যানেল) কানেক্ট করা আছে। ম্যানেজ করতে ক্লিক করুন।`
+                  : `${health?.configured_api_count ?? 0} services (AI models, Voice, Telegram & Social channels) are currently connected. Click to manage.`
+              }
             >
-              <Sliders className="h-3.5 w-3.5 text-[#C8FF00]" />
-              {langUI === 'bn' ? 'অ্যাপস' : 'Apps'} ({health?.configured_api_count ?? 0})
-            </button>
+              <button
+                onClick={() => setActiveTab('settings')}
+                className="hidden items-center gap-1.5 rounded-xl border border-slate-800 bg-[#10141F] px-3 py-1.5 text-xs font-semibold text-slate-300 hover:border-[#C8FF00]/50 hover:text-[#C8FF00] md:inline-flex cursor-pointer"
+              >
+                <Sliders className="h-3.5 w-3.5 text-[#C8FF00]" />
+                {langUI === 'bn' ? 'অ্যাপস' : 'Apps'} ({health?.configured_api_count ?? 0})
+              </button>
+            </InfoTip>
 
             {/* Dark / Light Theme Toggle */}
             <button

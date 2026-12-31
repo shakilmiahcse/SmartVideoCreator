@@ -34,6 +34,7 @@ import { api } from '../api';
 import type { LessonItem, ReelItem } from '../types';
 import { ChartTooltip } from './ui/ChartTooltip';
 import { DetailModal } from './ui/DetailModal';
+import { InfoTip } from './ui/InfoTip';
 import { IntelligenceEvolutionHub } from './ui/IntelligenceEvolutionHub';
 import { Select2 } from './ui/Select2';
 import { PLATFORM_META, SocialBadgeIcon } from './ui/SocialIcons';
@@ -253,10 +254,50 @@ export const AnalyticsView: React.FC<Props> = ({
       {/* 2. 4 BIG GLANCEABLE KPI CARDS */}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         {[
-          { label: langUI === 'bn' ? 'মোট ভিউ' : 'Total Views', val: totals.views.toLocaleString(), sub: `${deepMetrics.hitRate}% HIT Rate`, icon: Eye, color: 'text-[#C8FF00]' },
-          { label: langUI === 'bn' ? 'মোট সেভ' : 'Total Saves', val: totals.saves.toLocaleString(), sub: `${deepMetrics.saveRate}% Save Rate`, icon: Bookmark, color: 'text-emerald-400' },
-          { label: langUI === 'bn' ? 'মোট শেয়ার' : 'Total Shares', val: totals.shares.toLocaleString(), sub: `${deepMetrics.shareRate}% Share Rate`, icon: Share2, color: 'text-sky-400' },
-          { label: langUI === 'bn' ? 'নতুন ফলোয়ার' : 'New Follows', val: `+${totals.follows.toLocaleString()}`, sub: `${deepMetrics.followRate}% Conv.`, icon: UserPlus, color: 'text-purple-400' },
+          {
+            label: langUI === 'bn' ? 'মোট ভিউ' : 'Total Views',
+            val: totals.views.toLocaleString(),
+            sub: `${deepMetrics.hitRate}% HIT Rate`,
+            tip:
+              langUI === 'bn'
+                ? 'মূল্যায়ন করা ভিডিওগুলোর মধ্যে কত শতাংশ আপনার টার্গেট ভিউ পার করে HIT হয়েছে।'
+                : 'Percentage of evaluated videos that crossed your HIT view target.',
+            icon: Eye,
+            color: 'text-[#C8FF00]',
+          },
+          {
+            label: langUI === 'bn' ? 'মোট সেভ' : 'Total Saves',
+            val: totals.saves.toLocaleString(),
+            sub: `${deepMetrics.saveRate}% Save Rate`,
+            tip:
+              langUI === 'bn'
+                ? 'মোট ভিউয়ের কত শতাংশ দর্শক ভিডিওটি পরে দেখার জন্য সেভ (Bookmark) করেছে।'
+                : 'Percentage of total viewers who saved/bookmarked your videos.',
+            icon: Bookmark,
+            color: 'text-emerald-400',
+          },
+          {
+            label: langUI === 'bn' ? 'মোট শেয়ার' : 'Total Shares',
+            val: totals.shares.toLocaleString(),
+            sub: `${deepMetrics.shareRate}% Share Rate`,
+            tip:
+              langUI === 'bn'
+                ? 'মোট ভিউয়ের কত শতাংশ দর্শক ভিডিওটি অন্যদের সাথে শেয়ার করেছে।'
+                : 'Percentage of total viewers who shared your videos with others.',
+            icon: Share2,
+            color: 'text-sky-400',
+          },
+          {
+            label: langUI === 'bn' ? 'নতুন ফলোয়ার' : 'New Follows',
+            val: `+${totals.follows.toLocaleString()}`,
+            sub: `${deepMetrics.followRate}% Conv.`,
+            tip:
+              langUI === 'bn'
+                ? 'ফলোয়ার কনভার্সন রেট: কত শতাংশ দর্শক ভিডিও দেখে আপনার পেজ/চ্যানেল ফলো করেছে।'
+                : 'Follower Conversion Rate: percentage of viewers who followed your page after watching.',
+            icon: UserPlus,
+            color: 'text-purple-400',
+          },
         ].map((m) => {
           const Icon = m.icon;
           return (
@@ -264,9 +305,11 @@ export const AnalyticsView: React.FC<Props> = ({
               <div>
                 <div className="text-[11px] font-bold uppercase text-slate-400">{m.label}</div>
                 <div className="mt-1 font-mono text-2xl font-extrabold text-white">{m.val}</div>
-                <div className="mt-1 inline-flex items-center gap-1 rounded-md bg-[#0A0D14] px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-400">
-                  <Percent className="h-2.5 w-2.5" /> {m.sub}
-                </div>
+                <InfoTip side="bottom" text={m.tip}>
+                  <div className="mt-1 inline-flex items-center gap-1 rounded-md bg-[#0A0D14] px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-400 cursor-help">
+                    <Percent className="h-2.5 w-2.5" /> {m.sub}
+                  </div>
+                </InfoTip>
               </div>
               <div className="rounded-xl border border-slate-800 bg-slate-900 p-2.5">
                 <Icon className={`h-5 w-5 ${m.color}`} />
@@ -455,13 +498,24 @@ export const AnalyticsView: React.FC<Props> = ({
             </span>
             <ArrowUpRight className="h-4 w-4 text-slate-500 group-hover:text-emerald-400" />
           </div>
-          <div className="flex items-center justify-between rounded-xl border border-slate-800 bg-[#0A0D14] px-3 py-2.5 text-[11px]">
-            <span className="inline-flex items-center gap-1 font-extrabold text-emerald-400">
-              <Flame className="h-3.5 w-3.5" /> HIT → 3 Hooks
-            </span>
-            <span className="text-slate-600">|</span>
-            <span className="font-bold text-rose-400">LOW → 1 Rule</span>
-          </div>
+          <InfoTip
+            side="top"
+            block
+            title={langUI === 'bn' ? '+৩ দিন অটো লার্নিং রুল' : '+3 Day Auto-Learning Formula'}
+            text={
+              langUI === 'bn'
+                ? 'ভিডিও হিট (HIT) হলে AI ওই স্টাইলে ৩টি নতুন ভাইরাল হুক বানায়; আর কম ভিউ (LOW) হলে পরের ভিডিওর জন্য ১টি সংশোধনী রুল সেভ করে।'
+                : 'When a video is a HIT, AI crafts 3 new sibling hooks in that winning style; when LOW, AI saves 1 improvement rule for future videos.'
+            }
+          >
+            <div className="flex w-full items-center justify-between rounded-xl border border-slate-800 bg-[#0A0D14] px-3 py-2.5 text-[11px]">
+              <span className="inline-flex items-center gap-1 font-extrabold text-emerald-400">
+                <Flame className="h-3.5 w-3.5" /> HIT → 3 Hooks
+              </span>
+              <span className="text-slate-600">|</span>
+              <span className="font-bold text-rose-400">LOW → 1 Rule</span>
+            </div>
+          </InfoTip>
           <span className="text-[10.5px] font-bold text-[#C8FF00] group-hover:underline">
             {langUI === 'bn' ? 'স্কোর টেস্ট →' : 'Run test →'}
           </span>
