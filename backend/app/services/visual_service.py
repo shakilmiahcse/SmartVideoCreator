@@ -417,6 +417,71 @@ def _draw_top_handle(
     draw.text((x1 + 42, 82), clean, font=f_handle, fill=txt_c)
 
 
+_POSTER_ACCENTS: List[Tuple[int, int, int]] = [
+    (37, 99, 235),    # Electric Cobalt
+    (234, 88, 12),    # Warm Editorial Coral
+    (5, 150, 105),    # Crisp Emerald
+    (124, 58, 237),   # Royal Violet
+    (225, 29, 72),    # Crimson Studio
+    (101, 163, 13),   # Vivid Lime
+]
+
+
+def _pick_video_accent(seed_text: str, user_accent: Tuple[int, int, int], is_light: bool) -> Tuple[int, int, int]:
+    """Varies per-video primary accent so adjacent reels in the gallery NEVER look like clones."""
+    digest = int(hashlib.md5((seed_text or "video").encode("utf-8", errors="ignore")).hexdigest()[:8], 16)
+    palette = _POSTER_ACCENTS + [user_accent]
+    picked = palette[digest % len(palette)]
+    if is_light:
+        # Ensure high saturation & contrast on bright white/ivory backgrounds
+        r, g, b = picked
+        if (r * 0.299 + g * 0.587 + b * 0.114) > 175:
+            return (max(20, int(r * 0.48)), max(40, int(g * 0.55)), max(15, int(b * 0.45)))
+    return picked
+
+
+def _choose_video_motifs(topic_seed: str, style: str) -> List[str]:
+    """Chooses 5 distinct, topic-aware visual illustrations per video (ZERO repetitive lightning bolt!)."""
+    low = (topic_seed or "").lower()
+    primary = ""
+    if any(k in low for k in ("hospital", "lab", "clinic", "patient", "diagnostic", "medical", "রোগী", "ল্যাব", "হাসপাতাল", "ডায়াগনস্টিক", "ক্লিনিক")):
+        primary = "lab_medical_ui"
+    elif any(k in low for k in ("stock", "pos", "inventory", "godown", "showroom", "retail", "barcode", "mobile", "শোরুম", "স্টক", "গোডাউন", "পজ", "মোবাইল", "দোকান")):
+        primary = "phone_pos_ui"
+    elif any(k in low for k in ("payroll", "salary", "hr", "hrm", "attendance", "employee", "বেতন", "হাজিরা", "উপস্থিতি", "কর্মী")):
+        primary = "checklist_shield"
+    elif any(k in low for k in ("telegram", "whatsapp", "dm", "chat", "message", "comment", "টেলিগ্রাম", "মেসেজ", "চ্যাট", "রিপ্লাই")):
+        primary = "chat_automation_ui"
+    elif any(k in low for k in ("growth", "sales", "revenue", "views", "viral", "reach", "গ্রোথ", "বিক্রি", "আয়", "সেলস")):
+        primary = "growth_bars_curve"
+    elif any(k in low for k in ("erp", "crm", "software", "dashboard", "billing", "automation", "ai", "সফটওয়্যার", "অটোমেশন", "বিলিং", "এআই")):
+        primary = "dashboard_analytics"
+
+    all_motifs = [
+        "phone_pos_ui",
+        "dashboard_analytics",
+        "before_after_cards",
+        "pipeline_flow",
+        "growth_bars_curve",
+        "chat_automation_ui",
+        "checklist_shield",
+        "timeline_roadmap",
+        "lab_medical_ui",
+        "spotlight_cta_ring",
+    ]
+    digest = int(hashlib.md5(f"{topic_seed}:{style}".encode("utf-8", errors="ignore")).hexdigest()[:8], 16)
+    rotated = all_motifs[digest % len(all_motifs):] + all_motifs[:digest % len(all_motifs)]
+    chosen: List[str] = []
+    if primary:
+        chosen.append(primary)
+    for m in rotated:
+        if m not in chosen:
+            chosen.append(m)
+        if len(chosen) >= 5:
+            break
+    return chosen
+
+
 def _draw_scene_visual_stage(
     draw: ImageDraw.ImageDraw,
     style: str,
@@ -426,128 +491,198 @@ def _draw_scene_visual_stage(
     stage_box: Tuple[int, int, int, int],
     metric_badge: str,
     language: str,
+    topic_seed: str = "",
+    motif_override: str = "",
 ) -> None:
-    """
-    Draws genuinely distinct, story-driven vector graphics per scene (0..4) tailored to the selected style!
-    Scene 0 = Attention Hook Spotlight
-    Scene 1 = Before vs After Friction Comparison
-    Scene 2 = 3-Step Connected Workflow Architecture
-    Scene 3 = Rising KPI Growth Curve & Bar Chart
-    Scene 4 = Brand Spotlight & Engagement Spark
-    """
+    """Draws 10 genuinely distinct, topic-aware editorial illustrations (zero identical templates!)."""
     x1, y1, x2, y2 = stage_box
     cx = (x1 + x2) // 2
     cy = (y1 + y2) // 2
     orb_a = theme["orb_a"]
     orb_b = theme["orb_b"]
+    is_light = bool(theme.get("is_light"))
     slot = scene_idx % 5
 
-    # Mascot Cats: 5 DISTINCT expressive poses/moods across scenes (never the same frozen cat!)
+    # Mascot Cats: 5 DISTINCT expressive poses/moods across scenes
     if style == "cats":
-        # Draw backdrop glow circle
         draw.ellipse((cx - 125, cy - 125, cx + 125, cy + 125), fill=(*orb_a, 32), outline=(*accent, 90), width=3)
-        # Ears
         draw.polygon([(cx - 86, cy - 42), (cx - 64, cy - 126), (cx - 14, cy - 78)], fill=(30, 38, 56, 255), outline=(*accent, 255), width=5)
         draw.polygon([(cx + 86, cy - 42), (cx + 64, cy - 126), (cx + 14, cy - 78)], fill=(30, 38, 56, 255), outline=(*accent, 255), width=5)
-        # Head
         draw.ellipse((cx - 98, cy - 82, cx + 98, cy + 94), fill=(26, 34, 52, 255), outline=(245, 248, 255, 245), width=5)
         if slot == 0:
-            # Surprised / Alert Hook Cat + Exclamation badge
             draw.ellipse((cx - 46, cy - 26, cx - 18, cy + 2), fill=(*accent, 255))
             draw.ellipse((cx + 18, cy - 26, cx + 46, cy + 2), fill=(*accent, 255))
             draw.ellipse((cx - 16, cy + 22, cx + 16, cy + 52), outline=(255, 255, 255, 240), width=4)
-            draw.rounded_rectangle((cx + 128, cy - 95, cx + 184, cy - 25), radius=16, fill=(*accent, 255))
-            draw.text((cx + 149, cy - 86), "!", font=_load_font(46, bold=True, language="en"), fill=(10, 14, 20, 255))
         elif slot == 1:
-            # Thinking / Problem-Solving Cat (tilted brows + question cloud)
             draw.line([(cx - 52, cy - 28), (cx - 16, cy - 18)], fill=(251, 146, 60, 255), width=6)
             draw.line([(cx + 16, cy - 18), (cx + 52, cy - 28)], fill=(251, 146, 60, 255), width=6)
             draw.ellipse((cx - 42, cy - 12, cx - 22, cy + 8), fill=(255, 255, 255, 240))
             draw.ellipse((cx + 22, cy - 12, cx + 42, cy + 8), fill=(255, 255, 255, 240))
-            draw.line([(cx - 24, cy + 36), (cx + 24, cy + 30)], fill=(255, 255, 255, 220), width=5)
-            draw.ellipse((cx + 122, cy - 108, cx + 196, cy - 34), fill=(244, 63, 94, 230))
-            draw.text((cx + 146, cy - 98), "?", font=_load_font(46, bold=True, language="en"), fill=(255, 255, 255, 255))
-        elif slot == 2:
-            # Eureka Smart Solution Cat (glasses + glowing lightbulb)
-            draw.rounded_rectangle((cx - 64, cy - 28, cx - 8, cy + 16), radius=12, outline=(*orb_a, 255), width=5)
-            draw.rounded_rectangle((cx + 8, cy - 28, cx + 64, cy + 16), radius=12, outline=(*orb_a, 255), width=5)
-            draw.line([(cx - 8, cy - 6), (cx + 8, cy - 6)], fill=(*orb_a, 255), width=5)
-            draw.ellipse((cx - 42, cy - 12, cx - 26, cy + 4), fill=(*accent, 255))
-            draw.ellipse((cx + 26, cy - 12, cx + 42, cy + 4), fill=(*accent, 255))
-            draw.arc((cx - 26, cy + 18, cx + 26, cy + 52), start=15, end=165, fill=(*accent, 255), width=5)
-            # Glowing bulb right side
-            draw.ellipse((cx + 126, cy - 92, cx + 188, cy - 30), fill=(*accent, 235))
-            draw.rectangle((cx + 144, cy - 32, cx + 170, cy - 14), fill=(180, 195, 215, 255))
-        elif slot == 3:
-            # Happy Winning Cat (happy arc eyes + upward trend spark)
+        else:
             draw.arc((cx - 56, cy - 28, cx - 12, cy + 14), start=195, end=345, fill=(*accent, 255), width=6)
             draw.arc((cx + 12, cy - 28, cx + 56, cy + 14), start=195, end=345, fill=(*accent, 255), width=6)
             draw.arc((cx - 28, cy + 16, cx + 28, cy + 54), start=10, end=170, fill=(255, 255, 255, 255), width=5)
-            # Rising chart bars beside cat
-            for bi, bh in enumerate((44, 72, 114)):
-                bx = cx + 126 + bi * 28
-                draw.rounded_rectangle((bx, cy + 55 - bh, bx + 20, cy + 55), radius=5, fill=(*accent, 255) if bi == 2 else (*orb_a, 210))
-        else:
-            # Confident Star / CTA Cat (star sparkle + checkmark badge)
-            draw.ellipse((cx - 44, cy - 20, cx - 20, cy + 4), fill=(*accent, 255))
-            draw.ellipse((cx + 20, cy - 20, cx + 44, cy + 4), fill=(*accent, 255))
-            draw.arc((cx - 28, cy + 18, cx + 28, cy + 54), start=10, end=170, fill=(*accent, 255), width=5)
-            draw.ellipse((cx + 124, cy - 86, cx + 194, cy - 16), fill=(16, 185, 129, 255))
-            draw.line([(cx + 142, cy - 50), (cx + 154, cy - 36), (cx + 176, cy - 66)], fill=(255, 255, 255, 255), width=7)
-        # Whiskers
         for wy in (14, 34):
             draw.line([(cx - 134, cy + wy - 4), (cx - 88, cy + wy)], fill=(180, 195, 220, 175), width=3)
             draw.line([(cx + 88, cy + wy), (cx + 134, cy + wy - 4)], fill=(180, 195, 220, 175), width=3)
         return
 
-    # For Motion Cards / Blocky 3D / Stick Figures / Linocut: render 5 DISTINCT Story Infographics per scene!
-    if slot == 0:
-        # SCENE 1 (HOOK): Glowing Concentric Radar + Focal Energy Pulse
-        for rad, alp in ((145, 35), (105, 65), (68, 120)):
-            draw.ellipse((cx - rad, cy - rad, cx + rad, cy + rad), outline=(*accent, alp), width=4)
-        draw.ellipse((cx - 58, cy - 58, cx + 58, cy + 58), fill=(*accent, 240))
-        # Bold Play/Lightning Bolt icon inside center ring
-        bolt = [(cx + 8, cy - 34), (cx - 24, cy + 4), (cx - 2, cy + 4), (cx - 10, cy + 36), (cx + 26, cy - 4), (cx + 4, cy - 4)]
-        draw.polygon(bolt, fill=(10, 14, 20, 255))
-        # Satellite data pills left & right (dark glass fill matching theme)
-        _draw_rounded_rect(draw, (x1 + 36, cy - 34, cx - 165, cy + 34), radius=18, fill=theme["panel_bg"], outline=(*orb_a, 195), width=2)
-        draw.line([(cx - 165, cy), (cx - 108, cy)], fill=(*orb_a, 195), width=3)
-        _draw_rounded_rect(draw, (cx + 165, cy - 34, x2 - 36, cy + 34), radius=18, fill=theme["panel_bg"], outline=(*orb_b, 195), width=2)
-        draw.line([(cx + 108, cy), (cx + 165, cy)], fill=(*orb_b, 195), width=3)
-        f_mini = _load_font(26, bold=True, language="en")
-        draw.text((x1 + 66, cy - 16), "01", font=f_mini, fill=(*orb_a, 255))
-        draw.text((cx + 195, cy - 16), "2s", font=f_mini, fill=(*orb_b, 255))
+    motifs = _choose_video_motifs(topic_seed or metric_badge, style)
+    motif = motif_override or motifs[slot % len(motifs)]
+    surf = (255, 255, 255, 248) if is_light else (16, 24, 42, 244)
+    surf2 = (241, 245, 252, 250) if is_light else (24, 35, 58, 245)
+    ink = theme["ink"]
+    muted = theme["muted"]
+    border_soft = (15, 23, 42, 34) if is_light else (255, 255, 255, 45)
+    f_sm = _load_font(23, bold=True, language="en")
+    f_xs = _load_font(19, bold=True, language="en")
 
-    elif slot == 1:
-        # SCENE 2 (PROBLEM / BEFORE VS AFTER): Dual Contrast Bars (Dark Rose vs Dark Emerald Cards with Crisp Bars)
-        left_box = (x1 + 36, y1 + 34, cx - 22, y2 - 34)
-        right_box = (cx + 22, y1 + 34, x2 - 36, y2 - 34)
-        _draw_rounded_rect(draw, left_box, radius=24, fill=(46, 18, 30, 245), outline=(244, 63, 94, 210), width=3)
-        _draw_rounded_rect(draw, right_box, radius=24, fill=(12, 42, 36, 245), outline=(*accent, 215), width=3)
-        f_sm = _load_font(26, bold=True, language="en")
-        draw.text((left_box[0] + 28, left_box[1] + 24), "BEFORE", font=f_sm, fill=(251, 113, 133, 255))
-        draw.text((right_box[0] + 28, right_box[1] + 24), "SMART WAY", font=f_sm, fill=(*accent, 255))
-        # Red chaotic bars (clear contrast on dark rose card)
-        for i, bw in enumerate((205, 135, 245)):
-            by = left_box[1] + 92 + i * 58
-            draw.rounded_rectangle((left_box[0] + 28, by, left_box[2] - 28, by + 26), radius=10, fill=(28, 12, 20, 255))
-            draw.rounded_rectangle((left_box[0] + 28, by, min(left_box[2] - 28, left_box[0] + 28 + bw), by + 26), radius=10, fill=(244, 63, 94, 255))
-        # Emerald/Lime sleek aligned progress bars
-        for i, bw in enumerate((250, 285, 315)):
-            by = right_box[1] + 92 + i * 58
-            draw.rounded_rectangle((right_box[0] + 28, by, right_box[2] - 28, by + 26), radius=10, fill=(8, 24, 22, 255))
-            draw.rounded_rectangle((right_box[0] + 28, by, min(right_box[2] - 28, right_box[0] + 28 + bw), by + 26), radius=10, fill=(*accent, 255) if i == 2 else (16, 185, 129, 255))
+    if motif == "phone_pos_ui":
+        # Sleek Smartphone App / Live POS & Stock UI Mockup
+        pw, ph = 240, min(335, y2 - y1 - 16)
+        px1, py1 = cx - pw // 2, cy - ph // 2
+        px2, py2 = px1 + pw, py1 + ph
+        # Floating side KPI chips
+        _draw_rounded_rect(draw, (x1 + 26, cy - 88, px1 - 24, cy - 16), radius=18, fill=surf, outline=(*accent, 180), width=2)
+        draw.text((x1 + 46, cy - 66), "LIVE POS", font=f_xs, fill=(*accent, 255))
+        _draw_rounded_rect(draw, (px2 + 24, cy + 12, x2 - 26, cy + 84), radius=18, fill=surf, outline=(*orb_a, 180), width=2)
+        draw.text((px2 + 44, cy + 34), "SYNC 100%", font=f_xs, fill=(*orb_a, 255))
+        # Phone frame
+        _draw_rounded_rect(draw, (px1, py1, px2, py2), radius=34, fill=(15, 23, 42, 255) if is_light else (8, 12, 22, 255), outline=(*accent, 220), width=4)
+        _draw_rounded_rect(draw, (px1 + 12, py1 + 14, px2 - 12, py2 - 14), radius=24, fill=surf)
+        draw.rounded_rectangle((cx - 32, py1 + 22, cx + 32, py1 + 30), radius=4, fill=border_soft)
+        # Screen header stat
+        _draw_rounded_rect(draw, (px1 + 24, py1 + 46, px2 - 24, py1 + 116), radius=16, fill=(*accent, 235))
+        draw.text((px1 + 40, py1 + 66), "STOCK OK ✓", font=f_sm, fill=(255, 255, 255, 255) if is_light else (10, 14, 20, 255))
+        # Mini live stock bars inside phone
+        for bi, pct in enumerate((0.82, 0.64, 0.94)):
+            ry = py1 + 136 + bi * 46
+            draw.rounded_rectangle((px1 + 26, ry, px2 - 26, ry + 14), radius=6, fill=surf2)
+            draw.rounded_rectangle((px1 + 26, ry, px1 + 26 + int((pw - 52) * pct), ry + 14), radius=6, fill=(*orb_a, 240) if bi != 2 else (*accent, 255))
+            draw.rounded_rectangle((px1 + 26, ry + 20, px1 + 110, ry + 28), radius=4, fill=border_soft)
 
-    elif slot == 2:
-        # SCENE 3 (SOLUTION / 3-STEP WORKFLOW): 3 Connected Glowing Isometric / Node Blocks
+    elif motif == "lab_medical_ui":
+        # Clean Hospital / Diagnostic Lab Report Card + Heartbeat Pulse Wave
+        card = (x1 + 72, y1 + 24, x2 - 72, y2 - 24)
+        _draw_rounded_rect(draw, card, radius=28, fill=surf, outline=(*accent, 200), width=3)
+        # Medical cross badge top-left
+        mx, my = card[0] + 64, card[1] + 64
+        draw.ellipse((mx - 36, my - 36, mx + 36, my + 36), fill=(*accent, 235))
+        draw.rectangle((mx - 8, my - 22, mx + 8, my + 22), fill=(255, 255, 255, 255))
+        draw.rectangle((mx - 22, my - 8, mx + 22, my + 8), fill=(255, 255, 255, 255))
+        draw.text((card[0] + 122, card[1] + 42), "LAB REPORT READY", font=f_sm, fill=ink)
+        draw.text((card[0] + 122, card[1] + 74), "AUTO-BILLING & SMS", font=f_xs, fill=muted)
+        # Crisp ECG / Pulse waveform across center
+        py_mid = cy + 16
+        pts = [
+            (card[0] + 38, py_mid),
+            (card[0] + 170, py_mid),
+            (card[0] + 205, py_mid - 28),
+            (card[0] + 235, py_mid + 34),
+            (card[0] + 275, py_mid - 74),
+            (card[0] + 318, py_mid + 52),
+            (card[0] + 356, py_mid - 20),
+            (card[0] + 390, py_mid),
+            (card[2] - 38, py_mid),
+        ]
+        draw.line(pts, fill=(*accent, 255), width=7)
+        # Bottom status pills (high contrast on both Light & Dark!)
+        _draw_rounded_rect(draw, (card[0] + 36, card[3] - 68, card[0] + 275, card[3] - 22), radius=14, fill=(236, 253, 245, 255) if is_light else (16, 185, 129, 45), outline=(16, 185, 129, 220), width=2)
+        draw.text((card[0] + 58, card[3] - 56), "0 QUEUE DELAY", font=f_xs, fill=(6, 95, 70, 255) if is_light else (110, 231, 183, 255))
+        _draw_rounded_rect(draw, (card[2] - 245, card[3] - 68, card[2] - 36, card[3] - 22), radius=14, fill=(239, 246, 255, 255) if is_light else (*orb_a, 45), outline=(*accent, 220), width=2)
+        draw.text((card[2] - 216, card[3] - 56), "DIGITAL PDF", font=f_xs, fill=(30, 58, 138, 255) if is_light else (224, 242, 254, 255))
+
+    elif motif == "dashboard_analytics":
+        # Multi-Widget Executive SaaS / ERP Dashboard
+        board = (x1 + 56, y1 + 18, x2 - 56, y2 - 18)
+        _draw_rounded_rect(draw, board, radius=26, fill=surf, outline=border_soft, width=3)
+        # Window dots top-left
+        for di, dc in enumerate(((244, 63, 94), (245, 158, 11), (16, 185, 129))):
+            draw.ellipse((board[0] + 24 + di * 22, board[1] + 20, board[0] + 36 + di * 22, board[1] + 32), fill=(*dc, 230))
+        # Left circular KPI donut
+        dcx, dcy = board[0] + 150, cy + 16
+        draw.ellipse((dcx - 84, dcy - 84, dcx + 84, dcy + 84), outline=surf2, width=18)
+        draw.arc((dcx - 84, dcy - 84, dcx + 84, dcy + 84), start=-90, end=195, fill=(*accent, 255), width=18)
+        draw.text((dcx - 36, dcy - 16), "94%", font=_load_font(34, bold=True, language="en"), fill=ink)
+        # Right 3 stacked live module tiles
+        tx1, tx2 = board[0] + 275, board[2] - 30
+        for ti, (lbl, col, pct) in enumerate((("SALES & POS", accent, 0.88), ("INVENTORY", orb_a, 0.72), ("REPORTS", orb_b, 0.95))):
+            ty1 = board[1] + 58 + ti * 82
+            _draw_rounded_rect(draw, (tx1, ty1, tx2, ty1 + 66), radius=16, fill=surf2, outline=(*col, 140), width=2)
+            draw.text((tx1 + 18, ty1 + 10), lbl, font=f_xs, fill=ink)
+            draw.rounded_rectangle((tx1 + 18, ty1 + 40, tx2 - 18, ty1 + 52), radius=6, fill=border_soft)
+            draw.rounded_rectangle((tx1 + 18, ty1 + 40, tx1 + 18 + int((tx2 - tx1 - 36) * pct), ty1 + 52), radius=6, fill=(*col, 240))
+
+    elif motif == "chat_automation_ui":
+        # Clean Auto-Reply Chat Bubbles UI (WhatsApp / Messenger / Telegram)
+        bx1, bx2 = x1 + 64, x2 - 64
+        # Incoming customer bubble (left)
+        _draw_rounded_rect(draw, (bx1, y1 + 26, bx1 + 470, y1 + 114), radius=24, fill=surf, outline=border_soft, width=2)
+        draw.ellipse((bx1 + 20, y1 + 46, bx1 + 64, y1 + 90), fill=(*orb_a, 220))
+        draw.text((bx1 + 82, y1 + 46), "CUSTOMER INQUIRY", font=f_xs, fill=muted)
+        draw.rounded_rectangle((bx1 + 82, y1 + 76, bx1 + 390, y1 + 92), radius=8, fill=border_soft)
+        # Outgoing instant AI reply bubble (right)
+        _draw_rounded_rect(draw, (bx2 - 500, y1 + 138, bx2, y1 + 236), radius=24, fill=(*accent, 235))
+        r_txt = (255, 255, 255, 255) if is_light else (10, 14, 20, 255)
+        draw.text((bx2 - 472, y1 + 158), "AUTO-REPLY SENT IN 2s ✓", font=f_sm, fill=r_txt)
+        draw.rounded_rectangle((bx2 - 472, y1 + 198, bx2 - 110, y1 + 212), radius=7, fill=(255, 255, 255, 115) if is_light else (10, 14, 20, 95))
+        # Bottom conversion badge
+        _draw_rounded_rect(draw, (cx - 175, y2 - 62, cx + 175, y2 - 14), radius=22, fill=surf, outline=(16, 185, 129, 210), width=2)
+        draw.text((cx - 135, y2 - 50), "24/7 ZERO MISSED LEADS", font=f_xs, fill=(5, 150, 105, 255) if is_light else (52, 211, 153, 255))
+
+    elif motif == "checklist_shield":
+        # Clean 3-Row Smart Audit / Payroll Checklist Card
+        card = (x1 + 72, y1 + 20, x2 - 72, y2 - 20)
+        _draw_rounded_rect(draw, card, radius=26, fill=surf, outline=(*accent, 180), width=3)
+        rows = [("01 · AUTO ATTENDANCE", 0.96), ("02 · ZERO MANUAL ERROR", 0.89), ("03 · 1-CLICK REPORT", 1.0)]
+        for ri, (label_txt, pct) in enumerate(rows):
+            ry = card[1] + 34 + ri * 92
+            _draw_rounded_rect(draw, (card[0] + 28, ry, card[2] - 28, ry + 72), radius=18, fill=surf2, outline=border_soft, width=2)
+            draw.ellipse((card[0] + 46, ry + 16, card[0] + 86, ry + 56), fill=(16, 185, 129, 240))
+            draw.line([(card[0] + 56, ry + 36), (card[0] + 64, ry + 45), (card[0] + 77, ry + 26)], fill=(255, 255, 255, 255), width=5)
+            draw.text((card[0] + 106, ry + 12), label_txt, font=f_xs, fill=ink)
+            draw.rounded_rectangle((card[0] + 106, ry + 44, card[2] - 54, ry + 56), radius=6, fill=border_soft)
+            draw.rounded_rectangle((card[0] + 106, ry + 44, card[0] + 106 + int((card[2] - card[0] - 160) * pct), ry + 56), radius=6, fill=(*accent, 235))
+
+    elif motif == "timeline_roadmap":
+        # Clean Stepped 3-Milestone Roadmap
+        y_line = cy
+        xs = [x1 + 135, cx, x2 - 135]
+        draw.line([(xs[0], y_line), (xs[2], y_line)], fill=(*accent, 190), width=8)
+        cols = [orb_a, accent, orb_b]
+        tags = ["STEP 1", "STEP 2", "RESULT"]
+        for i, nx in enumerate(xs):
+            dy = -34 if i % 2 == 0 else 34
+            _draw_rounded_rect(draw, (nx - 108, y_line + dy - 44, nx + 108, y_line + dy + 44), radius=20, fill=surf, outline=(*cols[i], 220), width=3)
+            draw.ellipse((nx - 24, y_line - 24, nx + 24, y_line + 24), fill=(*cols[i], 255))
+            draw.text((nx - 9, y_line - 15), str(i + 1), font=f_sm, fill=(255, 255, 255, 255) if is_light else (10, 14, 20, 255))
+            draw.text((nx - 56, y_line + dy - 14), tags[i], font=f_sm, fill=ink)
+
+    elif motif == "before_after_cards":
+        left_box = (x1 + 36, y1 + 30, cx - 22, y2 - 30)
+        right_box = (cx + 22, y1 + 30, x2 - 36, y2 - 30)
+        l_bg = (255, 241, 242, 248) if is_light else (46, 18, 30, 245)
+        r_bg = (236, 253, 245, 248) if is_light else (12, 42, 36, 245)
+        _draw_rounded_rect(draw, left_box, radius=24, fill=l_bg, outline=(244, 63, 94, 210), width=3)
+        _draw_rounded_rect(draw, right_box, radius=24, fill=r_bg, outline=(16, 185, 129, 215), width=3)
+        draw.text((left_box[0] + 28, left_box[1] + 24), "OLD WAY ✕", font=f_sm, fill=(225, 29, 72, 255) if is_light else (251, 113, 133, 255))
+        draw.text((right_box[0] + 28, right_box[1] + 24), "SMART WAY ✓", font=f_sm, fill=(5, 150, 105, 255) if is_light else (52, 211, 153, 255))
+        for i, bw in enumerate((195, 125, 235)):
+            by = left_box[1] + 88 + i * 56
+            draw.rounded_rectangle((left_box[0] + 28, by, left_box[2] - 28, by + 24), radius=10, fill=(254, 205, 211, 255) if is_light else (28, 12, 20, 255))
+            draw.rounded_rectangle((left_box[0] + 28, by, min(left_box[2] - 28, left_box[0] + 28 + bw), by + 24), radius=10, fill=(244, 63, 94, 255))
+        for i, bw in enumerate((245, 280, 315)):
+            by = right_box[1] + 88 + i * 56
+            draw.rounded_rectangle((right_box[0] + 28, by, right_box[2] - 28, by + 24), radius=10, fill=(167, 243, 208, 255) if is_light else (8, 24, 22, 255))
+            draw.rounded_rectangle((right_box[0] + 28, by, min(right_box[2] - 28, right_box[0] + 28 + bw), by + 24), radius=10, fill=(16, 185, 129, 255))
+
+    elif motif == "pipeline_flow":
         node_xs = [cx - 245, cx, cx + 245]
         node_colors = [orb_a, accent, orb_b]
-        # Connecting glowing flow line
-        draw.line([(node_xs[0] + 55, cy), (node_xs[2] - 55, cy)], fill=(255, 255, 255, 90), width=6)
+        draw.line([(node_xs[0] + 55, cy), (node_xs[2] - 55, cy)], fill=border_soft, width=6)
         for i, nx in enumerate(node_xs):
             nc = node_colors[i]
             if style == "blocky_3d":
-                # 3D isometric cube per step
                 top = [(nx, cy - 66), (nx + 64, cy - 30), (nx, cy + 6), (nx - 64, cy - 30)]
                 left = [(nx - 64, cy - 30), (nx, cy + 6), (nx, cy + 72), (nx - 64, cy + 36)]
                 right = [(nx + 64, cy - 30), (nx, cy + 6), (nx, cy + 72), (nx + 64, cy + 36)]
@@ -555,25 +690,24 @@ def _draw_scene_visual_stage(
                 draw.polygon(left, fill=(max(0, nc[0] - 48), max(0, nc[1] - 48), max(0, nc[2] - 48), 255))
                 draw.polygon(right, fill=(max(0, nc[0] - 90), max(0, nc[1] - 90), max(0, nc[2] - 90), 255))
             else:
-                _draw_rounded_rect(draw, (nx - 68, cy - 68, nx + 68, cy + 68), radius=26, fill=(14, 22, 38, 240), outline=(*nc, 240), width=4)
+                _draw_rounded_rect(draw, (nx - 68, cy - 68, nx + 68, cy + 68), radius=26, fill=surf, outline=(*nc, 240), width=4)
                 f_num = _load_font(44, bold=True, language="en")
                 draw.text((nx - 24, cy - 28), f"0{i + 1}", font=f_num, fill=(*nc, 255))
             if i < 2:
                 ax = (node_xs[i] + node_xs[i + 1]) // 2
                 draw.polygon([(ax - 10, cy - 12), (ax + 12, cy), (ax - 10, cy + 12)], fill=(*accent, 255))
 
-    elif slot == 3:
-        # SCENE 4 (PROOF / GROWTH): Rising Bars + Glowing Smooth Growth Curve
-        heights = [75, 110, 96, 155, 220]
+    elif motif == "growth_bars_curve":
+        heights = [75, 112, 98, 162, 224]
         bar_w = 64
         gap = 34
         start_x = cx - ((len(heights) * bar_w + (len(heights) - 1) * gap) // 2)
-        base_y = y2 - 52
+        base_y = y2 - 48
         curve_pts: List[Tuple[int, int]] = []
         for i, bh in enumerate(heights):
             bx = start_x + i * (bar_w + gap)
             is_top = i == len(heights) - 1
-            fc = (*accent, 255) if is_top else (*orb_a, 145) if i == 3 else (75, 92, 120, 175)
+            fc = (*accent, 255) if is_top else (*orb_a, 165) if i == 3 else ((148, 163, 184, 165) if is_light else (75, 92, 120, 175))
             draw.rounded_rectangle((bx, base_y - bh, bx + bar_w, base_y), radius=14, fill=fc)
             curve_pts.append((bx + bar_w // 2, base_y - bh - 18))
         draw.line(curve_pts, fill=(*accent, 255), width=6)
@@ -581,10 +715,11 @@ def _draw_scene_visual_stage(
             draw.ellipse((px - 8, py - 8, px + 8, py + 8), fill=(255, 255, 255, 255), outline=(*accent, 255), width=3)
 
     else:
-        # SCENE 5 (CTA / BRAND SPOTLIGHT): Clean Geometric Spotlight Checkmark Ring
-        draw.ellipse((cx - 122, cy - 122, cx + 122, cy + 122), fill=theme["panel_bg"], outline=(*accent, 210), width=4)
-        draw.ellipse((cx - 76, cy - 76, cx + 76, cy + 76), fill=(*accent, 250))
-        draw.line([(cx - 32, cy + 2), (cx - 6, cy + 30), (cx + 38, cy - 26)], fill=(10, 14, 20, 255), width=12)
+        # Clean Spotlight Target Ring + Crisp Checkmark
+        draw.ellipse((cx - 118, cy - 118, cx + 118, cy + 118), fill=surf, outline=(*accent, 210), width=4)
+        draw.ellipse((cx - 72, cy - 72, cx + 72, cy + 72), fill=(*accent, 245))
+        chk_c = (255, 255, 255, 255) if is_light else (10, 14, 20, 255)
+        draw.line([(cx - 30, cy + 2), (cx - 6, cy + 28), (cx + 36, cy - 24)], fill=chk_c, width=11)
 
 
 def _apply_vertical_vignette(base_img: Image.Image) -> Image.Image:
@@ -898,15 +1033,16 @@ async def render_scene_frame(
         img.convert("RGB").save(out_path, "PNG", optimize=True)
         return {"scene": scene_idx + 1, "source": rendered_source, "path": str(out_path)}
 
-    # 2. DYNAMIC MULTI-THEME EDITORIAL ENGINE (7 BRIGHT LIGHT & DARK THEMES · 5 LAYOUTS!)
+    # 2. DYNAMIC MULTI-THEME EDITORIAL ENGINE (7 BRIGHT LIGHT & DARK THEMES · 5 PERMUTED LAYOUTS · 10 TOPIC MOTIFS!)
     theme_mode = (settings.get("video_theme_mode") or "auto_mix").strip().lower()
     theme = _pick_video_theme(reel_title, style, scene_idx, theme_mode=theme_mode)
     is_light_theme = bool(theme.get("is_light"))
-    accent_ink = theme.get("accent_ink") or (*accent, 255)
-    img = _create_cinematic_backdrop(theme, accent, scene_idx)
+    video_accent = _pick_video_accent(reel_title, accent, is_light=is_light_theme)
+    accent_ink = (*video_accent, 255)
+    img = _create_cinematic_backdrop(theme, video_accent, scene_idx)
     draw = ImageDraw.Draw(img, "RGBA")
 
-    _draw_top_handle(draw, handle, accent, is_light=is_light_theme)
+    _draw_top_handle(draw, handle, video_accent, is_light=is_light_theme)
 
     # Top subtle series eyebrow
     title_str = reel_title.upper() if eff_lang == "en" else reel_title
@@ -919,7 +1055,10 @@ async def render_scene_frame(
         draw.text(((W - lw) // 2, ty), line, font=f_eyebrow, fill=theme["muted"])
         ty += 46
 
-    slot = scene_idx % 5
+    # Rotate starting layout per video so videos don't all share identical Scene 1 -> Scene 5 choreography!
+    layout_offset = int(hashlib.md5((reel_title or "reel").encode("utf-8", errors="ignore")).hexdigest()[:6], 16) % 5
+    slot = (scene_idx + layout_offset) % 5
+    topic_seed_str = f"{reel_title} {headline} {step_label}"
     f_hero_big = _load_font(62, bold=True, language=eff_lang, text=headline)
 
     # Step & Metric floating pill bar
@@ -940,8 +1079,8 @@ async def render_scene_frame(
             draw.text(((W - (lb[2] - lb[0])) // 2, hy), line, font=f_hero_big, fill=theme["ink"])
             hy += 76
 
-        # Open floating spotlight visual (no heavy border!)
-        _draw_scene_visual_stage(draw, style, 0, accent, theme, (80, 650, W - 80, 1020), metric_badge, eff_lang)
+        # Open floating spotlight visual (topic-aware illustration — never repetitive lightning!)
+        _draw_scene_visual_stage(draw, style, scene_idx, video_accent, theme, (80, 650, W - 80, 1020), metric_badge, eff_lang, topic_seed=topic_seed_str)
 
         # Two sleek floating glass takeaway chips
         by = 1055
@@ -965,7 +1104,7 @@ async def render_scene_frame(
             draw.text((76, hy), line, font=font_card_head, fill=theme["ink"])
             hy += 66
 
-        _draw_scene_visual_stage(draw, style, 1, accent, theme, (40, 560, W - 40, 960), metric_badge, eff_lang)
+        _draw_scene_visual_stage(draw, style, scene_idx, video_accent, theme, (40, 560, W - 40, 960), metric_badge, eff_lang, topic_seed=topic_seed_str)
 
         # Compact bottom insight strip
         by = 1015
@@ -989,7 +1128,7 @@ async def render_scene_frame(
             hy += 66
 
         _draw_rounded_rect(draw, (68, 565, W - 68, 945), radius=34, fill=theme["card_bg"], outline=(*theme["orb_a"], 150), width=3)
-        _draw_scene_visual_stage(draw, style, 2, accent, theme, (88, 585, W - 88, 925), metric_badge, eff_lang)
+        _draw_scene_visual_stage(draw, style, scene_idx, video_accent, theme, (88, 585, W - 88, 925), metric_badge, eff_lang, topic_seed=topic_seed_str)
 
         # Two side-by-side feature cards below workflow
         if bullets:
@@ -1019,20 +1158,20 @@ async def render_scene_frame(
             draw.text(((W - (lb[2] - lb[0])) // 2, hy), line, font=font_card_head, fill=theme["ink"])
             hy += 64
 
-        _draw_rounded_rect(draw, (68, 565, W - 68, 975), radius=34, fill=theme["card_bg"], outline=(*accent, 175), width=3)
-        _draw_scene_visual_stage(draw, style, 3, accent, theme, (88, 585, W - 88, 955), metric_badge, eff_lang)
+        _draw_rounded_rect(draw, (68, 565, W - 68, 975), radius=34, fill=theme["card_bg"], outline=accent_ink, width=3)
+        _draw_scene_visual_stage(draw, style, scene_idx, video_accent, theme, (88, 585, W - 88, 955), metric_badge, eff_lang, topic_seed=topic_seed_str)
 
         by = 1015
         for b in bullets:
-            _draw_rounded_rect(draw, (76, by, W - 76, by + 84), radius=24, fill=theme["panel_bg"], outline=(255, 255, 255, 36), width=2)
-            draw.ellipse((104, by + 22, 144, by + 62), fill=(*accent, 255))
-            draw.line([(115, by + 42), (122, by + 50), (135, by + 33)], fill=(10, 14, 20, 255), width=5)
+            _draw_rounded_rect(draw, (76, by, W - 76, by + 84), radius=24, fill=theme["panel_bg"], outline=(15, 23, 42, 30) if is_light_theme else (255, 255, 255, 36), width=2)
+            draw.ellipse((104, by + 22, 144, by + 62), fill=accent_ink)
+            draw.line([(115, by + 42), (122, by + 50), (135, by + 33)], fill=(255, 255, 255, 255) if is_light_theme else (10, 14, 20, 255), width=5)
             draw.text((168, by + 21), b[:42], font=font_bullet, fill=theme["ink"])
             by += 104
 
     else:
-        # LAYOUT 4 (BRAND SPOTLIGHT & CTA POSTER — clean centered spotlight + glowing lime CTA pill!)
-        _draw_scene_visual_stage(draw, style, 4, accent, theme, (100, 310, W - 100, 680), metric_badge, eff_lang)
+        # LAYOUT 4 (BRAND SPOTLIGHT & CTA POSTER — clean centered spotlight + vibrant CTA pill!)
+        _draw_scene_visual_stage(draw, style, scene_idx, video_accent, theme, (100, 310, W - 100, 680), metric_badge, eff_lang, topic_seed=topic_seed_str)
 
         h_lines = textwrap.wrap(headline, width=22)[:2]
         hy = 720
@@ -1041,13 +1180,13 @@ async def render_scene_frame(
             draw.text(((W - (lb[2] - lb[0])) // 2, hy), line, font=f_hero_big, fill=theme["ink"])
             hy += 76
 
-        # Prominent glowing CTA button pill
+        # Prominent vibrant CTA button pill
         cta_txt = metric_badge[:24]
         f_cta_btn = _load_font(38, bold=True, language=eff_lang, text=cta_txt)
         cb = draw.textbbox((0, 0), cta_txt, font=f_cta_btn)
         cta_w = min(W - 140, (cb[2] - cb[0]) + 110)
-        _draw_rounded_rect(draw, ((W - cta_w) // 2, 920, (W + cta_w) // 2, 1015), radius=46, fill=(*accent, 255))
-        draw.text(((W - (cb[2] - cb[0])) // 2, 940), cta_txt, font=f_cta_btn, fill=(10, 14, 20, 255))
+        _draw_rounded_rect(draw, ((W - cta_w) // 2, 920, (W + cta_w) // 2, 1015), radius=46, fill=accent_ink)
+        draw.text(((W - (cb[2] - cb[0])) // 2, 940), cta_txt, font=f_cta_btn, fill=(255, 255, 255, 255) if is_light_theme else (10, 14, 20, 255))
 
         by = 1065
         for b in bullets:
@@ -1062,9 +1201,9 @@ async def render_scene_frame(
     for i in range(total_scenes):
         dx = start_dx + i * 56
         if i == scene_idx:
-            _draw_rounded_rect(draw, (dx, dot_y, dx + 40, dot_y + 14), radius=7, fill=(*accent, 255))
+            _draw_rounded_rect(draw, (dx, dot_y, dx + 40, dot_y + 14), radius=7, fill=accent_ink)
         else:
-            _draw_rounded_rect(draw, (dx + 8, dot_y, dx + 32, dot_y + 14), radius=7, fill=(255, 255, 255, 70))
+            _draw_rounded_rect(draw, (dx + 8, dot_y, dx + 32, dot_y + 14), radius=7, fill=(15, 23, 42, 45) if is_light_theme else (255, 255, 255, 70))
 
     # Footer micro-badge (or Brand Slogan + Website/Contact on final scene when enabled!)
     show_outro = (settings.get("show_brand_outro", "true") or "true").lower() == "true"
@@ -1104,65 +1243,192 @@ def render_cover_thumbnail(
     settings: Dict[str, str],
     out_path: Path,
 ) -> Path:
-    accent = _hex_to_rgb(settings.get("accent_color", "#C8FF00"))
+    """
+    Renders 6 genuinely distinct Cover Poster Architectures rotated per video (ZERO repetitive boxes or bolts!):
+      0: Editorial Magazine Header Slash (Bold angled color banner + left-aligned giant headline + topic visual)
+      1: Top-Heavy Headline + Device/Hero Stage (Big typography on top + oversized visual card below)
+      2: Bold Split Duotone Poster (Solid vibrant color upper half + crisp contrasting lower visual stage)
+      3: Swiss Editorial Typography Poster (Oversized watermark number + stacked bold type + staggered pills)
+      4: Visual-First Infographic Poster (Topic-matched hero graphic on top + centered bold headline below)
+      5: Kinetic Diagonal Ribbon Poster (Dynamic diagonal accent geometry + left-aligned headline + stat strip)
+    """
+    user_accent = _hex_to_rgb(settings.get("accent_color", "#C8FF00"))
     handle = settings.get("brand_handle", "@REELFORGE.AI")
+    seed = f"{topic}:{cover_headline}"
     eff_lang = "bn" if (language == "bn" or _has_bengali(f"{cover_headline} {topic}")) else "en"
     theme_mode = (settings.get("video_theme_mode") or "auto_mix").strip().lower()
-    theme = _pick_video_theme(topic or cover_headline, style, 0, theme_mode=theme_mode)
+    theme = _pick_video_theme(seed, style, 0, theme_mode=theme_mode)
     is_light_cover = bool(theme.get("is_light"))
-    accent_ink = theme.get("accent_ink") or (*accent, 255)
+    video_accent = _pick_video_accent(seed, user_accent, is_light=is_light_cover)
+    accent_ink = (*video_accent, 255)
+    on_accent = (255, 255, 255, 255) if (video_accent[0] * 0.299 + video_accent[1] * 0.587 + video_accent[2] * 0.114) < 168 else (10, 14, 20, 255)
+    digest = int(hashlib.md5(seed.encode("utf-8", errors="ignore")).hexdigest()[:8], 16)
+    poster_idx = digest % 6
+    hero_motif = _choose_video_motifs(seed, style)[0]
+
+    font_tag = _load_font(28, bold=True, language="en")
+    font_big = _load_font(76, bold=True, language=eff_lang, text=cover_headline)
+    font_huge = _load_font(86, bold=True, language=eff_lang, text=cover_headline)
+    font_sub = _load_font(34, bold=False, language=eff_lang, text=topic)
+    clean_h = handle.upper()[:22]
+    slogan = (settings.get("brand_slogan") or "").strip() if (settings.get("show_brand_outro", "true") or "true").lower() == "true" else ""
 
     hero_bg = out_path.parent / "hero_ai_bg.png"
     has_hero = hero_bg.is_file()
     if has_hero:
         with Image.open(hero_bg) as h_im:
             img = ImageOps.fit(h_im.convert("RGBA"), (W, H), method=Image.Resampling.LANCZOS)
-        scrim = Image.new("RGBA", (W, H), (8, 12, 22, 95))
+        scrim = Image.new("RGBA", (W, H), (8, 12, 22, 90))
         img = Image.alpha_composite(img, scrim)
         img = _apply_vertical_vignette(img)
         draw = ImageDraw.Draw(img, "RGBA")
+        tb = draw.textbbox((0, 0), clean_h, font=font_tag)
+        pill_w = min(560, (tb[2] - tb[0]) + 64)
+        _draw_rounded_rect(draw, ((W - pill_w) // 2, 240, (W + pill_w) // 2, 304), radius=30, fill=accent_ink)
+        draw.text(((W - (tb[2] - tb[0])) // 2, 254), clean_h, font=font_tag, fill=on_accent)
+        lines = textwrap.wrap(cover_headline, width=16)[:3]
+        cy = 960
+        for line in lines:
+            lb = draw.textbbox((0, 0), line, font=font_big)
+            draw.text(((W - (lb[2] - lb[0])) // 2, cy), line, font=font_big, fill=(255, 255, 255, 255))
+            cy += 98
+        sub_lines = textwrap.wrap(topic, width=30)[:2]
+        sy = cy + 28
+        for line in sub_lines:
+            sb = draw.textbbox((0, 0), line, font=font_sub)
+            draw.text(((W - (sb[2] - sb[0])) // 2, sy), line, font=font_sub, fill=(230, 238, 250, 235))
+            sy += 48
+        img = _composite_brand_logo(img, settings, is_cover=True)
+        img.convert("RGB").save(out_path, "PNG", optimize=True)
+        return out_path
+
+    img = _create_cinematic_backdrop(theme, video_accent, poster_idx)
+    draw = ImageDraw.Draw(img, "RGBA")
+
+    if poster_idx == 0:
+        # POSTER 0: EDITORIAL MAGAZINE SLASH (Bold angled top header + left-aligned giant headline + visual card)
+        draw.polygon([(0, 0), (W, 0), (W, 330), (0, 445)], fill=(*video_accent, 238))
+        draw.text((82, 210), clean_h, font=font_tag, fill=on_accent)
+        draw.rectangle((82, 256, 260, 266), fill=on_accent)
+        # Left vertical thick bar next to giant headline
+        draw.rounded_rectangle((74, 495, 92, 835), radius=8, fill=accent_ink)
+        lines = textwrap.wrap(cover_headline, width=15)[:3]
+        hy = 490
+        for line in lines:
+            draw.text((120, hy), line, font=font_huge, fill=theme["ink"])
+            hy += 106
+        sub_lines = textwrap.wrap(topic, width=32)[:2]
+        sy = max(845, hy + 16)
+        for line in sub_lines:
+            draw.text((120, sy), line, font=font_sub, fill=theme["muted"])
+            sy += 48
+        _draw_scene_visual_stage(draw, style, 0, video_accent, theme, (74, 1020, W - 74, 1430), "FEATURED", eff_lang, topic_seed=seed, motif_override=hero_motif)
+
+    elif poster_idx == 1:
+        # POSTER 1: TOP-HEAVY HEADLINE + OVERSIZED TOPIC DEVICE / VISUAL STAGE
+        _draw_top_handle(draw, handle, video_accent, is_light=is_light_cover)
+        lines = textwrap.wrap(cover_headline, width=16)[:3]
+        hy = 230
+        for line in lines:
+            lb = draw.textbbox((0, 0), line, font=font_huge)
+            draw.text(((W - (lb[2] - lb[0])) // 2, hy), line, font=font_huge, fill=theme["ink"])
+            hy += 104
+        sub_lines = textwrap.wrap(topic, width=32)[:2]
+        sy = hy + 18
+        for line in sub_lines:
+            sb = draw.textbbox((0, 0), line, font=font_sub)
+            draw.text(((W - (sb[2] - sb[0])) // 2, sy), line, font=font_sub, fill=theme["muted"])
+            sy += 46
+        _draw_scene_visual_stage(draw, style, 1, video_accent, theme, (64, max(690, sy + 42), W - 64, 1140), "NEW GUIDE", eff_lang, topic_seed=seed, motif_override=hero_motif)
+        # Bold bottom CTA pill (no unsupported arrow glyph in Bengali font!)
+        cta_l = "WATCH FULL REEL" if eff_lang == "en" else "সম্পূর্ণ ভিডিও দেখুন"
+        f_cta = _load_font(32, bold=True, language=eff_lang, text=cta_l)
+        cb = draw.textbbox((0, 0), cta_l, font=f_cta)
+        cw = min(W - 180, (cb[2] - cb[0]) + 92)
+        _draw_rounded_rect(draw, ((W - cw) // 2, 1225, (W + cw) // 2, 1308), radius=40, fill=accent_ink)
+        draw.text(((W - (cb[2] - cb[0])) // 2, 1244), cta_l, font=f_cta, fill=on_accent)
+
+    elif poster_idx == 2:
+        # POSTER 2: HIGH-CONTRAST SPLIT DUOTONE (Solid Vibrant Upper Half + Clean Lower Visual Half)
+        draw.rectangle((0, 0, W, 860), fill=(*video_accent, 245))
+        tb = draw.textbbox((0, 0), clean_h, font=font_tag)
+        pw = min(520, (tb[2] - tb[0]) + 56)
+        _draw_rounded_rect(draw, (82, 200, 82 + pw, 258), radius=26, fill=(255, 255, 255, 38), outline=on_accent, width=2)
+        draw.text((110, 212), clean_h, font=font_tag, fill=on_accent)
+        lines = textwrap.wrap(cover_headline, width=15)[:3]
+        hy = 315
+        for line in lines:
+            draw.text((82, hy), line, font=font_huge, fill=on_accent)
+            hy += 108
+        sub_lines = textwrap.wrap(topic, width=32)[:2]
+        sy = min(730, hy + 22)
+        for line in sub_lines:
+            draw.text((82, sy), line, font=font_sub, fill=on_accent)
+            sy += 46
+        _draw_scene_visual_stage(draw, style, 2, video_accent, theme, (74, 920, W - 74, 1350), "PRO TIP", eff_lang, topic_seed=seed, motif_override=hero_motif)
+
+    elif poster_idx == 3:
+        # POSTER 3: SWISS EDITORIAL TYPOGRAPHY POSTER (Giant Watermark Issue # + Bold Stacked Type + Visual Strip)
+        f_wm = _load_font(340, bold=True, language="en")
+        wm_c = (*video_accent, 34) if is_light_cover else (*video_accent, 42)
+        draw.text((W - 440, 120), f"0{(digest % 9) + 1}", font=f_wm, fill=wm_c)
+        draw.rectangle((80, 220, W - 80, 232), fill=accent_ink)
+        draw.text((80, 256), f"EXPERT BRIEF  ·  {clean_h}", font=font_tag, fill=accent_ink)
+        lines = textwrap.wrap(cover_headline, width=14)[:3]
+        hy = 360
+        for line in lines:
+            draw.text((80, hy), line, font=font_huge, fill=theme["ink"])
+            hy += 112
+        draw.rectangle((80, hy + 18, 360, hy + 28), fill=accent_ink)
+        sub_lines = textwrap.wrap(topic, width=30)[:2]
+        sy = hy + 54
+        for line in sub_lines:
+            draw.text((80, sy), line, font=font_sub, fill=theme["muted"])
+            sy += 48
+        _draw_scene_visual_stage(draw, style, 3, video_accent, theme, (74, 960, W - 74, 1380), "INSIGHT", eff_lang, topic_seed=seed, motif_override=hero_motif)
+
+    elif poster_idx == 4:
+        # POSTER 4: VISUAL-FIRST FLOATING INFOGRAPHIC CARD (Hero Visual on Top + Bold Magazine Headline Below)
+        _draw_top_handle(draw, handle, video_accent, is_light=is_light_cover)
+        _draw_rounded_rect(draw, (64, 210, W - 64, 710), radius=42, fill=theme["card_bg"], outline=accent_ink, width=4)
+        _draw_scene_visual_stage(draw, style, 4, video_accent, theme, (92, 240, W - 92, 680), "TOP PICK", eff_lang, topic_seed=seed, motif_override=hero_motif)
+        lines = textwrap.wrap(cover_headline, width=16)[:3]
+        hy = 785
+        for line in lines:
+            lb = draw.textbbox((0, 0), line, font=font_huge)
+            draw.text(((W - (lb[2] - lb[0])) // 2, hy), line, font=font_huge, fill=theme["ink"])
+            hy += 106
+        sub_lines = textwrap.wrap(topic, width=32)[:2]
+        sy = hy + 24
+        for line in sub_lines:
+            sb = draw.textbbox((0, 0), line, font=font_sub)
+            draw.text(((W - (sb[2] - sb[0])) // 2, sy), line, font=font_sub, fill=theme["muted"])
+            sy += 48
+
     else:
-        img = _create_cinematic_backdrop(theme, accent, 0)
-        draw = ImageDraw.Draw(img, "RGBA")
-        _draw_rounded_rect(draw, (64, 240, W - 64, H - 260), radius=46, fill=theme["card_bg"], outline=accent_ink, width=4)
+        # POSTER 5: KINETIC DIAGONAL RIBBON POSTER (High-Energy Angled Band + Framed Headline + Topic Visual)
+        draw.polygon([(0, 560), (W, 380), (W, 560), (0, 740)], fill=(*video_accent, 42))
+        draw.polygon([(0, 740), (W, 560), (W, 578), (0, 758)], fill=accent_ink)
+        tb = draw.textbbox((0, 0), clean_h, font=font_tag)
+        pw = min(540, (tb[2] - tb[0]) + 60)
+        _draw_rounded_rect(draw, (82, 200, 82 + pw, 260), radius=28, fill=accent_ink)
+        draw.text((112, 213), clean_h, font=font_tag, fill=on_accent)
+        lines = textwrap.wrap(cover_headline, width=15)[:3]
+        hy = 310
+        for line in lines:
+            draw.text((82, hy), line, font=font_huge, fill=theme["ink"])
+            hy += 104
+        _draw_scene_visual_stage(draw, style, 0, video_accent, theme, (74, 835, W - 74, 1265), "TRENDING", eff_lang, topic_seed=seed, motif_override=hero_motif)
+        sub_lines = textwrap.wrap(topic, width=32)[:2]
+        sy = 1300
+        for line in sub_lines:
+            draw.text((82, sy), line, font=font_sub, fill=theme["muted"])
+            sy += 46
 
-    font_tag = _load_font(30, bold=True, language="en")
-    font_big = _load_font(78, bold=True, language=eff_lang, text=cover_headline)
-    font_sub = _load_font(36, bold=False, language=eff_lang, text=topic)
-
-    clean_h = handle.upper()[:22]
-    tb = draw.textbbox((0, 0), clean_h, font=font_tag)
-    pill_w = min(560, (tb[2] - tb[0]) + 72)
-    _draw_rounded_rect(draw, ((W - pill_w) // 2, 315, (W + pill_w) // 2, 382), radius=30, fill=(*accent, 255))
-    draw.text(((W - (tb[2] - tb[0])) // 2, 329), clean_h, font=font_tag, fill=(10, 14, 20, 255))
-
-    if not has_hero:
-        _draw_scene_visual_stage(draw, style, 0, accent, theme, (130, 445, W - 130, 810), "WATCH NOW", eff_lang)
-
-    title_ink = (255, 255, 255, 255) if has_hero else theme["ink"]
-    sub_ink = (230, 238, 250, 235) if has_hero else theme["muted"]
-    slogan_ink = (*accent, 245) if has_hero else accent_ink
-
-    lines = textwrap.wrap(cover_headline, width=16)[:3]
-    cy = 890
-    for line in lines:
-        lb = draw.textbbox((0, 0), line, font=font_big)
-        draw.text(((W - (lb[2] - lb[0])) // 2, cy), line, font=font_big, fill=title_ink)
-        cy += 102
-
-    sub_lines = textwrap.wrap(topic, width=30)[:2]
-    sy = cy + 36
-    for line in sub_lines:
-        sb = draw.textbbox((0, 0), line, font=font_sub)
-        draw.text(((W - (sb[2] - sb[0])) // 2, sy), line, font=font_sub, fill=sub_ink)
-        sy += 52
-
-    if (settings.get("show_brand_outro", "true") or "true").lower() == "true":
-        slogan = (settings.get("brand_slogan") or "").strip()
-        if slogan:
-            s_font = _load_font(28, bold=True, language=eff_lang, text=slogan)
-            sb = draw.textbbox((0, 0), slogan[:48], font=s_font)
-            draw.text(((W - (sb[2] - sb[0])) // 2, H - 355), slogan[:48], font=s_font, fill=slogan_ink)
+    if slogan:
+        s_font = _load_font(26, bold=True, language=eff_lang, text=slogan)
+        sb = draw.textbbox((0, 0), slogan[:48], font=s_font)
+        draw.text(((W - (sb[2] - sb[0])) // 2, H - 185), slogan[:48], font=s_font, fill=accent_ink)
 
     img = _composite_brand_logo(img, settings, is_cover=True)
     img.convert("RGB").save(out_path, "PNG", optimize=True)

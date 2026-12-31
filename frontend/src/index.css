@@ -457,6 +457,17 @@ html.light .bg-slate-950\/15 {
   background-color: #f1f5f9 !important;
 }
 
+/* Keep gallery thumbnail overlay text razor-sharp white over dark photo gradients even in Light Mode */
+html.light .gallery-overlay-white,
+.gallery-overlay-white {
+  color: #ffffff !important;
+}
+
+html.light .gallery-overlay-sub,
+.gallery-overlay-sub {
+  color: #e2e8f0 !important;
+}
+
 html.light .select2-trigger {
   background-color: #ffffff !important;
   border-color: #cbd5e1 !important;

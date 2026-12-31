@@ -498,17 +498,17 @@ export const DashboardView: React.FC<Props> = ({
                 </div>
 
                 <div className="absolute inset-x-2.5 bottom-2.5">
-                  <p className="line-clamp-2 text-xs font-bold leading-snug text-white drop-shadow">
+                  <p className="gallery-overlay-white line-clamp-2 text-xs font-bold leading-snug drop-shadow">
                     {reel.title}
                   </p>
-                  <div className="mt-1 flex items-center justify-between text-[10px] text-slate-300">
-                    <span className="uppercase">{reel.language === 'bn' ? 'বাংলা' : 'EN'}</span>
+                  <div className="gallery-overlay-sub mt-1 flex items-center justify-between text-[10px]">
+                    <span className="uppercase font-semibold">{reel.language === 'bn' ? 'বাংলা' : 'EN'}</span>
                     {reel.views > 0 ? (
                       <span className="font-mono font-bold text-[#C8FF00]">
                         {formatCompact(reel.views)}
                       </span>
                     ) : (
-                      <span className="font-mono text-slate-300">{reel.scheduled_time}</span>
+                      <span className="font-mono">{reel.scheduled_time}</span>
                     )}
                   </div>
                 </div>
