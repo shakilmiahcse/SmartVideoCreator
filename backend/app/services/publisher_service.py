@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import io
 import os
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 from urllib.parse import quote
@@ -91,8 +91,22 @@ def _resolve_video_file(reel: Dict[str, Any]) -> Optional[Path]:
     return None
 
 
-async def fetch_youtube_outliers(query: str, max_results: int, settings: Dict[str, str]) -> Dict[str, Any]:
-    """Uses official YouTube Data API v3 (Read-Only API Key) to search high-performing Shorts."""
+async def fetch_youtube_outliers(
+    query: str,
+    max_results: int,
+    settings: Dict[str, str],
+    *,
+    max_age_days: int = 90,
+    region_code: str = "",
+    relevance_language: str = "",
+    order: str = "relevance",
+    exclude_titles: Optional[set] = None,
+) -> Dict[str, Any]:
+    """
+    Uses official YouTube Data API v3 (Read-Only API Key) to search RECENT, regionally relevant
+    high-performing Shorts — strictly filtering out multi-year-old stale viral videos and
+    previously analyzed titles so every run returns fresh contemporary data.
+    """
     api_key = settings.get("youtube_api_key", "").strip()
     if not api_key:
         return {
@@ -102,53 +116,111 @@ async def fetch_youtube_outliers(query: str, max_results: int, settings: Dict[st
             "items": [],
         }
 
+    age_days = max(7, min(365, int(max_age_days or 90)))
+    exclude_l = {str(t).strip().lower() for t in (exclude_titles or set()) if str(t).strip()}
+    sort_order = order if order in ("relevance", "viewCount", "date") else "relevance"
+    reg = (region_code or "").strip().upper()
+    if reg in ("", "AUTO", "GLOBAL", "ALL"):
+        reg = ""
+    rlang = (relevance_language or "").strip().lower()
+
+    async def _run_search(client: httpx.AsyncClient, window_days: int, use_region: str) -> List[Dict[str, Any]]:
+        cutoff_dt = datetime.now(timezone.utc) - timedelta(days=window_days)
+        published_after = cutoff_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+        params: Dict[str, Any] = {
+            "part": "snippet",
+            "q": f"{query} #shorts",
+            "type": "video",
+            "videoDuration": "short",
+            "order": sort_order,
+            "publishedAfter": published_after,
+            "maxResults": min(25, max(8, max_results * 2)),
+            "key": api_key,
+        }
+        if use_region and len(use_region) == 2:
+            params["regionCode"] = use_region
+        if rlang in ("bn", "en", "hi", "ur", "ar", "es"):
+            params["relevanceLanguage"] = rlang
+
+        search_r = await client.get("https://www.googleapis.com/youtube/v3/search", params=params)
+        search_r.raise_for_status()
+        sdata = search_r.json()
+        video_ids = [item["id"]["videoId"] for item in sdata.get("items", []) if item.get("id", {}).get("videoId")]
+        if not video_ids:
+            return []
+
+        stats_r = await client.get(
+            "https://www.googleapis.com/youtube/v3/videos",
+            params={"part": "snippet,statistics", "id": ",".join(video_ids[:25]), "key": api_key},
+        )
+        stats_r.raise_for_status()
+        vitems = stats_r.json().get("items", [])
+        if not vitems:
+            return []
+
+        # Filter strictly by recency & drop already-analyzed titles
+        fresh_vitems = []
+        for v in vitems:
+            sn = v.get("snippet", {})
+            title = (sn.get("title") or "").strip()
+            if not title or title.lower() in exclude_l:
+                continue
+            pub_raw = (sn.get("publishedAt") or "").strip()
+            age_d: Optional[int] = None
+            if pub_raw:
+                try:
+                    pub_dt = datetime.fromisoformat(pub_raw.replace("Z", "+00:00"))
+                    age_d = max(0, (datetime.now(timezone.utc) - pub_dt).days)
+                    if age_d > window_days + 5:
+                        continue
+                except Exception:
+                    pass
+            fresh_vitems.append((v, age_d))
+
+        if not fresh_vitems:
+            return []
+
+        views_list = [int(v.get("statistics", {}).get("viewCount", 0)) for v, _ in fresh_vitems]
+        baseline = max(500, int(sum(views_list) / max(1, len(views_list)) * 0.30))
+
+        out: List[Dict[str, Any]] = []
+        for v, age_d in fresh_vitems:
+            sn = v.get("snippet", {})
+            st = v.get("statistics", {})
+            views = int(st.get("viewCount", 0))
+            if views < 300:
+                continue
+            mult = round(views / max(1, baseline), 1)
+            out.append(
+                {
+                    "video_id": v.get("id", ""),
+                    "account_handle": f"@{sn.get('channelTitle', 'creator').replace(' ', '')}",
+                    "title": sn.get("title", "Untitled Short"),
+                    "views": views,
+                    "avg_views": baseline,
+                    "multiplier": mult,
+                    "extracted_hook": sn.get("title", ""),
+                    "platform": "YouTube Shorts",
+                    "published_at": (sn.get("publishedAt") or "")[:10],
+                    "age_days": age_d,
+                    "region": use_region or "GLOBAL",
+                }
+            )
+        out.sort(key=lambda x: (float(x["multiplier"]), int(x["views"])), reverse=True)
+        return out[:max_results]
+
     try:
         async with httpx.AsyncClient(timeout=20) as client:
-            search_r = await client.get(
-                "https://www.googleapis.com/youtube/v3/search",
-                params={
-                    "part": "snippet",
-                    "q": f"{query} #shorts",
-                    "type": "video",
-                    "videoDuration": "short",
-                    "order": "viewCount",
-                    "maxResults": min(15, max(3, max_results)),
-                    "key": api_key,
-                },
-            )
-            search_r.raise_for_status()
-            sdata = search_r.json()
-            video_ids = [item["id"]["videoId"] for item in sdata.get("items", []) if item.get("id", {}).get("videoId")]
-            if not video_ids:
-                return {"ok": True, "mode": "live", "items": []}
-
-            stats_r = await client.get(
-                "https://www.googleapis.com/youtube/v3/videos",
-                params={"part": "snippet,statistics", "id": ",".join(video_ids), "key": api_key},
-            )
-            stats_r.raise_for_status()
-            vitems = stats_r.json().get("items", [])
-            views_list = [int(v.get("statistics", {}).get("viewCount", 0)) for v in vitems]
-            baseline = max(1000, int(sum(views_list) / max(1, len(views_list)) * 0.25))
-
-            results: List[Dict[str, Any]] = []
-            for v in vitems:
-                sn = v.get("snippet", {})
-                st = v.get("statistics", {})
-                views = int(st.get("viewCount", 0))
-                mult = round(views / max(1, baseline), 1)
-                results.append(
-                    {
-                        "account_handle": f"@{sn.get('channelTitle', 'creator').replace(' ', '')}",
-                        "title": sn.get("title", "Untitled Short"),
-                        "views": views,
-                        "avg_views": baseline,
-                        "multiplier": mult,
-                        "extracted_hook": sn.get("title", ""),
-                        "platform": "YouTube Shorts",
-                    }
-                )
-            return {"ok": True, "mode": "live", "items": results}
+            results = await _run_search(client, age_days, reg)
+            # Gentle fallback: widen window slightly (never > 180d) if strict regional window returned < 2 items
+            if len(results) < 2 and age_days < 180:
+                wider = await _run_search(client, min(180, age_days * 2), reg)
+                seen = {r["title"].lower() for r in results}
+                for item in wider:
+                    if item["title"].lower() not in seen:
+                        results.append(item)
+                        seen.add(item["title"].lower())
+            return {"ok": True, "mode": "live", "items": results[:max_results]}
     except Exception as exc:
         return {"ok": False, "mode": "error", "message": f"YouTube error: {str(exc)[:160]}", "items": []}
 

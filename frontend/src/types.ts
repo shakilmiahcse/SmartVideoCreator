@@ -330,6 +330,14 @@ export interface IntelligenceOverview {
   evolutions: SkillEvolutionItem[];
   brands: CompetitorBrand[];
   auto_evolve_mode: string;
+  analysis_filters?: {
+    min_own_views: number;
+    max_video_age_days: number;
+    target_region: string;
+    region_name: string;
+    region_inferred?: boolean;
+    peer_stage?: string;
+  };
 }
 
 export interface HealthData {

@@ -123,6 +123,10 @@ export const IntelligenceEvolutionHub: React.FC<Props> = ({
   const [selectedLogRunId, setSelectedLogRunId] = useState<number | null>(null);
   const [brandHandle, setBrandHandle] = useState('');
   const [brandFocus, setBrandFocus] = useState('');
+  const [minOwnViewsInput, setMinOwnViewsInput] = useState('5000');
+  const [maxAgeDaysInput, setMaxAgeDaysInput] = useState('90');
+  const [targetRegionInput, setTargetRegionInput] = useState('BD');
+  const [savingFilters, setSavingFilters] = useState(false);
   const [rollingBackId, setRollingBackId] = useState<number | null>(null);
   const pollRef = useRef<number | null>(null);
   const pollInFlightRef = useRef(false);
@@ -132,6 +136,11 @@ export const IntelligenceEvolutionHub: React.FC<Props> = ({
     try {
       const data = await api.getIntelligenceOverview();
       setOverview(data);
+      if (data.analysis_filters) {
+        setMinOwnViewsInput(String(data.analysis_filters.min_own_views ?? 5000));
+        setMaxAgeDaysInput(String(data.analysis_filters.max_video_age_days ?? 90));
+        setTargetRegionInput(data.analysis_filters.target_region || 'GLOBAL');
+      }
       if (data.pipeline_queue) {
         setPipeline(data.pipeline_queue);
       } else {
@@ -778,6 +787,98 @@ export const IntelligenceEvolutionHub: React.FC<Props> = ({
             </div>
           </div>
 
+          <div className="rounded-2xl border border-slate-800 bg-[#0A0D14] p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-extrabold text-white">
+                {langUI === 'bn' ? 'স্মার্ট অ্যানালাইসিস ফিল্টার রুলস' : 'Smart Analysis Filter Rules'}
+              </span>
+              <span className="rounded-full bg-[#C8FF00]/15 px-2 py-0.5 font-mono text-[9.5px] font-bold text-[#C8FF00]">
+                {langUI === 'bn' ? 'প্রতিবার নতুন ডাটা' : 'Fresh Unseen Data'}
+              </span>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <label className="mb-1 block text-[10px] font-bold text-slate-400">
+                  {langUI === 'bn' ? 'নিজের ন্যূনতম ভিউ' : 'Min Own Views'}
+                </label>
+                <select
+                  value={minOwnViewsInput}
+                  onChange={(e) => setMinOwnViewsInput(e.target.value)}
+                  className="w-full rounded-lg border border-slate-700 bg-[#10141F] px-2 py-1.5 text-[11px] font-bold text-white focus:border-[#C8FF00] focus:outline-none cursor-pointer"
+                >
+                  <option value="1000">1,000+</option>
+                  <option value="5000">5,000+ (Default)</option>
+                  <option value="10000">10,000+</option>
+                  <option value="25000">25,000+</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-[10px] font-bold text-slate-400">
+                  {langUI === 'bn' ? 'সর্বোচ্চ ভিডিও বয়স' : 'Recent Window'}
+                </label>
+                <select
+                  value={maxAgeDaysInput}
+                  onChange={(e) => setMaxAgeDaysInput(e.target.value)}
+                  className="w-full rounded-lg border border-slate-700 bg-[#10141F] px-2 py-1.5 text-[11px] font-bold text-white focus:border-[#C8FF00] focus:outline-none cursor-pointer"
+                >
+                  <option value="30">{langUI === 'bn' ? 'শেষ ৩০ দিন' : 'Last 30 Days'}</option>
+                  <option value="90">{langUI === 'bn' ? 'শেষ ৯০ দিন' : 'Last 90 Days'}</option>
+                  <option value="180">{langUI === 'bn' ? 'শেষ ৬ মাস' : 'Last 6 Months'}</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-[10px] font-bold text-slate-400">
+                  {langUI === 'bn' ? 'টার্গেট মার্কেট' : 'Target Region'}
+                </label>
+                <select
+                  value={targetRegionInput}
+                  onChange={(e) => setTargetRegionInput(e.target.value)}
+                  className="w-full rounded-lg border border-slate-700 bg-[#10141F] px-2 py-1.5 text-[11px] font-bold text-white focus:border-[#C8FF00] focus:outline-none cursor-pointer"
+                >
+                  <option value="AUTO">{langUI === 'bn' ? 'অটো (ব্র্যান্ড অনুযায়ী)' : 'Auto (From Brand)'}</option>
+                  <option value="BD">Bangladesh (BD)</option>
+                  <option value="IN">India (IN)</option>
+                  <option value="PK">Pakistan (PK)</option>
+                  <option value="AE">UAE (AE)</option>
+                  <option value="US">USA (US)</option>
+                  <option value="GB">UK (GB)</option>
+                  <option value="GLOBAL">Global</option>
+                </select>
+              </div>
+            </div>
+            <div className="flex items-center justify-between gap-2 pt-0.5">
+              <span className="text-[10px] text-slate-400">
+                {langUI === 'bn'
+                  ? 'কম ভিউয়ের নিজের ভিডিও ও পুরোনো বছরের ভিডিও অটো বাদ যাবে।'
+                  : 'Skips low-view own reels & outdated multi-year videos automatically.'}
+              </span>
+              <button
+                type="button"
+                disabled={savingFilters}
+                onClick={async () => {
+                  setSavingFilters(true);
+                  try {
+                    await api.updateSettings({
+                      analysis_min_own_views: minOwnViewsInput,
+                      analysis_max_video_age_days: maxAgeDaysInput,
+                      analysis_target_region: targetRegionInput === 'AUTO' ? '' : targetRegionInput,
+                    });
+                    await loadOverview();
+                    swal.toast(
+                      langUI === 'bn' ? 'অ্যানালাইসিস ফিল্টার রুলস সেভ হয়েছে ✓' : 'Analysis filter rules saved ✓',
+                      'success'
+                    );
+                  } finally {
+                    setSavingFilters(false);
+                  }
+                }}
+                className="shrink-0 rounded-lg bg-[#C8FF00] px-3 py-1 text-[11px] font-extrabold text-slate-950 hover:bg-[#d8ff40] disabled:opacity-60 cursor-pointer"
+              >
+                {savingFilters ? '...' : langUI === 'bn' ? 'রুলস সেভ' : 'Save Rules'}
+              </button>
+            </div>
+          </div>
+
           <form onSubmit={handleAddBrand} className="grid grid-cols-1 gap-2 sm:grid-cols-12">
             <input
               value={brandHandle}
@@ -1343,15 +1444,23 @@ export const IntelligenceEvolutionHub: React.FC<Props> = ({
                         </span>
                       </div>
                       <span className="rounded-full bg-[#10141F] px-2 py-0.5 font-mono text-[10px] font-bold text-slate-300">
-                        Avg {fmtCompact(Number(logSum.own_avg_views || 0))} views
+                        ≥ {fmtCompact(Number(logSum.own_min_views_threshold || overview?.analysis_filters?.min_own_views || 5000))} min
                       </span>
                     </div>
 
                     {ownAnalyzed.length === 0 ? (
-                      <div className="rounded-xl border border-dashed border-slate-800 p-4 text-center text-xs text-slate-400">
-                        {langUI === 'bn'
-                          ? 'নতুন অ্যানালাইসিস চালালে আপনার প্রায়োরিটি ভিডিওর তালিকা এখানে জমা হবে।'
-                          : 'Run Smart Analysis to log prioritized own videos here.'}
+                      <div className="rounded-xl border border-dashed border-slate-800 bg-[#10141F]/60 p-4 text-center space-y-1.5">
+                        <div className="text-xs font-bold text-amber-300">
+                          {langUI === 'bn'
+                            ? `নিজের কোনো ভিডিও এখনো ${Number(logSum.own_min_views_threshold || 5000).toLocaleString()}+ ভিউ পার করেনি`
+                            : `No own videos reached ${Number(logSum.own_min_views_threshold || 5000).toLocaleString()}+ views yet`}
+                        </div>
+                        <p className="text-[11px] text-slate-400">
+                          {langUI === 'bn'
+                            ? 'কম ভিউয়ের ভিডিও অ্যানালাইসিস না করে ১০০% ফোকাস আপনার রিজিয়নের গ্রোয়িং ব্র্যান্ডের নতুন ভিডিওগুলোতে দেওয়া হয়েছে।'
+                            : logSum.own_skipped_reason ||
+                              'Low-view early videos are skipped so 100% of learning comes from fresh regional growing brands.'}
+                        </p>
                       </div>
                     ) : (
                       <div className="space-y-2.5 max-h-72 overflow-y-auto pr-1">
@@ -1419,7 +1528,7 @@ export const IntelligenceEvolutionHub: React.FC<Props> = ({
                         </span>
                       </div>
                       <span className="rounded-full bg-[#10141F] px-2 py-0.5 font-mono text-[10px] font-bold text-sky-400">
-                        {trackedList.length} brands
+                        {logSum.target_region || overview?.analysis_filters?.target_region || 'BD'} · ≤{logSum.max_video_age_days || overview?.analysis_filters?.max_video_age_days || 90}d · {trackedList.length} brands
                       </span>
                     </div>
 
@@ -1463,11 +1572,22 @@ export const IntelligenceEvolutionHub: React.FC<Props> = ({
                                 Hook: “{bp.extracted_hook}”
                               </div>
                             )}
-                            <div className="flex items-center justify-between text-[10px] text-slate-400">
-                              <span>{bp.platform || 'YouTube Shorts'}</span>
-                              {bp.live_scanned && (
-                                <span className="font-bold text-emerald-400">Live Scanned ✓</span>
-                              )}
+                            <div className="flex items-center justify-between gap-2 text-[10px] text-slate-400">
+                              <span>
+                                {bp.platform || 'YouTube Shorts'}
+                                {bp.published_at ? ` · ${bp.published_at}` : ''}
+                                {typeof bp.age_days === 'number' ? ` (${bp.age_days}d ago)` : ''}
+                              </span>
+                              <div className="flex items-center gap-1.5">
+                                {bp.fresh_unseen && (
+                                  <span className="rounded bg-[#C8FF00]/15 px-1.5 py-0.2 font-bold text-[#C8FF00]">
+                                    Fresh New
+                                  </span>
+                                )}
+                                {bp.live_scanned && (
+                                  <span className="font-bold text-emerald-400">Live Scanned ✓</span>
+                                )}
+                              </div>
                             </div>
                           </div>
                         ))}

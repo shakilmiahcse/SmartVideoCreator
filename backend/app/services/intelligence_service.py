@@ -255,6 +255,103 @@ def _parse_competitor_brands(settings: Dict[str, str]) -> List[Dict[str, Any]]:
     return []
 
 
+_REGION_NAMES: Dict[str, str] = {
+    "BD": "Bangladesh",
+    "IN": "India",
+    "PK": "Pakistan",
+    "US": "USA",
+    "GB": "UK",
+    "AE": "UAE",
+    "CA": "Canada",
+    "AU": "Australia",
+    "SG": "Singapore",
+    "MY": "Malaysia",
+}
+
+
+def _resolve_analysis_filters(settings: Dict[str, str]) -> Dict[str, Any]:
+    """Dynamically resolves own-view threshold, recency window, and target market region from brand settings."""
+    try:
+        min_own_views = max(0, int(str(settings.get("analysis_min_own_views") or "5000").strip()))
+    except Exception:
+        min_own_views = 5000
+
+    try:
+        max_age_days = max(7, min(365, int(str(settings.get("analysis_max_video_age_days") or "90").strip())))
+    except Exception:
+        max_age_days = 90
+
+    raw_reg = str(settings.get("analysis_target_region") or "").strip().upper()
+    inferred = False
+    if raw_reg in ("", "AUTO"):
+        addr = (settings.get("brand_address") or "").lower()
+        phone = (settings.get("brand_phone") or "").strip()
+        lang = (settings.get("default_language") or "en").strip().lower()
+        aud = (settings.get("target_audience") or "").lower()
+        combined = f"{addr} {aud}"
+        if "bangladesh" in combined or "dhaka" in combined or "chattogram" in combined or "sylhet" in combined or phone.startswith("+880") or phone.startswith("880") or lang == "bn":
+            raw_reg = "BD"
+            inferred = True
+        elif "india" in combined or "mumbai" in combined or "kolkata" in combined or phone.startswith("+91"):
+            raw_reg = "IN"
+            inferred = True
+        elif "dubai" in combined or "uae" in combined or phone.startswith("+971"):
+            raw_reg = "AE"
+            inferred = True
+        elif "uk" in combined or "london" in combined or phone.startswith("+44"):
+            raw_reg = "GB"
+            inferred = True
+        else:
+            raw_reg = "GLOBAL"
+            inferred = True
+
+    peer_stage = (settings.get("analysis_peer_stage") or "growing_local").strip().lower()
+    region_name = _REGION_NAMES.get(raw_reg, "Global" if raw_reg == "GLOBAL" else raw_reg)
+    return {
+        "min_own_views": min_own_views,
+        "max_video_age_days": max_age_days,
+        "target_region": raw_reg,
+        "region_name": region_name,
+        "region_inferred": inferred,
+        "peer_stage": peer_stage,
+    }
+
+
+def _get_recently_analyzed_history(user_id: int, workspace_id: int, limit_runs: int = 8) -> Tuple[set, List[str]]:
+    """Returns previously analyzed competitor video titles & generated topics so every run uses fresh, non-repeating data."""
+    seen_titles: set = set()
+    recent_topics: List[str] = []
+    conn = get_connection()
+    rows = conn.execute(
+        """
+        SELECT summary_json FROM intelligence_runs
+        WHERE user_id = ? AND workspace_id = ? AND status = 'completed'
+        ORDER BY id DESC LIMIT ?
+        """,
+        (user_id, workspace_id, limit_runs),
+    ).fetchall()
+    conn.close()
+
+    for r in rows:
+        try:
+            sm = json.loads(r["summary_json"] or "{}")
+            if not isinstance(sm, dict):
+                continue
+            for bp in sm.get("analyzed_brand_posts") or []:
+                if isinstance(bp, dict) and bp.get("title"):
+                    seen_titles.add(str(bp["title"]).strip().lower())
+            for bo in sm.get("top_brand_outliers") or []:
+                if isinstance(bo, dict) and bo.get("t"):
+                    seen_titles.add(str(bo["t"]).strip().lower())
+            for tp in sm.get("generated_topics") or []:
+                t_s = str(tp).strip()
+                if t_s and t_s not in recent_topics:
+                    recent_topics.append(t_s)
+        except Exception:
+            continue
+    return seen_titles, recent_topics[:18]
+
+
 def create_intelligence_run(user_id: int, workspace_id: int) -> int:
     now = utc_now()
     steps = _initial_steps()
@@ -463,6 +560,13 @@ async def execute_three_day_intelligence(
     hit_threshold = int(settings.get("hit_threshold_views") or 50000)
     niche = settings.get("default_niche") or "AI Automation & Tech"
     language = settings.get("default_language") or "en"
+    filters = _resolve_analysis_filters(settings)
+    min_own_views = filters["min_own_views"]
+    max_age_days = filters["max_video_age_days"]
+    target_region = filters["target_region"]
+    region_name = filters["region_name"]
+    peer_stage = filters["peer_stage"]
+    prev_seen_titles, prev_generated_topics = _get_recently_analyzed_history(user_id, workspace_id)
     now = utc_now()
 
     try:
@@ -515,12 +619,23 @@ async def execute_three_day_intelligence(
         conn.close()
 
         scored_own = [r for r in own_reels if int(r.get("views") or 0) > 0]
-        own_total_views = sum(int(r.get("views") or 0) for r in scored_own)
-        own_avg_views = int(own_total_views / max(1, len(scored_own))) if scored_own else 0
-        own_eng_sum = sum(int(r.get("saves") or 0) + int(r.get("shares") or 0) for r in scored_own)
+        # STRICT MINIMUM VIEW FLOOR: Do NOT analyze or replicate patterns from low-view early videos (< min_own_views)
+        qualified_own = [r for r in scored_own if int(r.get("views") or 0) >= min_own_views]
+        own_total_views = sum(int(r.get("views") or 0) for r in qualified_own)
+        own_avg_views = int(own_total_views / max(1, len(qualified_own))) if qualified_own else (
+            int(sum(int(r.get("views") or 0) for r in scored_own) / max(1, len(scored_own))) if scored_own else 0
+        )
+        own_eng_sum = sum(int(r.get("saves") or 0) + int(r.get("shares") or 0) for r in qualified_own)
         own_eng_rate = round((own_eng_sum / max(1, own_total_views)) * 100, 2) if own_total_views else 0.0
-        hits_count = sum(1 for r in scored_own if r.get("verdict") == "hit")
-        hit_rate_pct = int(round((hits_count / max(1, len(scored_own))) * 100)) if scored_own else 0
+        hits_count = sum(1 for r in qualified_own if r.get("verdict") == "hit")
+        hit_rate_pct = int(round((hits_count / max(1, len(qualified_own))) * 100)) if qualified_own else 0
+
+        own_skipped_reason = ""
+        if not qualified_own:
+            max_v = max((int(r.get("views") or 0) for r in scored_own), default=0)
+            own_skipped_reason = (
+                f"0 own reels reached {min_own_views:,}+ views yet (highest: {max_v:,}) — skipping own-video replication and focusing 100% on fresh {region_name} growing peers."
+            )
 
         src_label = ", ".join(connected_sources) if connected_sources else "Studio Metrics"
         _set_stage(
@@ -528,30 +643,86 @@ async def execute_three_day_intelligence(
             steps,
             0,
             "completed",
-            f"{len(scored_own)} reels · {own_eng_rate}% eng",
-            f"{src_label} synced ({updated_reels} updated, {hit_rate_pct}% HIT rate)",
+            f"{len(qualified_own)} qualified (≥{min_own_views // 1000}K)" if min_own_views >= 1000 else f"{len(qualified_own)} qualified",
+            (
+                f"{src_label} synced · {len(qualified_own)}/{len(scored_own)} reels meet ≥{min_own_views:,} views"
+                if qualified_own
+                else f"{src_label} synced · 0 reels ≥{min_own_views:,} views yet (peer-first mode)"
+            ),
             28,
         )
         await asyncio.sleep(0.25)
 
-        # ================= STAGE 2: GROWING BRANDS & COMPETITOR OUTLIERS (0 TOKENS) =================
-        _set_stage(run_id, steps, 1, "running", "Scanning...", "Scanning growing niche brands & breakout outliers", 42)
+        # ================= STAGE 2: FRESH REGIONAL GROWING BRANDS & CONTEMPORARY OUTLIERS (0 TOKENS) =================
+        _set_stage(
+            run_id,
+            steps,
+            1,
+            "running",
+            f"≤{max_age_days}d · {target_region}",
+            f"Scanning recent (≤{max_age_days}d) unseen reels from {region_name} growing brands",
+            42,
+        )
         brands = _parse_competitor_brands(settings)
         live_outliers: List[Dict[str, Any]] = []
 
-        # Pull fresh YouTube outliers for niche + top tracked growing brand if YouTube API key exists
+        # Pull FRESH, RECENT, NON-REPEATING regional YouTube Shorts using rotating queries & sort order!
         if settings.get("youtube_api_key", "").strip():
-            query_terms = [niche]
+            region_hint = region_name if target_region != "GLOBAL" else ""
+            lang_hint = "Bangla" if language == "bn" else ""
+            pain_kw = (settings.get("customer_pain_points") or "").split(",")[0].strip()[:40]
+
+            # Build a diverse pool of regional queries and rotate by run_id so every run discovers different videos!
+            candidate_queries: List[str] = []
             if brands:
-                query_terms.append(f"{brands[0].get('handle', '')} {brands[0].get('focus', niche)}".strip())
-            for q in query_terms[:2]:
-                yt_res = await fetch_youtube_outliers(q, 5, settings)
+                # Rotate which tracked growing brand is queried first each run
+                b_start = run_id % len(brands)
+                rotated_brands = brands[b_start:] + brands[:b_start]
+                for b in rotated_brands[:2]:
+                    handle_clean = str(b.get("handle") or "").lstrip("@").strip()
+                    focus_clean = str(b.get("focus") or "").strip()
+                    q_b = " ".join(p for p in [handle_clean, focus_clean, region_hint] if p).strip()
+                    if q_b:
+                        candidate_queries.append(q_b)
+
+            regional_niche_queries = [
+                " ".join(p for p in [niche, region_hint, lang_hint] if p).strip(),
+                " ".join(p for p in [pain_kw or niche, region_hint, "business tips"] if p).strip(),
+                " ".join(p for p in [niche, region_hint, "2026"] if p).strip(),
+            ]
+            # Pick 1 rotating regional query + 1-2 tracked brand queries (max 3 fast API calls)
+            rot_reg_q = regional_niche_queries[run_id % len(regional_niche_queries)]
+            query_terms: List[str] = []
+            for q in [rot_reg_q] + candidate_queries:
+                if q and q not in query_terms:
+                    query_terms.append(q)
+
+            # Rotate sort order across runs so we don't fetch identical top-4 every time
+            sort_orders = ["relevance", "date", "viewCount"]
+            run_order = sort_orders[run_id % len(sort_orders)]
+
+            run_seen_l = set(prev_seen_titles)
+            for q in query_terms[:3]:
+                yt_res = await fetch_youtube_outliers(
+                    q,
+                    5,
+                    settings,
+                    max_age_days=max_age_days,
+                    region_code=target_region,
+                    relevance_language=language,
+                    order=run_order,
+                    exclude_titles=run_seen_l,
+                )
                 if yt_res.get("ok") and yt_res.get("items"):
-                    live_outliers.extend(yt_res["items"])
+                    for it in yt_res["items"]:
+                        tl = (it.get("title") or "").strip().lower()
+                        if tl and tl not in run_seen_l:
+                            live_outliers.append(it)
+                            run_seen_l.add(tl)
 
         conn = get_connection()
         if live_outliers:
-            for item in live_outliers[:6]:
+            for item in live_outliers[:8]:
                 exists = conn.execute(
                     "SELECT id FROM research_outliers WHERE user_id = ? AND workspace_id = ? AND title = ?",
                     (user_id, workspace_id, item["title"]),
@@ -582,19 +753,41 @@ async def execute_three_day_intelligence(
         db_outliers = [
             dict(r)
             for r in conn.execute(
-                "SELECT * FROM research_outliers WHERE user_id = ? AND workspace_id = ? ORDER BY id DESC LIMIT 12",
+                "SELECT * FROM research_outliers WHERE user_id = ? AND workspace_id = ? ORDER BY id DESC LIMIT 30",
                 (user_id, workspace_id),
             ).fetchall()
         ]
         conn.close()
 
-        # Prioritize freshly scanned brand/niche live outliers; fallback to most recent DB outliers
-        outlier_pool = live_outliers if live_outliers else db_outliers
+        # Strongly prefer brand-new UNSEEN recent live outliers; if fewer than 4, fill with unseen DB outliers (never re-analyzing the same ones!)
+        unseen_db = [o for o in db_outliers if (o.get("title") or "").strip().lower() not in prev_seen_titles]
+        if live_outliers:
+            outlier_pool = live_outliers
+            if len(outlier_pool) < 4 and unseen_db:
+                have = {(o.get("title") or "").strip().lower() for o in outlier_pool}
+                for o in unseen_db:
+                    if (o.get("title") or "").strip().lower() not in have:
+                        outlier_pool.append(o)
+                        have.add((o.get("title") or "").strip().lower())
+        elif unseen_db:
+            outlier_pool = unseen_db
+        else:
+            # Rotate offset through DB pool if all were previously seen and no YouTube key is active
+            rot = (run_id * 2) % max(1, len(db_outliers)) if db_outliers else 0
+            outlier_pool = db_outliers[rot:] + db_outliers[:rot]
+
         top_brand_outliers = sorted(
             outlier_pool,
-            key=lambda x: (float(x.get("multiplier") or 0), int(x.get("views") or 0)),
+            key=lambda x: (
+                1 if (x.get("title") or "").strip().lower() not in prev_seen_titles else 0,
+                float(x.get("multiplier") or 0),
+                int(x.get("views") or 0),
+            ),
             reverse=True,
         )[:4]
+        fresh_unseen_count = sum(
+            1 for o in top_brand_outliers if (o.get("title") or "").strip().lower() not in prev_seen_titles
+        )
         brand_avg_views = (
             int(sum(int(o.get("views") or 0) for o in top_brand_outliers) / max(1, len(top_brand_outliers)))
             if top_brand_outliers
@@ -607,18 +800,18 @@ async def execute_three_day_intelligence(
             steps,
             1,
             "completed",
-            f"{len(brands)} brands · {top_mult:.1f}x top",
-            f"Found {len(top_brand_outliers)} breakout outliers across {max(1, len(brands))} tracked brands",
+            f"{fresh_unseen_count} new · ≤{max_age_days}d",
+            f"Found {len(top_brand_outliers)} recent ({region_name}, ≤{max_age_days}d) posts ({fresh_unseen_count} brand-new unseen)",
             52,
         )
         await asyncio.sleep(0.25)
 
         # ================= STAGE 3: 0-TOKEN PYTHON COMPRESSION & DEDUP =================
-        _set_stage(run_id, steps, 2, "running", "Compressing...", "Filtering top/bottom reels & outliers in 0-token Python", 64)
+        _set_stage(run_id, steps, 2, "running", "Compressing...", "Filtering qualified reels & fresh regional posts in 0-token Python", 64)
 
-        sorted_own = sorted(scored_own, key=lambda r: int(r.get("views") or 0), reverse=True)
+        sorted_own = sorted(qualified_own, key=lambda r: int(r.get("views") or 0), reverse=True)
         top_hits = sorted_own[:2]
-        bottom_lows = list(reversed(sorted_own[-2:])) if len(sorted_own) >= 3 else sorted_own[-1:]
+        bottom_lows = list(reversed(sorted_own[-2:])) if len(sorted_own) >= 3 else (sorted_own[-1:] if len(sorted_own) >= 2 else [])
 
         compact_own_hits = [
             {
@@ -672,14 +865,20 @@ async def execute_three_day_intelligence(
         compact_payload = {
             "brand": brand_name or niche,
             "niche": niche,
+            "market_region": region_name,
+            "peer_stage": peer_stage,
+            "recency_days": max_age_days,
+            "min_own_views": min_own_views,
             "strategy": strategy_mode,
             "pain_points": brand_pain,
             "value_promise": brand_promise,
             "lang": language,
+            "own_qualified_count": len(qualified_own),
             "own_stats": {"avg_v": own_avg_views, "eng_pct": own_eng_rate, "hit_pct": hit_rate_pct},
             "own_hits": compact_own_hits,
             "own_lows": compact_own_lows,
             "growing_brands": compact_brands,
+            "avoid_repeating_topics": prev_generated_topics[:10],
             "skills": compact_skills,
         }
         payload_str = json.dumps(compact_payload, ensure_ascii=False, separators=(",", ":"))
@@ -692,21 +891,28 @@ async def execute_three_day_intelligence(
             2,
             "completed",
             f"{tokens_saved_pct}% saved",
-            f"Compressed {len(own_reels)} reels + {len(db_outliers)} brand posts into 1 compact payload (~{est_in_tokens} tok)",
+            f"Compressed {len(qualified_own)} qualified own reels + {len(top_brand_outliers)} fresh {region_name} posts (~{est_in_tokens} tok)",
             72,
         )
         await asyncio.sleep(0.25)
 
         # ================= STAGE 4: SINGLE BATCH AI CALL (GROWTH COACH AGENT) =================
-        _set_stage(run_id, steps, 3, "running", "1 Batch Call", "Comparing own reach vs growing brands & generating strategy", 82)
+        _set_stage(run_id, steps, 3, "running", "1 Batch Call", "Comparing fresh regional peer trends & generating new strategy", 82)
 
         an_sys = (
             settings.get("agent_prompt_analytics")
             or "You are a data-driven short-form growth strategist."
         ).strip()
+        own_rule_note = (
+            f"IMPORTANT: This brand is growing and currently has 0 own videos above the {min_own_views:,}-view threshold. "
+            "Do NOT analyze, criticize, or copy low-view own videos — base insights 100% on the fresh regional growing peers and real customer pain points."
+            if not qualified_own
+            else f"Only analyze own videos that crossed {min_own_views:,}+ views alongside the fresh regional growing peers."
+        )
         system_prompt = (
-            f"{an_sys} Compare the creator's own top/bottom videos against breakout videos from growing brands. "
-            "Every new_topic and new_hook MUST be 100% relevant to the active brand, niche, pain_points, and target language (never generic unrelated topics). "
+            f"{an_sys} Focus strictly on contemporary (last {max_age_days} days) short-form trends for the '{region_name}' market and realistic growing peers (never compare a small growing business to global megabrands like OpenAI/Apple). "
+            f"{own_rule_note} "
+            "Every new topic & hook MUST be 100% brand-relevant, fresh, and NEVER duplicate anything in avoid_repeating_topics. "
             "Pair each topic with a matching hook in topic_hooks. Be ultra-concise to save tokens. Return ONLY compact valid JSON."
         )
         user_prompt = (
@@ -1074,23 +1280,16 @@ async def execute_three_day_intelligence(
             if rid not in seen_own_ids:
                 seen_own_ids.add(rid)
                 analyzed_own_reels.append(
-                    _fmt_own_entry(r, "top_performer", "Top reach/engagement — patterns replicated into new hooks & skills")
+                    _fmt_own_entry(r, "top_performer", f"Crossed ≥{min_own_views:,} views — winning patterns replicated into new hooks & skills")
                 )
         for r in bottom_lows:
             rid = int(r.get("id") or 0)
             if rid not in seen_own_ids:
                 seen_own_ids.add(rid)
                 analyzed_own_reels.append(
-                    _fmt_own_entry(r, "needs_improvement", "Lower reach — studied for hook/pacing gap lessons")
+                    _fmt_own_entry(r, "needs_improvement", f"Qualified ≥{min_own_views:,} views — studied for retention & hook optimization")
                 )
-        if not analyzed_own_reels:
-            for r in own_reels[:4]:
-                rid = int(r.get("id") or 0)
-                if rid not in seen_own_ids:
-                    seen_own_ids.add(rid)
-                    analyzed_own_reels.append(
-                        _fmt_own_entry(r, "recent_baseline", "Latest studio reel included as active brand baseline")
-                    )
+        # Note: Intentionally leave analyzed_own_reels EMPTY when 0 own videos meet min_own_views (no 8-view baseline pollution!)
 
         analyzed_brand_posts: List[Dict[str, Any]] = [
             {
@@ -1102,6 +1301,9 @@ async def execute_three_day_intelligence(
                 "multiplier": round(float(o.get("multiplier") or 1.0), 1),
                 "extracted_hook": (o.get("extracted_hook") or "")[:120],
                 "live_scanned": (o.get("title") or "").strip().lower() in live_titles_set,
+                "published_at": o.get("published_at") or "",
+                "age_days": o.get("age_days"),
+                "fresh_unseen": (o.get("title") or "").strip().lower() not in prev_seen_titles,
             }
             for o in top_brand_outliers
         ]
@@ -1113,6 +1315,13 @@ async def execute_three_day_intelligence(
             "connected_sources": connected_sources,
             "updated_reels": updated_reels,
             "own_avg_views": own_avg_views,
+            "own_qualified_count": len(qualified_own),
+            "own_min_views_threshold": min_own_views,
+            "own_skipped_reason": own_skipped_reason,
+            "max_video_age_days": max_age_days,
+            "target_region": target_region,
+            "region_name": region_name,
+            "fresh_unseen_count": fresh_unseen_count,
             "own_eng_rate": own_eng_rate,
             "hit_rate_pct": hit_rate_pct,
             "brand_avg_views": brand_avg_views,
@@ -1287,4 +1496,5 @@ def get_intelligence_overview(user_id: int, workspace_id: int) -> Dict[str, Any]
         "evolutions": [dict(r) for r in evo_rows],
         "brands": _parse_competitor_brands(settings),
         "auto_evolve_mode": settings.get("skill_auto_evolve_mode") or "auto_apply",
+        "analysis_filters": _resolve_analysis_filters(settings),
     }
