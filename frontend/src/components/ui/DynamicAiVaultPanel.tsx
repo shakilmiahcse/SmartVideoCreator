@@ -480,13 +480,18 @@ export const DynamicAiVaultPanel: React.FC<Props> = ({
               <KeyRound className="h-5 w-5" />
             </div>
             <div>
-              <h2 className="text-sm font-extrabold text-white">
-                {langUI === 'bn' ? 'AI ক্রেডেনশিয়াল ভল্ট' : 'AI Credentials Vault'}
-              </h2>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-sm font-extrabold text-white">
+                  {langUI === 'bn' ? 'গ্লোবাল AI ক্রেডেনশিয়াল ভল্ট' : 'Global AI Credentials Vault'}
+                </h2>
+                <span className="rounded-full border border-[#C8FF00]/40 bg-[#C8FF00]/12 px-2 py-0.5 text-[10px] font-extrabold text-[#C8FF00]">
+                  {langUI === 'bn' ? 'সব ব্র্যান্ডে শেয়ারযোগ্য' : 'Shared Across All Brands'}
+                </span>
+              </div>
               <p className="text-[11px] text-slate-400">
                 {langUI === 'bn'
-                  ? '১টি Key-তে একাধিক এজেন্ট · অটো ফেইলওভার'
-                  : '1 key across agents · Auto failover'}
+                  ? 'একই প্রোভাইডারের একাধিক Key সেভ করুন · সব ব্র্যান্ড ও এজেন্টে ব্যবহার করুন'
+                  : 'Save multiple keys per provider · Reuse globally across all brands & agents'}
               </p>
             </div>
           </div>

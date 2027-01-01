@@ -191,6 +191,11 @@ export const api = {
   getWorkspaces: () => request<{ items: WorkspaceItem[] }>('/api/workspaces'),
   createWorkspace: (data: { name: string; niche: string; brand_handle: string; accent_color: string }) =>
     request<WorkspaceItem>('/api/workspaces', { method: 'POST', body: JSON.stringify(data) }),
+  toggleWorkspaceActive: (id: number, is_active?: boolean) =>
+    request<{ ok: boolean; workspace: WorkspaceItem; is_active: boolean; message: string }>(
+      `/api/workspaces/${id}/toggle`,
+      { method: 'PATCH', body: JSON.stringify(is_active === undefined ? {} : { is_active }) }
+    ),
   deleteWorkspace: (id: number) => request<{ deleted: number }>(`/api/workspaces/${id}`, { method: 'DELETE' }),
 
   // 24/7 Scheduler & Live Metrics Sync
@@ -668,4 +673,21 @@ export const api = {
     payload: { views: number; shares: number; saves: number; follows: number; hit_threshold_views: number }
   ) => request<ReelItem>(`/api/reels/${id}/analytics`, { method: 'POST', body: JSON.stringify(payload) }),
   deleteReel: (id: number) => request<{ deleted: number }>(`/api/reels/${id}`, { method: 'DELETE' }),
+
+  // Global Multi-Account Social Vault (Reusable across all brands)
+  getSocialAccounts: () =>
+    request<{
+      workspace_id: number;
+      accounts: Array<{ id: string; platform: string; name: string; external_id: string; created_at: string }>;
+      assigned: Record<string, string>;
+    }>('/api/social-accounts'),
+  assignSocialAccount: (platform: string, account_id: string) =>
+    request<{ ok: boolean; platform: string; workspace_id: number; account_id: string; account_name: string; message: string }>(
+      '/api/social-accounts/assign',
+      { method: 'POST', body: JSON.stringify({ platform, account_id }) }
+    ),
+  deleteSocialAccount: (account_id: string) =>
+    request<{ ok: boolean; deleted?: string; message: string }>(`/api/social-accounts/${encodeURIComponent(account_id)}`, {
+      method: 'DELETE',
+    }),
 };

@@ -844,6 +844,14 @@ async def dispatch_publish(
       - Returns clear `mode`: `scheduled_waiting` | `live_published` | `partial_published` | `publish_failed` | `studio_ready_download`.
     """
     prev = existing_result if isinstance(existing_result, dict) else {}
+    # Automatically resolve per-brand social credentials from the Global Social Accounts Pool!
+    try:
+        from app.services.social_vault_service import resolve_workspace_social_settings
+
+        ws_id_for_reel = int(reel.get("workspace_id") or 0) or None
+        settings = resolve_workspace_social_settings(settings, ws_id_for_reel)
+    except Exception:
+        pass
     prev_channels: Dict[str, str] = dict(prev.get("channels") or {})
     prev_urls: Dict[str, str] = dict(prev.get("live_urls") or {})
 

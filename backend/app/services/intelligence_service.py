@@ -4,6 +4,7 @@ import asyncio
 import json
 import math
 import uuid
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
@@ -1622,6 +1623,108 @@ def _enrich_run_generated_scripts(
     summary["generated_scripts"] = scripts
 
 
+def _build_cycle_schedule(
+    settings: Dict[str, str],
+    recent_runs: List[Dict[str, Any]],
+) -> Dict[str, Any]:
+    """Computes Last Analyzed date, Next Scheduled Analysis date/time, and circular progress %."""
+    try:
+        interval_days = max(0, min(30, int(str(settings.get("growth_analysis_interval_days") or "3").strip())))
+    except Exception:
+        interval_days = 3
+    run_time = (settings.get("growth_analysis_time") or "21:00").strip() or "21:00"
+    try:
+        hh, mm = [int(p) for p in run_time.split(":")[:2]]
+    except Exception:
+        hh, mm = 21, 0
+
+    script_plan = _calculate_required_script_count(settings)
+    last_completed = next((r for r in recent_runs if r.get("status") == "completed"), None)
+    last_raw = (last_completed.get("updated_at") or last_completed.get("created_at") or "") if last_completed else ""
+
+    now_utc = datetime.now(timezone.utc)
+    now_local = datetime.now()
+    last_dt: Optional[datetime] = None
+    if last_raw:
+        try:
+            last_dt = datetime.fromisoformat(str(last_raw).replace("Z", "+00:00"))
+            if last_dt.tzinfo is None:
+                last_dt = last_dt.replace(tzinfo=timezone.utc)
+        except Exception:
+            last_dt = None
+
+    last_date_str = last_dt.astimezone().strftime("%Y-%m-%d") if last_dt else ""
+    last_label_short = last_dt.astimezone().strftime("%b %d") if last_dt else ""
+    last_time_short = last_dt.astimezone().strftime("%H:%M") if last_dt else ""
+
+    if interval_days == 0:
+        return {
+            "interval_days": 0,
+            "run_time": run_time,
+            "manual_only": True,
+            "last_run_at": last_raw,
+            "last_run_date": last_date_str,
+            "last_label": last_label_short,
+            "last_time": last_time_short,
+            "next_run_date": "",
+            "next_label": "",
+            "next_run_time": "",
+            "elapsed_days": 0,
+            "remaining_days": 0,
+            "remaining_hours": 0,
+            "progress_pct": 100 if last_dt else 0,
+            "due_now": False,
+            "planned_scripts": script_plan["target_scripts"],
+            "slots_per_day": script_plan["slots_per_day"],
+        }
+
+    if last_dt:
+        last_local = last_dt.astimezone()
+        target_date = last_local.date() + timedelta(days=interval_days)
+        next_local = datetime(target_date.year, target_date.month, target_date.day, hh, mm, tzinfo=last_local.tzinfo)
+        now_tz = datetime.now(last_local.tzinfo)
+        total_secs = max(3600.0, (next_local - last_local).total_seconds())
+        elapsed_secs = max(0.0, (now_tz - last_local).total_seconds())
+        rem_secs = max(0.0, (next_local - now_tz).total_seconds())
+        progress_pct = min(100, max(6, int(round((elapsed_secs / total_secs) * 100))))
+        elapsed_days = max(0, min(interval_days, int(elapsed_secs // 86400)))
+        rem_total_hours = int(math.ceil(rem_secs / 3600.0)) if rem_secs > 0 else 0
+        rem_days = rem_total_hours // 24
+        rem_hours = rem_total_hours % 24
+        due_now = rem_secs <= 0
+    else:
+        today_target = datetime(now_local.year, now_local.month, now_local.day, hh, mm)
+        if today_target <= now_local:
+            today_target += timedelta(days=1)
+        next_local = today_target
+        progress_pct = 0
+        elapsed_days = 0
+        rem_total_hours = max(1, int(math.ceil((next_local - now_local).total_seconds() / 3600.0)))
+        rem_days = rem_total_hours // 24
+        rem_hours = rem_total_hours % 24
+        due_now = False
+
+    return {
+        "interval_days": interval_days,
+        "run_time": run_time,
+        "manual_only": False,
+        "last_run_at": last_raw,
+        "last_run_date": last_date_str,
+        "last_label": last_label_short,
+        "last_time": last_time_short,
+        "next_run_date": next_local.strftime("%Y-%m-%d"),
+        "next_label": next_local.strftime("%b %d"),
+        "next_run_time": run_time,
+        "elapsed_days": elapsed_days,
+        "remaining_days": rem_days,
+        "remaining_hours": rem_hours,
+        "progress_pct": progress_pct,
+        "due_now": due_now,
+        "planned_scripts": script_plan["target_scripts"],
+        "slots_per_day": script_plan["slots_per_day"],
+    }
+
+
 def get_intelligence_overview(user_id: int, workspace_id: int) -> Dict[str, Any]:
     """Returns latest + recent intelligence runs, live ordered script pipeline, skill evolution history, and tracked growing brands."""
     from app.services.content_selector_service import get_script_pipeline_queue
@@ -1668,4 +1771,5 @@ def get_intelligence_overview(user_id: int, workspace_id: int) -> Dict[str, Any]
         "brands": _parse_competitor_brands(settings),
         "auto_evolve_mode": settings.get("skill_auto_evolve_mode") or "auto_apply",
         "analysis_filters": _resolve_analysis_filters(settings),
+        "schedule_cycle": _build_cycle_schedule(settings, recent_runs),
     }

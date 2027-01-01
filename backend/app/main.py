@@ -113,6 +113,12 @@ from app.services.publisher_service import (
     test_youtube_connection,
     test_youtube_oauth_connection,
 )
+from app.services.social_vault_service import (
+    assign_account_to_workspace,
+    delete_social_account,
+    list_safe_social_vault,
+    upsert_social_account,
+)
 from app.services.scheduler_service import (
     get_scheduler_status,
     get_system_workflow_status,
@@ -899,6 +905,38 @@ async def api_create_workspace(
     row = conn.execute("SELECT * FROM workspaces WHERE id = ?", (ws_id,)).fetchone()
     conn.close()
     return dict(row)
+
+
+@app.patch("/api/workspaces/{ws_id}/toggle")
+async def api_toggle_workspace_active(
+    ws_id: int,
+    payload: Dict[str, Any] = Body(default={}),
+    user: Dict[str, Any] = Depends(require_approved_user),
+) -> Dict[str, Any]:
+    conn = get_connection()
+    row = conn.execute("SELECT * FROM workspaces WHERE id = ? AND user_id = ?", (ws_id, user["id"])).fetchone()
+    if not row:
+        conn.close()
+        raise HTTPException(404, "Workspace not found")
+    current_active = int(row["is_active"]) if "is_active" in row.keys() and row["is_active"] is not None else 1
+    if "is_active" in payload:
+        new_active = 1 if bool(payload["is_active"]) else 0
+    else:
+        new_active = 0 if current_active else 1
+    conn.execute("UPDATE workspaces SET is_active = ? WHERE id = ? AND user_id = ?", (new_active, ws_id, user["id"]))
+    conn.commit()
+    updated = dict(conn.execute("SELECT * FROM workspaces WHERE id = ?", (ws_id,)).fetchone())
+    conn.close()
+    return {
+        "ok": True,
+        "workspace": updated,
+        "is_active": bool(new_active),
+        "message": (
+            f"Brand '{updated['name']}' 24/7 automation resumed ✓"
+            if new_active
+            else f"Brand '{updated['name']}' 24/7 automation paused (deactivated)"
+        ),
+    }
 
 
 @app.delete("/api/workspaces/{ws_id}")
@@ -1968,6 +2006,7 @@ async def youtube_oauth_callback(
                 )
 
             ch_title = "YouTube Channel"
+            ch_id = ""
             ch_r = await client.get(
                 "https://www.googleapis.com/youtube/v3/channels",
                 params={"part": "snippet", "mine": "true"},
@@ -1976,17 +2015,17 @@ async def youtube_oauth_callback(
             if ch_r.status_code == 200:
                 items = ch_r.json().get("items") or []
                 if items:
+                    ch_id = str(items[0].get("id") or "")
                     ch_title = items[0].get("snippet", {}).get("title") or ch_title
 
-            update_settings(
-                {
-                    "youtube_client_id": cid,
-                    "youtube_client_secret": csec,
-                    "youtube_refresh_token": refresh_token,
-                    "youtube_channel_title": ch_title,
-                },
-                user_id=uid,
-            )
+            yt_creds = {
+                "youtube_client_id": cid,
+                "youtube_client_secret": csec,
+                "youtube_refresh_token": refresh_token,
+                "youtube_channel_title": ch_title,
+            }
+            update_settings(yt_creds, user_id=uid)
+            upsert_social_account(uid, "youtube", ch_id or ch_title, ch_title, yt_creds, auto_assign=False)
             return RedirectResponse(url=f"/?tab=settings&yt_oauth=ok&channel={quote(ch_title)}")
     except Exception as exc:
         return RedirectResponse(url=f"/?tab=settings&yt_oauth=error&msg={quote(str(exc)[:140])}")
@@ -2102,6 +2141,37 @@ async def meta_oauth_callback(
                     }
                 )
 
+            # Save ALL discovered Facebook Pages (and linked IG) into the Global Social Pool so every brand can pick its own!
+            for pg_c in cached_pages:
+                if pg_c["id"] and pg_c["access_token"]:
+                    upsert_social_account(
+                        uid,
+                        "facebook",
+                        pg_c["id"],
+                        pg_c["name"],
+                        {
+                            "facebook_page_id": pg_c["id"],
+                            "facebook_page_name": pg_c["name"],
+                            "facebook_page_access_token": pg_c["access_token"],
+                        },
+                        auto_assign=False,
+                    )
+                    if pg_c["ig_id"]:
+                        ig_lbl = f"@{pg_c['ig_username']}" if pg_c["ig_username"] else f"IG {pg_c['ig_id']}"
+                        upsert_social_account(
+                            uid,
+                            "instagram",
+                            pg_c["ig_id"],
+                            ig_lbl,
+                            {
+                                "meta_ig_account_id": pg_c["ig_id"],
+                                "instagram_username": pg_c["ig_username"] or pg_c["ig_id"],
+                                "meta_access_token": pg_c["access_token"],
+                                "instagram_auth_type": "fb_login",
+                            },
+                            auto_assign=False,
+                        )
+
             # Save full list for Page Picker modal & auto-activate if only 1 page exists
             updates: Dict[str, str] = {"meta_pages_cache_json": json.dumps(cached_pages, ensure_ascii=False)}
             if len(cached_pages) == 1:
@@ -2152,10 +2222,12 @@ async def meta_list_available_pages(user: Dict[str, Any] = Depends(require_appro
 
 @app.post("/api/oauth/meta/select-page")
 async def meta_select_page(
+    request: Request,
     payload: Dict[str, str],
     user: Dict[str, Any] = Depends(require_approved_user),
 ) -> Dict[str, Any]:
     """Selects a Facebook Page (and its linked Instagram Business account) from the cached Meta login list."""
+    ws_id = resolve_workspace_id(request, user["id"])
     page_id = (payload.get("page_id") or "").strip()
     settings = get_all_settings(raw=True, user_id=user["id"])
     try:
@@ -2166,16 +2238,23 @@ async def meta_select_page(
     if not chosen:
         raise HTTPException(404, "Selected Facebook Page not found. Please sign in with Facebook again.")
 
-    updates: Dict[str, str] = {
+    fb_creds = {
         "facebook_page_id": chosen["id"],
         "facebook_page_name": chosen["name"],
         "facebook_page_access_token": chosen["access_token"],
     }
+    updates: Dict[str, str] = dict(fb_creds)
+    upsert_social_account(user["id"], "facebook", chosen["id"], chosen["name"], fb_creds, workspace_id=ws_id, auto_assign=True)
     if chosen.get("ig_id"):
-        updates["meta_ig_account_id"] = chosen["ig_id"]
-        updates["instagram_username"] = chosen.get("ig_username") or chosen["ig_id"]
-        updates["meta_access_token"] = chosen["access_token"]
-        updates["instagram_auth_type"] = "fb_login"
+        ig_creds = {
+            "meta_ig_account_id": chosen["ig_id"],
+            "instagram_username": chosen.get("ig_username") or chosen["ig_id"],
+            "meta_access_token": chosen["access_token"],
+            "instagram_auth_type": "fb_login",
+        }
+        updates.update(ig_creds)
+        ig_lbl = f"@{chosen['ig_username']}" if chosen.get("ig_username") else f"IG {chosen['ig_id']}"
+        upsert_social_account(user["id"], "instagram", chosen["ig_id"], ig_lbl, ig_creds, workspace_id=ws_id, auto_assign=True)
     update_settings(updates, user_id=user["id"])
     return {
         "ok": True,
@@ -2292,14 +2371,20 @@ async def instagram_oauth_callback(
                 ig_user_id = str(me_data.get("user_id") or me_data.get("id") or ig_user_id)
                 ig_username = str(me_data.get("username") or ig_username)
 
-            update_settings(
-                {
-                    "meta_ig_account_id": ig_user_id,
-                    "instagram_username": ig_username,
-                    "meta_access_token": final_tok,
-                    "instagram_auth_type": "ig_login",
-                },
-                user_id=uid,
+            ig_creds = {
+                "meta_ig_account_id": ig_user_id,
+                "instagram_username": ig_username,
+                "meta_access_token": final_tok,
+                "instagram_auth_type": "ig_login",
+            }
+            update_settings(ig_creds, user_id=uid)
+            upsert_social_account(
+                uid,
+                "instagram",
+                ig_user_id,
+                f"@{ig_username.lstrip('@')}" if ig_username else f"IG {ig_user_id}",
+                ig_creds,
+                auto_assign=False,
             )
             return RedirectResponse(url=f"/?tab=settings&ig_oauth=ok&username={quote(ig_username)}")
     except Exception as exc:
@@ -2384,26 +2469,61 @@ async def tiktok_oauth_callback(
                 return RedirectResponse(url=f"/?tab=settings&tt_oauth=error&msg={quote(str(err)[:140])}")
 
             display_name = "TikTok Creator"
+            tt_open_id = ""
             info_r = await client.get(
                 "https://open.tiktokapis.com/v2/user/info/?fields=open_id,display_name",
                 headers={"Authorization": f"Bearer {acc}"},
             )
             if info_r.status_code == 200:
-                display_name = (info_r.json().get("data") or {}).get("user", {}).get("display_name") or display_name
+                u_obj = (info_r.json().get("data") or {}).get("user") or {}
+                tt_open_id = str(u_obj.get("open_id") or "")
+                display_name = u_obj.get("display_name") or display_name
 
-            update_settings(
-                {
-                    "tiktok_client_key": ck,
-                    "tiktok_client_secret": cs,
-                    "tiktok_access_token": acc,
-                    "tiktok_refresh_token": ref,
-                    "tiktok_display_name": display_name,
-                },
-                user_id=uid,
-            )
+            tt_creds = {
+                "tiktok_client_key": ck,
+                "tiktok_client_secret": cs,
+                "tiktok_access_token": acc,
+                "tiktok_refresh_token": ref,
+                "tiktok_display_name": display_name,
+            }
+            update_settings(tt_creds, user_id=uid)
+            upsert_social_account(uid, "tiktok", tt_open_id or display_name, display_name, tt_creds, auto_assign=False)
             return RedirectResponse(url=f"/?tab=settings&tt_oauth=ok&name={quote(display_name)}")
     except Exception as exc:
         return RedirectResponse(url=f"/?tab=settings&tt_oauth=error&msg={quote(str(exc)[:140])}")
+
+
+# ---------------- GLOBAL MULTI-ACCOUNT SOCIAL VAULT (REUSABLE ACROSS BRANDS) ---------------- #
+@app.get("/api/social-accounts")
+async def api_list_social_accounts(
+    request: Request,
+    user: Dict[str, Any] = Depends(require_approved_user),
+) -> Dict[str, Any]:
+    ws_id = resolve_workspace_id(request, user["id"])
+    return list_safe_social_vault(user["id"], ws_id)
+
+
+@app.post("/api/social-accounts/assign")
+async def api_assign_social_account(
+    request: Request,
+    payload: Dict[str, str],
+    user: Dict[str, Any] = Depends(require_approved_user),
+) -> Dict[str, Any]:
+    ws_id = resolve_workspace_id(request, user["id"])
+    platform = (payload.get("platform") or "").strip().lower()
+    account_id = (payload.get("account_id") or "").strip()
+    try:
+        return assign_account_to_workspace(user["id"], ws_id, platform, account_id)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@app.delete("/api/social-accounts/{account_id}")
+async def api_delete_social_account(
+    account_id: str,
+    user: Dict[str, Any] = Depends(require_approved_user),
+) -> Dict[str, Any]:
+    return delete_social_account(user["id"], account_id)
 
 
 # ---------------- HOOK BANK ---------------- #

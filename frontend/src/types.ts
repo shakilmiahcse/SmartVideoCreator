@@ -6,6 +6,7 @@ export interface WorkspaceItem {
   brand_handle: string;
   accent_color: string;
   is_default: number;
+  is_active?: number;
   created_at: string;
 }
 
@@ -24,6 +25,10 @@ export interface SchedulerStatus {
   started_at: string;
   last_tick_at: string;
   telegram_polls: number;
+  telegram_connected?: boolean;
+  telegram_synced_events?: number;
+  telegram_last_ok_at?: string;
+  telegram_last_error?: string;
   autopilot_runs: number;
   auto_publishes: number;
   metrics_syncs: number;
@@ -337,6 +342,25 @@ export interface IntelligenceOverview {
     region_name: string;
     region_inferred?: boolean;
     peer_stage?: string;
+  };
+  schedule_cycle?: {
+    interval_days: number;
+    run_time: string;
+    manual_only: boolean;
+    last_run_at: string;
+    last_run_date: string;
+    last_label: string;
+    last_time: string;
+    next_run_date: string;
+    next_label: string;
+    next_run_time: string;
+    elapsed_days: number;
+    remaining_days: number;
+    remaining_hours: number;
+    progress_pct: number;
+    due_now: boolean;
+    planned_scripts: number;
+    slots_per_day: number;
   };
 }
 

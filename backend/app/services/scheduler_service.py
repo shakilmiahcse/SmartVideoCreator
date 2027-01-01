@@ -27,6 +27,9 @@ SCHEDULER_STATE: Dict[str, Any] = {
     "started_at": "",
     "last_tick_at": "",
     "telegram_polls": 0,
+    "telegram_synced_events": 0,
+    "telegram_last_ok_at": "",
+    "telegram_last_error": "",
     "autopilot_runs": 0,
     "auto_publishes": 0,
     "metrics_syncs": 0,
@@ -328,6 +331,12 @@ async def _run_scheduler_tick(tick_count: int) -> None:
         if tick_count % 2 != 0:
             continue
 
+        # Build set of paused (deactivated) brand workspace IDs for this user so we respect brand-wise Active/Pause!
+        conn_ws = get_connection()
+        ws_rows = conn_ws.execute("SELECT id, is_active FROM workspaces WHERE user_id = ?", (uid,)).fetchall()
+        conn_ws.close()
+        paused_ws_ids = {int(r["id"]) for r in ws_rows if r["is_active"] is not None and int(r["is_active"]) == 0}
+
         # 3. Scheduled Auto-Publish Queue Check (picks up approved reels whose scheduled date+time is due!)
         conn = get_connection()
         due_reels = conn.execute(
@@ -352,6 +361,8 @@ async def _run_scheduler_tick(tick_count: int) -> None:
 
         for dr in due_reels:
             rdict = dict(dr)
+            if int(rdict.get("workspace_id") or 0) in paused_ws_ids:
+                continue
             try:
                 platforms = json.loads(rdict.get("platforms_json") or "[]")
                 pub = await dispatch_publish(
@@ -417,6 +428,8 @@ async def _run_scheduler_tick(tick_count: int) -> None:
                         from app.services.content_selector_service import smart_select_hook, smart_select_topic
 
                         ws = ensure_user_default_workspace(uid)
+                        if int(ws["id"]) in paused_ws_ids:
+                            continue
                         niche_pref = settings.get("default_niche", "Business & Growth")
                         if s_idx == 0 and settings.get("youtube_api_key", "").strip():
                             await fetch_youtube_outliers(niche_pref, 5, settings)
@@ -491,10 +504,33 @@ async def _run_scheduler_tick(tick_count: int) -> None:
         ):
             try:
                 ws = ensure_user_default_workspace(uid)
+                if int(ws["id"]) in paused_ws_ids:
+                    continue
                 from app.services.intelligence_service import create_intelligence_run, execute_three_day_intelligence
 
                 day_of_year = now_dt.timetuple().tm_yday
-                if growth_interval > 0 and (day_of_year % growth_interval == 0):
+                due_for_growth = False
+                if growth_interval > 0:
+                    c_chk = get_connection()
+                    last_row = c_chk.execute(
+                        """
+                        SELECT created_at FROM intelligence_runs
+                        WHERE user_id = ? AND workspace_id = ? AND status = 'completed'
+                        ORDER BY id DESC LIMIT 1
+                        """,
+                        (uid, ws["id"]),
+                    ).fetchone()
+                    c_chk.close()
+                    if last_row and last_row["created_at"]:
+                        try:
+                            last_dt = datetime.fromisoformat(str(last_row["created_at"]).replace("Z", "+00:00"))
+                            due_for_growth = (now_dt.date() - last_dt.date()).days >= growth_interval
+                        except Exception:
+                            due_for_growth = (day_of_year % growth_interval == 0)
+                    else:
+                        due_for_growth = True
+
+                if due_for_growth:
                     irid = create_intelligence_run(uid, ws["id"])
                     ires = await execute_three_day_intelligence(irid, uid, ws["id"], force=False)
                     sum_d = ires.get("summary") or {}
@@ -578,14 +614,20 @@ async def _telegram_long_poll_loop() -> None:
             today_str = datetime.now().date().isoformat()
             for uid, st in connected:
                 tg_res = await sync_telegram_inbox(st, uid, long_poll_timeout=poll_sec)
-                SCHEDULER_STATE["telegram_polls"] += 1
                 if not tg_res.get("ok"):
+                    SCHEDULER_STATE["telegram_last_error"] = str(tg_res.get("message") or "Telegram sync error")[:160]
                     _record_run(uid, "telegram_listener", today_str, "failed", tg_res.get("message", "Telegram sync error"))
                     SCHEDULER_STATE["last_event"] = f"Telegram error: {tg_res.get('message', '')[:80]}"
                     await asyncio.sleep(4)
-                elif tg_res.get("imported_videos", 0) > 0 or tg_res.get("approvals_processed", 0) > 0:
-                    _record_run(uid, "telegram_listener", today_str, "completed", tg_res.get("message", "Telegram synced"))
-                    SCHEDULER_STATE["last_event"] = tg_res.get("message", "Telegram synced")
+                else:
+                    SCHEDULER_STATE["telegram_polls"] += 1
+                    SCHEDULER_STATE["telegram_last_ok_at"] = utc_now()
+                    SCHEDULER_STATE["telegram_last_error"] = ""
+                    ev_count = int(tg_res.get("imported_videos", 0) or 0) + int(tg_res.get("approvals_processed", 0) or 0)
+                    if ev_count > 0:
+                        SCHEDULER_STATE["telegram_synced_events"] += ev_count
+                        _record_run(uid, "telegram_listener", today_str, "completed", tg_res.get("message", "Telegram synced"))
+                        SCHEDULER_STATE["last_event"] = tg_res.get("message", "Telegram synced")
         except asyncio.CancelledError:
             break
         except Exception:
@@ -613,6 +655,8 @@ async def stop_scheduler() -> None:
 
 
 def get_scheduler_status(user_id: int) -> Dict[str, Any]:
+    settings = get_all_settings(raw=True, user_id=user_id)
+    tg_connected = bool((settings.get("telegram_bot_token") or "").strip())
     conn = get_connection()
     runs = conn.execute(
         """
@@ -625,6 +669,7 @@ def get_scheduler_status(user_id: int) -> Dict[str, Any]:
     conn.close()
     return {
         **SCHEDULER_STATE,
+        "telegram_connected": tg_connected,
         "recent_runs": [dict(r) for r in runs],
         "backups_count": len(list_db_backups()),
     }

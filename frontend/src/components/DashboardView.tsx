@@ -36,6 +36,8 @@ interface Props {
   reels: ReelItem[];
   lessons: LessonItem[];
   schedulerStatus?: SchedulerStatus | null;
+  brandActive?: boolean;
+  onToggleBrandActive?: () => void;
   settingsMap: Record<string, string>;
   theme: 'dark' | 'light';
   langUI: 'en' | 'bn';
@@ -49,6 +51,8 @@ export const DashboardView: React.FC<Props> = ({
   reels,
   lessons,
   schedulerStatus,
+  brandActive = true,
+  onToggleBrandActive,
   settingsMap,
   theme,
   langUI,
@@ -181,23 +185,51 @@ export const DashboardView: React.FC<Props> = ({
             <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
               <InfoTip
                 side="bottom"
-                title={langUI === 'bn' ? '২৪/৭ অটোমেশন ইঞ্জিন' : '24/7 Auto-Engine'}
+                title={
+                  brandActive
+                    ? langUI === 'bn'
+                      ? '২৪/৭ ব্র্যান্ড অটোমেশন চালু'
+                      : '24/7 Brand Auto-Engine Active'
+                    : langUI === 'bn'
+                    ? 'এই ব্র্যান্ডটি বিরতিতে (Paused) আছে'
+                    : 'This Brand Automation Is Paused'
+                }
                 text={
-                  langUI === 'bn'
-                    ? 'নির্ধারিত সময়ে অটো ভিডিও তৈরি, শিডিউল পোস্ট, টেলিগ্রাম নোটিফিকেশন ও ব্যাকআপ অটোমেটিক চলছে।'
-                    : 'Automatically generates scheduled videos, publishes at peak hours, polls Telegram, and runs backups.'
+                  brandActive
+                    ? langUI === 'bn'
+                      ? 'নির্ধারিত সময়ে অটো ভিডিও তৈরি, শিডিউল পোস্ট ও গ্রোথ অ্যানালাইসিস চালু আছে। এই ব্র্যান্ডটি বিরতিতে রাখতে ক্লিক করুন।'
+                      : 'Auto-Pilot video creation, scheduled publishing & growth checks are active. Click to pause this brand.'
+                    : langUI === 'bn'
+                    ? 'এই ব্র্যান্ডের ব্যাকগ্রাউন্ড অটোমেশন বন্ধ রাখা হয়েছে। আবার চালু করতে ক্লিক করুন।'
+                    : 'Background automation is paused for this brand. Click to re-activate.'
                 }
               >
-                <span className="inline-flex items-center gap-1 font-semibold text-emerald-400 cursor-help border-b border-dotted border-emerald-500/40">
-                  <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-                  {schedulerStatus?.running
+                <button
+                  type="button"
+                  onClick={onToggleBrandActive}
+                  className={`inline-flex items-center gap-1 font-semibold cursor-pointer border-b border-dotted ${
+                    brandActive
+                      ? 'text-emerald-400 border-emerald-500/40'
+                      : 'text-amber-400 border-amber-500/40'
+                  }`}
+                >
+                  <span
+                    className={`h-2 w-2 rounded-full ${
+                      brandActive ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'
+                    }`}
+                  />
+                  {!brandActive
+                    ? langUI === 'bn'
+                      ? 'ব্র্যান্ড বিরতিতে (Paused)'
+                      : 'Brand Paused (Click to Resume)'
+                    : schedulerStatus?.running
                     ? langUI === 'bn'
                       ? '২৪/৭ অটো-ইঞ্জিন সক্রিয়'
                       : '24/7 Auto-Engine Active'
                     : langUI === 'bn'
                     ? 'ভিডিও ইঞ্জিন প্রস্তুত'
                     : 'Video Studio Ready'}
-                </span>
+                </button>
               </InfoTip>
               <span>·</span>
               <InfoTip

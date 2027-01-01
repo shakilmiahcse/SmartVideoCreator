@@ -386,6 +386,8 @@ DEFAULT_SETTINGS: Dict[str, Dict[str, Any]] = {
     "facebook_page_id": {"value": "", "category": "publishing", "secret": False, "label": "Facebook Page ID", "recommended": "Your Facebook Page ID"},
     "facebook_page_name": {"value": "", "category": "publishing", "secret": False, "label": "Connected Facebook Page Name", "recommended": "Auto-detected via Facebook Login"},
     "facebook_page_access_token": {"value": "", "category": "publishing", "secret": True, "label": "Facebook Page Access Token", "recommended": "Meta Page Token for Reels"},
+    "social_accounts_json": {"value": "[]", "category": "publishing", "secret": True, "label": "Global Social Accounts Pool", "recommended": "Reusable multi-account pool across all brands"},
+    "workspace_social_map_json": {"value": "{}", "category": "publishing", "secret": False, "label": "Per-Brand Social Account Assignment", "recommended": "Maps each brand workspace to saved global accounts"},
     "meta_pages_cache_json": {"value": "[]", "category": "publishing", "secret": True, "label": "Available Facebook Pages Cache", "recommended": "Auto-populated on Meta Login"},
     "tiktok_client_key": {"value": "", "category": "publishing", "secret": False, "label": "TikTok OAuth Client Key", "recommended": "1-time app setup for TikTok Login"},
     "tiktok_client_secret": {"value": "", "category": "publishing", "secret": True, "label": "TikTok OAuth Client Secret", "recommended": "1-time app setup for TikTok Login"},
@@ -506,6 +508,7 @@ MYSQL_TABLES_DDL = [
         brand_handle VARCHAR(80) NOT NULL DEFAULT '@REELFORGE.AI',
         accent_color VARCHAR(32) NOT NULL DEFAULT '#C8FF00',
         is_default TINYINT(1) NOT NULL DEFAULT 0,
+        is_active TINYINT(1) NOT NULL DEFAULT 1,
         created_at VARCHAR(64) NOT NULL,
         INDEX idx_ws_user (user_id),
         FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
@@ -739,6 +742,12 @@ def init_db() -> None:
             ).fetchone()
             if chk and int(chk[0]) == 0:
                 cur.execute(f"ALTER TABLE content_map ADD COLUMN {col_name} {col_ddl}")
+        chk_ws = cur.execute(
+            "SELECT COUNT(*) AS cnt FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'workspaces' AND COLUMN_NAME = 'is_active'",
+            (MYSQL_DATABASE,),
+        ).fetchone()
+        if chk_ws and int(chk_ws[0]) == 0:
+            cur.execute("ALTER TABLE workspaces ADD COLUMN is_active TINYINT(1) NOT NULL DEFAULT 1")
     else:
         cur.executescript(
             """
@@ -873,6 +882,7 @@ def init_db() -> None:
                 brand_handle TEXT NOT NULL DEFAULT '@REELFORGE.AI',
                 accent_color TEXT NOT NULL DEFAULT '#C8FF00',
                 is_default INTEGER NOT NULL DEFAULT 0,
+                is_active INTEGER NOT NULL DEFAULT 1,
                 created_at TEXT NOT NULL,
                 FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
             );
@@ -956,6 +966,7 @@ def init_db() -> None:
         _ensure_col("content_map", "script_outline", "TEXT NOT NULL DEFAULT ''")
         _ensure_col("content_map", "source_run_id", "INTEGER DEFAULT NULL")
         _ensure_col("content_map", "queue_order", "INTEGER NOT NULL DEFAULT 0")
+        _ensure_col("workspaces", "is_active", "INTEGER NOT NULL DEFAULT 1")
 
     key_col = "`key`" if is_mysql() else "key"
 

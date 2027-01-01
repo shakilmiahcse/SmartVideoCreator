@@ -86,6 +86,56 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
     voice: [],
   });
   const [ttsVoices, setTtsVoices] = useState<TtsVoicesCatalog | null>(null);
+  const [socialAccounts, setSocialAccounts] = useState<
+    Array<{ id: string; platform: string; name: string; external_id: string; created_at: string }>
+  >([]);
+  const [socialAssigned, setSocialAssigned] = useState<Record<string, string>>({});
+  const [assigningPlat, setAssigningPlat] = useState<string | null>(null);
+
+  const loadSocialVault = async () => {
+    try {
+      const res = await api.getSocialAccounts();
+      setSocialAccounts(res.accounts || []);
+      setSocialAssigned(res.assigned || {});
+    } catch {
+      // ignore initial load error
+    }
+  };
+
+  const handleAssignGlobalAccount = async (platform: 'facebook' | 'instagram' | 'youtube' | 'tiktok', accountId: string) => {
+    setAssigningPlat(platform);
+    try {
+      const res = await api.assignSocialAccount(platform, accountId);
+      setSocialAssigned((prev) => ({ ...prev, [platform]: res.account_id }));
+      swal.toast(res.message, 'success');
+      onSaved();
+    } catch (err) {
+      swal.toast(err instanceof Error ? err.message : 'Unable to switch account', 'danger');
+    } finally {
+      setAssigningPlat(null);
+    }
+  };
+
+  const handleDeleteGlobalAccount = async (acc: { id: string; name: string; platform: string }) => {
+    const ok = await swal.confirm({
+      title: langUI === 'bn' ? `'${acc.name}' গ্লোবাল ভল্ট থেকে মুছবেন?` : `Remove '${acc.name}' from Global Vault?`,
+      text:
+        langUI === 'bn'
+          ? 'এটি সব ব্র্যান্ড থেকে এই অ্যাকাউন্টের কানেকশন সরিয়ে দেবে (পরে আবার ১-ক্লিকে যুক্ত করতে পারবেন)।'
+          : 'This removes the saved account across all brands. You can reconnect anytime in 1 click.',
+      variant: 'danger',
+      confirmText: langUI === 'bn' ? 'হ্যাঁ, মুছে ফেলুন' : 'Remove Account',
+    });
+    if (!ok) return;
+    try {
+      const res = await api.deleteSocialAccount(acc.id);
+      swal.toast(res.message, 'info');
+      await loadSocialVault();
+      onSaved();
+    } catch (err) {
+      swal.toast(err instanceof Error ? err.message : 'Delete failed', 'danger');
+    }
+  };
 
   const loadAiCredentials = async () => {
     try {
@@ -101,6 +151,7 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
 
   useEffect(() => {
     loadAiCredentials();
+    loadSocialVault();
   }, [settings]);
 
   // 1-Time OAuth App Setup Modal (only shown if Admin hasn't configured platform OAuth App ID/Secret yet)
@@ -222,25 +273,6 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
       swal.toast(err instanceof Error ? err.message : 'OAuth setup failed', 'danger');
       setConnectingProvider(null);
     }
-  };
-
-  const handleDisconnectChannel = async (channel: 'facebook' | 'instagram' | 'youtube' | 'tiktok') => {
-    const ok = await swal.confirm({
-      title: langUI === 'bn' ? 'চ্যানেল ডিসকানেক্ট করবেন?' : `Disconnect ${channel}?`,
-      text: langUI === 'bn' ? 'যেকোনো সময় আবার ১ ক্লিকে লগইন করে কানেক্ট করতে পারবেন।' : 'You can reconnect anytime in 1 click.',
-      variant: 'warning',
-      confirmText: langUI === 'bn' ? 'হ্যাঁ, ডিসকানেক্ট' : 'Disconnect',
-    });
-    if (!ok) return;
-    const clearMap: Record<string, Record<string, string>> = {
-      facebook: { facebook_page_id: '', facebook_page_name: '', facebook_page_access_token: '' },
-      instagram: { meta_ig_account_id: '', instagram_username: '', meta_access_token: '' },
-      youtube: { youtube_refresh_token: '', youtube_channel_title: '' },
-      tiktok: { tiktok_access_token: '', tiktok_refresh_token: '', tiktok_display_name: '' },
-    };
-    await api.updateSettings(clearMap[channel]);
-    swal.toast(langUI === 'bn' ? 'চ্যানেল ডিসকানেক্ট হয়েছে' : 'Channel disconnected', 'info');
-    onSaved();
   };
 
   useEffect(() => {
@@ -577,15 +609,21 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
           {/* Clean Intro Banner */}
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-[#10141F] px-5 py-4">
             <div>
-              <h2 className="text-sm font-extrabold text-white">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-sm font-extrabold text-white">
+                  {langUI === 'bn'
+                    ? 'গ্লোবাল সোশ্যাল অ্যাকাউন্ট ভল্ট (১-ক্লিক লগইন)'
+                    : 'Global Social Accounts Vault (1-Click Login)'}
+                </h2>
+                <span className="inline-flex items-center gap-1 rounded-full border border-[#C8FF00]/40 bg-[#C8FF00]/12 px-2.5 py-0.5 text-[10px] font-extrabold text-[#C8FF00]">
+                  <Globe className="h-3 w-3" />
+                  {langUI === 'bn' ? 'সব ব্র্যান্ডে শেয়ারযোগ্য · মাল্টি-অ্যাকাউন্ট' : 'Shared Across All Brands · Multi-Account'}
+                </span>
+              </div>
+              <p className="mt-1 text-xs text-slate-400">
                 {langUI === 'bn'
-                  ? 'আপনার সোশ্যাল অ্যাকাউন্ট কানেক্ট করুন (১-ক্লিক লগইন)'
-                  : 'Connect Your Social Accounts (1-Click Login)'}
-              </h2>
-              <p className="mt-0.5 text-xs text-slate-400">
-                {langUI === 'bn'
-                  ? 'শুধু বাটনে ক্লিক করে লগইন করুন, পারমিশন দিন এবং পেজ/চ্যানেল বেছে নিন — ব্যস!'
-                  : 'Click a button, approve permission, pick your page or channel — done!'}
+                  ? 'একবার কানেক্ট করলেই গ্লোবাল ভল্টে সেভ থাকবে — একই প্ল্যাটফর্মে একাধিক অ্যাকাউন্ট রেখে প্রতি ব্র্যান্ডের জন্য নিজের পেজ/চ্যানেল বেছে নিন।'
+                  : 'Connect multiple pages or channels once into your Global Vault, then simply pick which account each brand uses.'}
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -596,7 +634,81 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
             </div>
           </div>
 
-          {/* 4 Minimalist, Buffer/Canva-Style 1-Click Login Cards */}
+          {/* Helper renderer for Ultra-Simple Global Multi-Account Picker on each Social Card */}
+          {(() => {
+            const renderBrandAccountPicker = (
+              platform: 'facebook' | 'instagram' | 'youtube' | 'tiktok',
+              oauthProvider: 'meta' | 'instagram' | 'youtube' | 'tiktok'
+            ) => {
+              const pool = socialAccounts.filter((a) => a.platform === platform);
+              if (pool.length === 0) return null;
+              const activeId = socialAssigned[platform] || '';
+              const activeAcc = pool.find((a) => a.id === activeId) || null;
+              return (
+                <div className="rounded-xl border border-slate-800/90 bg-[#0A0D14] p-2.5 space-y-1.5">
+                  <div className="flex items-center justify-between text-[10px] font-bold">
+                    <span className="text-slate-400">
+                      {langUI === 'bn' ? 'এই ব্র্যান্ডের জন্য অ্যাক্টিভ অ্যাকাউন্ট' : 'Active account for this brand'}
+                    </span>
+                    <span className="font-mono text-[#C8FF00]">
+                      {pool.length} {langUI === 'bn' ? 'টি সেভড' : 'saved'}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <select
+                      disabled={assigningPlat === platform}
+                      value={activeId}
+                      onChange={(e) => handleAssignGlobalAccount(platform, e.target.value)}
+                      className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-[#10141F] px-2.5 py-1.5 text-xs font-bold text-white focus:border-[#C8FF00] focus:outline-none cursor-pointer"
+                    >
+                      <option value="">
+                        {langUI === 'bn' ? '— এই ব্র্যান্ডে যুক্ত নয় —' : '— Not linked to this brand —'}
+                      </option>
+                      {pool.map((acc) => (
+                        <option key={acc.id} value={acc.id}>
+                          {acc.name}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      disabled={connectingProvider === oauthProvider}
+                      onClick={() => handleOneClickSocialLogin(oauthProvider)}
+                      title={langUI === 'bn' ? 'আরেকটি অ্যাকাউন্ট যোগ করুন' : 'Add another account to Global Vault'}
+                      className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-[#C8FF00]/45 bg-[#C8FF00]/12 px-2.5 text-[11px] font-extrabold text-[#C8FF00] hover:bg-[#C8FF00] hover:text-slate-950 transition cursor-pointer"
+                    >
+                      {connectingProvider === oauthProvider ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <Plus className="h-3 w-3" />
+                      )}
+                      <span>{langUI === 'bn' ? 'যোগ' : 'Add'}</span>
+                    </button>
+                    {activeAcc && (
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteGlobalAccount(activeAcc)}
+                        title={langUI === 'bn' ? 'গ্লোবাল ভল্ট থেকে ডিলিট করুন' : 'Delete from Global Vault'}
+                        className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-400 hover:bg-rose-500/20 cursor-pointer"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            };
+
+            const fbActiveAcc = socialAccounts.find((a) => a.platform === 'facebook' && a.id === socialAssigned.facebook);
+            const igActiveAcc = socialAccounts.find((a) => a.platform === 'instagram' && a.id === socialAssigned.instagram);
+            const ytActiveAcc = socialAccounts.find((a) => a.platform === 'youtube' && a.id === socialAssigned.youtube);
+            const ttActiveAcc = socialAccounts.find((a) => a.platform === 'tiktok' && a.id === socialAssigned.tiktok);
+            const fbPoolCount = socialAccounts.filter((a) => a.platform === 'facebook').length;
+            const igPoolCount = socialAccounts.filter((a) => a.platform === 'instagram').length;
+            const ytPoolCount = socialAccounts.filter((a) => a.platform === 'youtube').length;
+            const ttPoolCount = socialAccounts.filter((a) => a.platform === 'tiktok').length;
+
+            return (
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             {/* 1. FACEBOOK PAGE */}
             <div className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-800 bg-[#10141F] p-5 transition hover:border-blue-500/50">
@@ -606,8 +718,12 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
                   <div>
                     <h3 className="text-sm font-extrabold text-white">Facebook Page</h3>
                     <p className="text-xs text-slate-400">
-                      {metaByKey.facebook_page_access_token?.configured
-                        ? form.facebook_page_name || `Page ID: ${form.facebook_page_id}`
+                      {fbActiveAcc
+                        ? fbActiveAcc.name
+                        : fbPoolCount > 0
+                        ? langUI === 'bn'
+                          ? 'নিচে থেকে এই ব্র্যান্ডের পেজ সিলেক্ট করুন'
+                          : 'Pick a saved Page below for this brand'
                         : langUI === 'bn'
                         ? 'ফেসবুক দিয়ে লগইন করে পেজ সিলেক্ট করুন'
                         : 'Sign in with Facebook & pick your Page'}
@@ -616,33 +732,28 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
                 </div>
                 <div className="flex shrink-0 items-center gap-1.5">
                   {guideButton('facebook')}
-                  {statusPill(!!metaByKey.facebook_page_access_token?.configured)}
+                  {statusPill(!!fbActiveAcc)}
                 </div>
               </div>
 
+              {renderBrandAccountPicker('facebook', 'meta')}
+
               <div className="flex flex-wrap items-center gap-2">
-                {metaByKey.facebook_page_access_token?.configured ? (
+                {fbPoolCount > 0 ? (
                   <>
                     <button
                       type="button"
                       onClick={openPagePicker}
-                      className="flex-1 rounded-xl border border-slate-700 bg-[#0A0D14] px-3.5 py-2.5 text-xs font-bold text-white hover:border-[#C8FF00]/60 cursor-pointer"
+                      className="flex-1 rounded-xl border border-slate-700 bg-[#0A0D14] px-3.5 py-2 text-xs font-bold text-white hover:border-[#C8FF00]/60 cursor-pointer"
                     >
-                      {langUI === 'bn' ? 'পেজ পরিবর্তন করুন' : 'Switch Page'}
+                      {langUI === 'bn' ? 'সব ফেসবুক পেজ দেখুন' : 'Browse FB Pages'}
                     </button>
                     <button
                       type="button"
                       onClick={() => handleOneClickSocialLogin('meta')}
-                      className="rounded-xl border border-blue-500/40 bg-blue-500/10 px-3 py-2.5 text-xs font-bold text-blue-400 hover:bg-blue-500/20 cursor-pointer"
+                      className="rounded-xl border border-blue-500/40 bg-blue-500/10 px-3 py-2 text-xs font-bold text-blue-400 hover:bg-blue-500/20 cursor-pointer"
                     >
-                      {langUI === 'bn' ? 'রি-লগইন' : 'Reconnect'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDisconnectChannel('facebook')}
-                      className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2.5 text-xs font-bold text-rose-400 hover:bg-rose-500/20 cursor-pointer"
-                    >
-                      {langUI === 'bn' ? 'বিচ্ছিন্ন' : 'Disconnect'}
+                      {langUI === 'bn' ? 'নতুন লগইন' : 'New Login'}
                     </button>
                   </>
                 ) : (
@@ -667,10 +778,12 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
                   <div>
                     <h3 className="text-sm font-extrabold text-white">Instagram Reels</h3>
                     <p className="text-xs text-slate-400">
-                      {metaByKey.meta_access_token?.configured
-                        ? form.instagram_username
-                          ? `@${form.instagram_username}`
-                          : `IG ID: ${form.meta_ig_account_id}`
+                      {igActiveAcc
+                        ? igActiveAcc.name
+                        : igPoolCount > 0
+                        ? langUI === 'bn'
+                          ? 'নিচে থেকে এই ব্র্যান্ডের ইনস্টাগ্রাম সিলেক্ট করুন'
+                          : 'Pick a saved Instagram below for this brand'
                         : langUI === 'bn'
                         ? 'ইনস্টাগ্রাম অ্যাকাউন্ট লগইন ও পারমিশন দিন'
                         : 'Connect Instagram Business in 1 click'}
@@ -679,29 +792,14 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
                 </div>
                 <div className="flex shrink-0 items-center gap-1.5">
                   {guideButton('instagram')}
-                  {statusPill(!!metaByKey.meta_access_token?.configured)}
+                  {statusPill(!!igActiveAcc)}
                 </div>
               </div>
 
+              {renderBrandAccountPicker('instagram', 'instagram')}
+
               <div className="flex flex-wrap items-center gap-2">
-                {metaByKey.meta_access_token?.configured ? (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => handleOneClickSocialLogin('instagram')}
-                      className="flex-1 rounded-xl border border-slate-700 bg-[#0A0D14] px-3.5 py-2.5 text-xs font-bold text-white hover:border-[#C8FF00]/60 cursor-pointer"
-                    >
-                      {langUI === 'bn' ? 'অ্যাকাউন্ট পরিবর্তন করুন' : 'Switch Account'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDisconnectChannel('instagram')}
-                      className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2.5 text-xs font-bold text-rose-400 hover:bg-rose-500/20 cursor-pointer"
-                    >
-                      {langUI === 'bn' ? 'বিচ্ছিন্ন' : 'Disconnect'}
-                    </button>
-                  </>
-                ) : (
+                {igPoolCount === 0 ? (
                   <button
                     type="button"
                     disabled={connectingProvider === 'instagram'}
@@ -711,7 +809,7 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
                     {connectingProvider === 'instagram' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Share2 className="h-4 w-4" />}
                     {langUI === 'bn' ? 'Instagram দিয়ে সরাসরি লগইন করুন' : 'Continue with Instagram'}
                   </button>
-                )}
+                ) : null}
               </div>
             </div>
 
@@ -723,8 +821,12 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
                   <div>
                     <h3 className="text-sm font-extrabold text-white">YouTube Shorts</h3>
                     <p className="text-xs text-slate-400">
-                      {metaByKey.youtube_refresh_token?.configured
-                        ? form.youtube_channel_title || 'YouTube Channel Connected'
+                      {ytActiveAcc
+                        ? ytActiveAcc.name
+                        : ytPoolCount > 0
+                        ? langUI === 'bn'
+                          ? 'নিচে থেকে এই ব্র্যান্ডের চ্যানেল সিলেক্ট করুন'
+                          : 'Pick a saved YouTube channel below for this brand'
                         : langUI === 'bn'
                         ? 'Google দিয়ে লগইন করে ইউটিউব চ্যানেল কানেক্ট করুন'
                         : 'Sign in with Google to auto-upload Shorts'}
@@ -733,35 +835,21 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
                 </div>
                 <div className="flex shrink-0 items-center gap-1.5">
                   {guideButton('youtube')}
-                  {statusPill(!!metaByKey.youtube_refresh_token?.configured)}
+                  {statusPill(!!ytActiveAcc)}
                 </div>
               </div>
 
+              {renderBrandAccountPicker('youtube', 'youtube')}
+
               <div className="flex flex-wrap items-center gap-2">
-                {metaByKey.youtube_refresh_token?.configured ? (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => handleTest('youtube_oauth')}
-                      className="flex-1 rounded-xl border border-slate-700 bg-[#0A0D14] px-3.5 py-2.5 text-xs font-bold text-white hover:border-[#C8FF00]/60 cursor-pointer"
-                    >
-                      {langUI === 'bn' ? 'কানেকশন চেক করুন' : 'Verify Channel'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleOneClickSocialLogin('youtube')}
-                      className="rounded-xl border border-red-500/40 bg-red-500/10 px-3 py-2.5 text-xs font-bold text-red-400 hover:bg-red-500/20 cursor-pointer"
-                    >
-                      {langUI === 'bn' ? 'চ্যানেল বদলান' : 'Switch'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDisconnectChannel('youtube')}
-                      className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2.5 text-xs font-bold text-rose-400 hover:bg-rose-500/20 cursor-pointer"
-                    >
-                      {langUI === 'bn' ? 'বিচ্ছিন্ন' : 'Disconnect'}
-                    </button>
-                  </>
+                {ytPoolCount > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => handleTest('youtube_oauth')}
+                    className="flex-1 rounded-xl border border-slate-700 bg-[#0A0D14] px-3.5 py-2 text-xs font-bold text-white hover:border-[#C8FF00]/60 cursor-pointer"
+                  >
+                    {langUI === 'bn' ? 'কানেকশন চেক করুন' : 'Verify Channel'}
+                  </button>
                 ) : (
                   <button
                     type="button"
@@ -789,8 +877,12 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
                   <div>
                     <h3 className="text-sm font-extrabold text-white">TikTok</h3>
                     <p className="text-xs text-slate-400">
-                      {metaByKey.tiktok_access_token?.configured
-                        ? form.tiktok_display_name || 'TikTok Account Connected'
+                      {ttActiveAcc
+                        ? ttActiveAcc.name
+                        : ttPoolCount > 0
+                        ? langUI === 'bn'
+                          ? 'নিচে থেকে এই ব্র্যান্ডের টিকটক সিলেক্ট করুন'
+                          : 'Pick a saved TikTok account below for this brand'
                         : langUI === 'bn'
                         ? 'টিকটক দিয়ে লগইন করে পারমিশন দিন'
                         : 'Sign in with TikTok to post or send drafts'}
@@ -799,29 +891,14 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
                 </div>
                 <div className="flex shrink-0 items-center gap-1.5">
                   {guideButton('tiktok')}
-                  {statusPill(!!metaByKey.tiktok_access_token?.configured)}
+                  {statusPill(!!ttActiveAcc)}
                 </div>
               </div>
 
+              {renderBrandAccountPicker('tiktok', 'tiktok')}
+
               <div className="flex flex-wrap items-center gap-2">
-                {metaByKey.tiktok_access_token?.configured ? (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => handleOneClickSocialLogin('tiktok')}
-                      className="flex-1 rounded-xl border border-slate-700 bg-[#0A0D14] px-3.5 py-2.5 text-xs font-bold text-white hover:border-[#C8FF00]/60 cursor-pointer"
-                    >
-                      {langUI === 'bn' ? 'অ্যাকাউন্ট বদলান' : 'Switch Account'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDisconnectChannel('tiktok')}
-                      className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2.5 text-xs font-bold text-rose-400 hover:bg-rose-500/20 cursor-pointer"
-                    >
-                      {langUI === 'bn' ? 'বিচ্ছিন্ন' : 'Disconnect'}
-                    </button>
-                  </>
-                ) : (
+                {ttPoolCount === 0 ? (
                   <button
                     type="button"
                     disabled={connectingProvider === 'tiktok'}
@@ -831,10 +908,12 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
                     {connectingProvider === 'tiktok' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Share2 className="h-4 w-4 text-cyan-400" />}
                     {langUI === 'bn' ? 'TikTok দিয়ে লগইন করুন' : 'Continue with TikTok'}
                   </button>
-                )}
+                ) : null}
               </div>
             </div>
           </div>
+            );
+          })()}
 
           {/* Slim Collapsible Footer for Alternative Hubs & Advanced/Manual Setup (Closed by default!) */}
           <div className="rounded-2xl border border-slate-800 bg-[#10141F] overflow-hidden">
@@ -1145,7 +1224,7 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
         </div>
       )}
 
-      {/* ================= TAB 3: DYNAMIC AI CREDENTIALS VAULT (n8n-STYLE) ================= */}
+      {/* ================= TAB 3: GLOBAL DYNAMIC AI CREDENTIALS VAULT ================= */}
       {subTab === 'ai_voice' && (
         <div className="space-y-5">
           <DynamicAiVaultPanel

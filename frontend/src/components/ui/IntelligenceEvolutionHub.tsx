@@ -116,7 +116,7 @@ export const IntelligenceEvolutionHub: React.FC<Props> = ({
   const [pipeline, setPipeline] = useState<PipelineQueueResponse | null>(null);
   const [activeRun, setActiveRun] = useState<IntelligenceRun | null>(null);
   const [running, setRunning] = useState(false);
-  const [activeModal, setActiveModal] = useState<null | 'brands' | 'skills' | 'efficiency' | 'analysis_log' | 'pipeline'>(null);
+  const [activeModal, setActiveModal] = useState<null | 'brands' | 'skills' | 'efficiency' | 'analysis_log' | 'pipeline' | 'cycle'>(null);
   const [pipelineFocusId, setPipelineFocusId] = useState<number | null>(null);
   const [reorderingId, setReorderingId] = useState<number | null>(null);
   const [logSection, setLogSection] = useState<'all' | 'scripts' | 'sources'>('all');
@@ -127,6 +127,9 @@ export const IntelligenceEvolutionHub: React.FC<Props> = ({
   const [maxAgeDaysInput, setMaxAgeDaysInput] = useState('90');
   const [targetRegionInput, setTargetRegionInput] = useState('BD');
   const [savingFilters, setSavingFilters] = useState(false);
+  const [cycleIntervalInput, setCycleIntervalInput] = useState('3');
+  const [cycleTimeInput, setCycleTimeInput] = useState('21:00');
+  const [savingCycle, setSavingCycle] = useState(false);
   const [rollingBackId, setRollingBackId] = useState<number | null>(null);
   const pollRef = useRef<number | null>(null);
   const pollInFlightRef = useRef(false);
@@ -140,6 +143,10 @@ export const IntelligenceEvolutionHub: React.FC<Props> = ({
         setMinOwnViewsInput(String(data.analysis_filters.min_own_views ?? 5000));
         setMaxAgeDaysInput(String(data.analysis_filters.max_video_age_days ?? 90));
         setTargetRegionInput(data.analysis_filters.target_region || 'GLOBAL');
+      }
+      if (data.schedule_cycle) {
+        setCycleIntervalInput(String(data.schedule_cycle.interval_days ?? 3));
+        setCycleTimeInput(data.schedule_cycle.run_time || '21:00');
       }
       if (data.pipeline_queue) {
         setPipeline(data.pipeline_queue);
@@ -568,8 +575,90 @@ export const IntelligenceEvolutionHub: React.FC<Props> = ({
             </div>
           </div>
 
-          {/* 3 Clean Visual Metric Rings (Zero Text Clutter — Click Any Card for Modal!) */}
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+          {/* 4 Clean Visual Metric Rings (Zero Text Clutter — Click Any Card for Modal!) */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            {/* Ring 0: Analysis Cycle Schedule Progress Circle (Last Analyzed + Next Auto-Run Date!) */}
+            {(() => {
+              const cyc = overview?.schedule_cycle;
+              const cycPct = cyc ? cyc.progress_pct : 0;
+              const cycCenter = cyc?.manual_only
+                ? 'OFF'
+                : cyc?.due_now
+                ? 'NOW'
+                : cyc && cyc.interval_days > 0
+                ? `${Math.min(cyc.interval_days, cyc.elapsed_days)}/${cyc.interval_days}d`
+                : '0/3d';
+              const cycColor = cyc?.manual_only
+                ? '#64748B'
+                : cyc?.due_now
+                ? '#F59E0B'
+                : '#10B981';
+              const remText = cyc?.manual_only
+                ? langUI === 'bn'
+                  ? 'শুধু ম্যানুয়াল মোড চালু'
+                  : 'Manual mode only'
+                : cyc?.due_now
+                ? langUI === 'bn'
+                  ? 'পরবর্তী অ্যানালাইসিসের সময় হয়ে গেছে'
+                  : 'Next analysis is due now'
+                : cyc
+                ? langUI === 'bn'
+                  ? `আর ${cyc.remaining_days} দিন ${cyc.remaining_hours} ঘণ্টা বাকি`
+                  : `${cyc.remaining_days}d ${cyc.remaining_hours}h remaining`
+                : '';
+
+              return (
+                <InfoTip
+                  side="top"
+                  block
+                  title={langUI === 'bn' ? 'অ্যানালাইসিস সাইকেল ও পরবর্তী তারিখ' : 'Analysis Cycle & Next Run Date'}
+                  text={
+                    cyc
+                      ? langUI === 'bn'
+                        ? `শেষ অ্যানালাইসিস: ${cyc.last_run_date || 'এখনো হয়নি'}${cyc.last_time ? ` (${cyc.last_time})` : ''} · পরবর্তী: ${cyc.manual_only ? 'ম্যানুয়াল' : `${cyc.next_run_date} (${cyc.next_run_time})`} · ${remText}। সময় বদলাতে ক্লিক করুন।`
+                        : `Last analyzed: ${cyc.last_run_date || 'Not yet'}${cyc.last_time ? ` (${cyc.last_time})` : ''} · Next: ${cyc.manual_only ? 'Manual' : `${cyc.next_run_date} at ${cyc.next_run_time}`} · ${remText}. Click to adjust.`
+                      : 'Click to view analysis cycle schedule'
+                  }
+                >
+                  <button
+                    type="button"
+                    onClick={() => setActiveModal('cycle')}
+                    className="group flex w-full items-center gap-3.5 rounded-2xl border border-slate-800 bg-[#0A0D14] px-3.5 py-3 text-left transition hover:border-emerald-400/60 cursor-pointer"
+                  >
+                    <MiniRing percent={cycPct} color={cycColor} trackColor={trackColor} center={cycCenter} />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="truncate text-xs font-extrabold text-white">
+                          {langUI === 'bn' ? 'অ্যানালাইসিস সাইকেল' : 'Analysis Cycle'}
+                        </span>
+                        <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-slate-500 group-hover:text-emerald-400" />
+                      </div>
+                      <div className="mt-1 space-y-0.5 font-mono text-[10px]">
+                        <div className="truncate text-slate-400">
+                          {langUI === 'bn' ? 'শেষ:' : 'Last:'}{' '}
+                          <span className="font-bold text-white">
+                            {cyc?.last_label || (langUI === 'bn' ? '—' : 'None')}
+                          </span>
+                        </div>
+                        <div className="truncate text-slate-400">
+                          {langUI === 'bn' ? 'পরবর্তী:' : 'Next:'}{' '}
+                          <span className={`font-bold ${cyc?.due_now ? 'text-amber-400' : 'text-emerald-400'}`}>
+                            {cyc?.manual_only
+                              ? langUI === 'bn'
+                                ? 'ম্যানুয়াল'
+                                : 'Manual'
+                              : cyc?.next_label
+                              ? `${cyc.next_label} · ${cyc.next_run_time}`
+                              : '—'}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  </button>
+                </InfoTip>
+              );
+            })()}
+
             {/* Ring 1: Own vs Growing Brands Match */}
             <InfoTip
               side="top"
@@ -1020,6 +1109,163 @@ export const IntelligenceEvolutionHub: React.FC<Props> = ({
           )}
         </div>
       </DetailModal>
+
+      {/* ================= MODAL 3B: ANALYSIS CYCLE SCHEDULE & PROGRESS RING ================= */}
+      {(() => {
+        const cyc = overview?.schedule_cycle;
+        const cycPct = cyc ? cyc.progress_pct : 0;
+        const cycColor = cyc?.manual_only ? '#64748B' : cyc?.due_now ? '#F59E0B' : '#10B981';
+        const rBig = 42;
+        const cBig = 2 * Math.PI * rBig;
+        const offBig = cBig - (Math.min(100, Math.max(0, cycPct)) / 100) * cBig;
+
+        return (
+          <DetailModal
+            open={activeModal === 'cycle'}
+            onClose={() => setActiveModal(null)}
+            maxWidthClass="max-w-md"
+            badge="SMART ANALYSIS SCHEDULE"
+            title={langUI === 'bn' ? 'অ্যানালাইসিস সাইকেল ও পরবর্তী সময়সূচি' : 'Analysis Cycle & Next Run Schedule'}
+            subtitle={
+              langUI === 'bn'
+                ? 'শেষ কবে অ্যানালাইসিস হয়েছে এবং আবার কবে অটোমেটিক চলবে তা এখানে দেখুন ও পরিবর্তন করুন'
+                : 'Track when your last analysis ran, when the next cycle triggers automatically, and adjust the interval'
+            }
+          >
+            <div className="space-y-4">
+              {/* Large Visual Progress Circle Banner */}
+              <div className="flex items-center gap-4 rounded-2xl border border-slate-800 bg-[#0A0D14] p-4">
+                <div className="relative flex h-24 w-24 shrink-0 items-center justify-center">
+                  <svg className="h-24 w-24 -rotate-90" viewBox="0 0 96 96">
+                    <circle cx="48" cy="48" r={rBig} fill="none" stroke={trackColor} strokeWidth="7" />
+                    <circle
+                      cx="48"
+                      cy="48"
+                      r={rBig}
+                      fill="none"
+                      stroke={cycColor}
+                      strokeWidth="7"
+                      strokeLinecap="round"
+                      strokeDasharray={cBig}
+                      strokeDashoffset={offBig}
+                      style={{ transition: 'stroke-dashoffset 650ms ease' }}
+                    />
+                  </svg>
+                  <div className="absolute text-center">
+                    <div className="font-mono text-base font-black text-white">
+                      {cyc?.manual_only ? 'OFF' : `${cycPct}%`}
+                    </div>
+                    <div className="font-mono text-[9px] font-bold text-slate-400">
+                      {cyc?.manual_only
+                        ? 'Manual'
+                        : cyc
+                        ? `${Math.min(cyc.interval_days, cyc.elapsed_days)}/${cyc.interval_days}d`
+                        : '0/3d'}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="min-w-0 flex-1 space-y-2 text-xs">
+                  <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-[#10141F] px-3 py-2">
+                    <span className="text-slate-400">{langUI === 'bn' ? 'শেষ অ্যানালাইসিস' : 'Last Analyzed'}</span>
+                    <span className="font-mono font-extrabold text-white">
+                      {cyc?.last_run_date ? `${cyc.last_run_date} · ${cyc.last_time}` : langUI === 'bn' ? 'এখনো হয়নি' : 'Not yet'}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-[#10141F] px-3 py-2">
+                    <span className="text-slate-400">{langUI === 'bn' ? 'পরবর্তী অটো-রান' : 'Next Auto-Run'}</span>
+                    <span className={`font-mono font-extrabold ${cyc?.due_now ? 'text-amber-400' : 'text-emerald-400'}`}>
+                      {cyc?.manual_only
+                        ? langUI === 'bn'
+                          ? 'শুধু ম্যানুয়াল'
+                          : 'Manual Only'
+                        : cyc?.next_run_date
+                        ? `${cyc.next_run_date} · ${cyc.next_run_time}`
+                        : '—'}
+                    </span>
+                  </div>
+                  {cyc && !cyc.manual_only && (
+                    <div className="flex items-center justify-between px-1 text-[11px] font-semibold">
+                      <span className="text-slate-400">
+                        {cyc.due_now
+                          ? langUI === 'bn'
+                            ? 'সময় পূর্ণ হয়েছে — যেকোনো সময় রান হবে'
+                            : 'Cycle complete — ready to run'
+                          : langUI === 'bn'
+                          ? `বাকি: ${cyc.remaining_days} দিন ${cyc.remaining_hours} ঘণ্টা`
+                          : `Remaining: ${cyc.remaining_days}d ${cyc.remaining_hours}h`}
+                      </span>
+                      <span className="font-mono text-[#C8FF00]">
+                        {cyc.planned_scripts} {langUI === 'bn' ? 'স্ক্রিপ্ট/রান' : 'scripts/run'}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Quick Schedule Editor */}
+              <div className="rounded-2xl border border-slate-800 bg-[#0A0D14] p-3.5 space-y-3">
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="mb-1 block text-[10px] font-bold text-slate-400">
+                      {langUI === 'bn' ? 'কত দিন পরপর চলবে' : 'Run Interval'}
+                    </label>
+                    <select
+                      value={cycleIntervalInput}
+                      onChange={(e) => setCycleIntervalInput(e.target.value)}
+                      className="w-full rounded-xl border border-slate-700 bg-[#10141F] px-2.5 py-2 text-xs font-bold text-white focus:border-[#C8FF00] focus:outline-none cursor-pointer"
+                    >
+                      <option value="1">{langUI === 'bn' ? 'প্রতিদিন (১ দিন)' : 'Every 1 Day'}</option>
+                      <option value="2">{langUI === 'bn' ? 'প্রতি ২ দিন' : 'Every 2 Days'}</option>
+                      <option value="3">{langUI === 'bn' ? 'প্রতি ৩ দিন (Rec)' : 'Every 3 Days (Rec)'}</option>
+                      <option value="5">{langUI === 'bn' ? 'প্রতি ৫ দিন' : 'Every 5 Days'}</option>
+                      <option value="7">{langUI === 'bn' ? 'প্রতি ৭ দিন' : 'Every 7 Days'}</option>
+                      <option value="0">{langUI === 'bn' ? 'শুধু ম্যানুয়াল' : 'Manual Only'}</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[10px] font-bold text-slate-400">
+                      {langUI === 'bn' ? 'অটো-রান সময়' : 'Auto-Run Time'}
+                    </label>
+                    <input
+                      type="time"
+                      disabled={cycleIntervalInput === '0'}
+                      value={cycleTimeInput}
+                      onChange={(e) => setCycleTimeInput(e.target.value)}
+                      className="w-full rounded-xl border border-slate-700 bg-[#10141F] px-2.5 py-2 text-xs font-bold text-white disabled:opacity-40 focus:border-[#C8FF00] focus:outline-none"
+                    />
+                  </div>
+                </div>
+                <div className="flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    disabled={savingCycle}
+                    onClick={async () => {
+                      setSavingCycle(true);
+                      try {
+                        await api.updateSettings({
+                          growth_analysis_interval_days: cycleIntervalInput,
+                          growth_analysis_time: cycleTimeInput,
+                        });
+                        await loadOverview();
+                        swal.toast(
+                          langUI === 'bn' ? 'অ্যানালাইসিস শিডিউল আপডেট হয়েছে ✓' : 'Analysis schedule updated ✓',
+                          'success'
+                        );
+                      } finally {
+                        setSavingCycle(false);
+                      }
+                    }}
+                    className="rounded-xl bg-[#C8FF00] px-4 py-2 text-xs font-extrabold text-slate-950 hover:bg-[#d8ff40] disabled:opacity-60 cursor-pointer"
+                  >
+                    {savingCycle ? '...' : langUI === 'bn' ? 'শিডিউল সেভ করুন' : 'Save Schedule'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </DetailModal>
+        );
+      })()}
 
       {/* ================= MODAL 4: TRANSPARENT ANALYSIS LOG (GENERATED SCRIPTS + PIPELINE ORDER + SOURCES) ================= */}
       {(() => {

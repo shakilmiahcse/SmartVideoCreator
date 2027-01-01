@@ -13,7 +13,9 @@ import {
   LogOut,
   Menu,
   Moon,
+  PauseCircle,
   Plus,
+  Power,
   RefreshCw,
   Search,
   ShieldCheck,
@@ -304,6 +306,49 @@ export default function App() {
     );
   }
 
+  const activeWorkspaceObj =
+    workspaces.find((w) => w.id === (activeWorkspaceId || workspaces[0]?.id)) || workspaces[0] || null;
+  const isCurrentBrandActive = activeWorkspaceObj ? activeWorkspaceObj.is_active !== 0 : true;
+
+  const handleToggleBrandActive = async () => {
+    if (!activeWorkspaceObj) return;
+    const nextState = !isCurrentBrandActive;
+    const ok = await swal.confirm({
+      title: nextState
+        ? langUI === 'bn'
+          ? `'${activeWorkspaceObj.name}' অটোমেশন চালু করবেন?`
+          : `Activate '${activeWorkspaceObj.name}' 24/7 Engine?`
+        : langUI === 'bn'
+        ? `'${activeWorkspaceObj.name}' ব্র্যান্ডটি বিরতিতে রাখবেন?`
+        : `Pause '${activeWorkspaceObj.name}' Automation?`,
+      text: nextState
+        ? langUI === 'bn'
+          ? 'এই ব্র্যান্ডের দৈনিক অটো-ভিডিও, শিডিউল পোস্ট ও গ্রোথ অ্যানালাইসিস আবার শুরু হবে।'
+          : 'Resumes daily Auto-Pilot videos, scheduled publishing & growth analysis for this brand.'
+        : langUI === 'bn'
+        ? 'শুধুমাত্র এই ব্র্যান্ডের অটো-ভিডিও, শিডিউল পোস্ট ও গ্রোথ অ্যানালাইসিস বন্ধ থাকবে (অন্য ব্র্যান্ড চালু থাকলে সেগুলো চলবে)।'
+        : 'Pauses Auto-Pilot videos, scheduled publishing & growth analysis for this brand only. Other active brands keep running.',
+      variant: nextState ? 'question' : 'warning',
+      confirmText: nextState
+        ? langUI === 'bn'
+          ? 'হ্যাঁ, চালু করুন'
+          : 'Activate Brand'
+        : langUI === 'bn'
+        ? 'হ্যাঁ, বিরতিতে রাখুন'
+        : 'Pause Brand',
+    });
+    if (!ok) return;
+    try {
+      const res = await api.toggleWorkspaceActive(activeWorkspaceObj.id, nextState);
+      setWorkspaces((prev) =>
+        prev.map((w) => (w.id === activeWorkspaceObj.id ? { ...w, is_active: res.is_active ? 1 : 0 } : w))
+      );
+      swal.toast(res.message, res.is_active ? 'success' : 'warning');
+    } catch (err) {
+      swal.toast(err instanceof Error ? err.message : 'Failed to update brand status', 'danger');
+    }
+  };
+
   const navItems: Array<{
     key: TabKey;
     label: string;
@@ -412,7 +457,7 @@ export default function App() {
               >
                 {workspaces.map((ws) => (
                   <option key={ws.id} value={ws.id}>
-                    {ws.name}
+                    {ws.is_active === 0 ? `${ws.name} (Paused)` : ws.name}
                   </option>
                 ))}
               </select>
@@ -427,34 +472,109 @@ export default function App() {
             </button>
           </div>
           {schedulerStatus?.running && (
-            <div className="mt-2 flex items-center justify-between px-1 text-[10px] font-semibold text-emerald-400">
+            <div className="mt-2 flex items-center justify-between gap-1 px-1 text-[10px] font-semibold">
               <InfoTip
                 side="right"
-                title={langUI === 'bn' ? '২৪/৭ ব্যাকগ্রাউন্ড অটো-ইঞ্জিন' : '24/7 Background Scheduler'}
+                title={
+                  isCurrentBrandActive
+                    ? langUI === 'bn'
+                      ? 'এই ব্র্যান্ডের ২৪/৭ ইঞ্জিন চালু আছে'
+                      : '24/7 Brand Automation Active'
+                    : langUI === 'bn'
+                    ? 'এই ব্র্যান্ডটি বিরতিতে (Paused) আছে'
+                    : 'This Brand Is Paused (Deactivated)'
+                }
                 text={
-                  langUI === 'bn'
-                    ? 'প্রতিদিনের অটো ভিডিও তৈরি, নির্ধারিত সময়ে সোশ্যাল পোস্ট, ব্যাকআপ এবং গ্রোথ অ্যানালাইসিস ব্যাকগ্রাউন্ডে ২৪ ঘণ্টা চলছে।'
-                    : 'Runs daily video creation, scheduled social publishing, backups, and growth checks automatically in the background 24/7.'
+                  isCurrentBrandActive
+                    ? langUI === 'bn'
+                      ? `'${activeWorkspaceObj?.name || 'Brand'}'-এর অটো ভিডিও, শিডিউল পোস্ট ও গ্রোথ অ্যানালাইসিস চালু আছে। শুধু এই ব্র্যান্ডটি ডিঅ্যাক্টিভ/পজ করতে ক্লিক করুন।`
+                      : `Auto-Pilot videos, scheduled publishing & growth checks are active for '${activeWorkspaceObj?.name || 'this brand'}'. Click to pause/deactivate this brand.`
+                    : langUI === 'bn'
+                    ? `'${activeWorkspaceObj?.name || 'Brand'}'-এর সব অটোমেশন সাময়িকভাবে বন্ধ আছে। আবার চালু করতে ক্লিক করুন।`
+                    : `All background automation is paused for '${activeWorkspaceObj?.name || 'this brand'}'. Click to re-activate anytime.`
                 }
               >
-                <span className="inline-flex items-center gap-1 cursor-help border-b border-dotted border-emerald-500/50">
-                  <Activity className="h-3 w-3 animate-pulse" />
-                  {langUI === 'bn' ? '২৪/৭ অটো-ইঞ্জিন চালু' : '24/7 Engine Active'}
-                </span>
+                <button
+                  type="button"
+                  onClick={handleToggleBrandActive}
+                  className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 transition cursor-pointer ${
+                    isCurrentBrandActive
+                      ? 'text-emerald-400 hover:bg-emerald-500/15'
+                      : 'bg-amber-500/15 text-amber-400 hover:bg-amber-500/25'
+                  }`}
+                >
+                  {isCurrentBrandActive ? (
+                    <Activity className="h-3 w-3 animate-pulse" />
+                  ) : (
+                    <PauseCircle className="h-3 w-3" />
+                  )}
+                  <span>
+                    {isCurrentBrandActive
+                      ? langUI === 'bn'
+                        ? '২৪/৭ চালু'
+                        : '24/7 Active'
+                      : langUI === 'bn'
+                      ? 'ব্র্যান্ড পজড'
+                      : 'Brand Paused'}
+                  </span>
+                  <Power className="h-2.5 w-2.5 opacity-70" />
+                </button>
               </InfoTip>
-              <InfoTip
-                side="right"
-                title={langUI === 'bn' ? 'টেলিগ্রাম বট সিঙ্ক কাউন্টার' : 'Telegram Bot Sync Counter'}
-                text={
-                  langUI === 'bn'
-                    ? `টেলিগ্রাম বট এখন পর্যন্ত ${schedulerStatus.telegram_polls} বার চেক করেছে আপনি মোবাইল থেকে কোনো ভিডিও অ্যাপ্রুভ বা আপলোড করেছেন কি না।`
-                    : `Telegram bot has checked ${schedulerStatus.telegram_polls} times for remote approvals or videos sent from your phone.`
-                }
-              >
-                <span className="font-mono text-slate-500 cursor-help border-b border-dotted border-slate-500/50">
-                  TG: {schedulerStatus.telegram_polls}
-                </span>
-              </InfoTip>
+
+              {(() => {
+                const tgConn = !!schedulerStatus.telegram_connected;
+                const tgErr = (schedulerStatus.telegram_last_error || '').trim();
+                const tgSynced = Number(schedulerStatus.telegram_synced_events || 0);
+                const label = !tgConn
+                  ? 'TG: Off'
+                  : tgErr
+                  ? 'TG: Alert'
+                  : tgSynced > 0
+                  ? `TG: Live (${tgSynced})`
+                  : 'TG: Live';
+                const tipTitle = !tgConn
+                  ? langUI === 'bn'
+                    ? 'টেলিগ্রাম বট কানেক্ট করা নেই'
+                    : 'Telegram Remote Not Connected'
+                  : tgErr
+                  ? langUI === 'bn'
+                    ? 'টেলিগ্রাম সিঙ্কে সমস্যা হয়েছে'
+                    : 'Telegram Listener Alert'
+                  : langUI === 'bn'
+                  ? 'টেলিগ্রাম রিমোট লাইভ চলছে'
+                  : 'Telegram Remote Listening Live';
+                const tipText = !tgConn
+                  ? langUI === 'bn'
+                    ? 'ফোন থেকে ১-ট্যাপ অ্যাপ্রুভাল ও ভিডিও পাঠাতে ক্লিক করে Settings → Telegram Remote কানেক্ট করুন।'
+                    : 'Click to connect your Telegram Bot in Settings for 1-tap phone approvals & uploads.'
+                  : tgErr
+                  ? `${tgErr}`
+                  : langUI === 'bn'
+                  ? `আপনার টেলিগ্রাম বট রিয়েল-টাইমে যুক্ত আছে (সার্ভার চালুর পর থেকে ${tgSynced}টি অ্যাপ্রুভাল/ভিডিও সিঙ্ক হয়েছে)। সেটিংস খুলতে ক্লিক করুন।`
+                  : `Your Telegram bot is connected & listening in real time (${tgSynced} real approval/upload action${tgSynced === 1 ? '' : 's'} synced since restart). Click to manage.`;
+                return (
+                  <InfoTip side="right" title={tipTitle} text={tipText}>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('settings')}
+                      className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-mono text-[10px] font-bold transition cursor-pointer ${
+                        !tgConn
+                          ? 'text-slate-500 hover:text-slate-300'
+                          : tgErr
+                          ? 'text-rose-400 hover:bg-rose-500/15'
+                          : 'text-sky-400 hover:bg-sky-500/15'
+                      }`}
+                    >
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full ${
+                          !tgConn ? 'bg-slate-500' : tgErr ? 'bg-rose-400' : 'bg-emerald-400 animate-pulse'
+                        }`}
+                      />
+                      <span>{label}</span>
+                    </button>
+                  </InfoTip>
+                );
+              })()}
             </div>
           )}
         </div>
@@ -734,6 +854,8 @@ export default function App() {
               reels={reels}
               lessons={lessons}
               schedulerStatus={schedulerStatus}
+              brandActive={isCurrentBrandActive}
+              onToggleBrandActive={handleToggleBrandActive}
               settingsMap={settingsMap}
               theme={theme}
               langUI={langUI}
