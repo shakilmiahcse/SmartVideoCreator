@@ -115,8 +115,11 @@ from app.services.publisher_service import (
 )
 from app.services.social_vault_service import (
     assign_account_to_workspace,
+    delete_oauth_app,
     delete_social_account,
     list_safe_social_vault,
+    resolve_oauth_app,
+    upsert_oauth_app,
     upsert_social_account,
 )
 from app.services.scheduler_service import (
@@ -1921,27 +1924,48 @@ async def oauth_platform_status(
     }
 
 
+def _pack_oauth_state(redirect_uri: str, app_id: str, ws_id: int) -> str:
+    return f"{redirect_uri}||{app_id or ''}||{ws_id or 0}"
+
+
+def _unpack_oauth_state(raw: str, fallback_uri: str) -> tuple:
+    parts = str(raw or "").split("||")
+    r_uri = parts[0] if parts and parts[0].startswith("http") else fallback_uri
+    app_id = parts[1] if len(parts) > 1 else ""
+    try:
+        ws_id = int(parts[2]) if len(parts) > 2 and parts[2].isdigit() else 0
+    except Exception:
+        ws_id = 0
+    return r_uri, app_id, (ws_id or None)
+
+
 @app.post("/api/oauth/youtube/start")
 async def youtube_oauth_start(
     request: Request,
     payload: Dict[str, str],
     user: Dict[str, Any] = Depends(require_approved_user),
 ) -> Dict[str, Any]:
+    ws_id = _get_workspace_id(request, user)
+    settings = get_all_settings(raw=True, user_id=user["id"])
+    req_app_id = (payload.get("oauth_app_id") or "").strip()
+    app_label = (payload.get("app_label") or "").strip()
     cfg = get_platform_oauth_config("youtube", user["id"])
-    cid = (payload.get("youtube_client_id") or cfg["client_id"]).strip()
+    saved_app = resolve_oauth_app(settings, "youtube", req_app_id)
+
+    cid = (payload.get("youtube_client_id") or (saved_app["client_id"] if saved_app else cfg["client_id"])).strip()
     csec_in = (payload.get("youtube_client_secret") or "").strip()
-    csec = cfg["client_secret"] if ("•" in csec_in or not csec_in) else csec_in
+    fallback_sec = saved_app["client_secret"] if saved_app else cfg["client_secret"]
+    csec = fallback_sec if ("•" in csec_in or not csec_in) else csec_in
     redirect_uri = f"{_build_public_origin(request)}/api/oauth/youtube/callback"
 
     if not cid or not csec:
         return {"needs_app_setup": True, "provider": "youtube", "redirect_uri": redirect_uri}
 
-    # Save for user; if Admin, ALSO save globally so every team member gets true 1-click Login!
-    update_settings({"youtube_client_id": cid, "youtube_client_secret": csec}, user_id=user["id"])
-    if user.get("role") == "admin":
+    used_app = upsert_oauth_app(user["id"], "youtube", app_label or (saved_app["label"] if saved_app and saved_app["client_id"] == cid else "Google OAuth App"), cid, csec)
+    if user.get("role") == "admin" and not cfg["client_id"]:
         update_settings({"youtube_client_id": cid, "youtube_client_secret": csec}, user_id=None)
 
-    state = create_access_token(user["id"], redirect_uri, "yt_oauth")
+    state = create_access_token(user["id"], _pack_oauth_state(redirect_uri, used_app["id"], ws_id), "yt_oauth")
     params = urlencode(
         {
             "client_id": cid,
@@ -1976,11 +2000,14 @@ async def youtube_oauth_callback(
         return RedirectResponse(url="/?tab=settings&yt_oauth=error&msg=Invalid+or+expired+OAuth+state")
 
     uid = int(payload["uid"])
-    redirect_uri = str(payload.get("email") or f"{_build_public_origin(request)}/api/oauth/youtube/callback")
-    cfg = get_platform_oauth_config("youtube", uid)
+    redirect_uri, req_app_id, ws_id = _unpack_oauth_state(
+        str(payload.get("email") or ""), f"{_build_public_origin(request)}/api/oauth/youtube/callback"
+    )
     settings = get_all_settings(raw=True, user_id=uid)
-    cid = cfg["client_id"]
-    csec = cfg["client_secret"]
+    saved_app = resolve_oauth_app(settings, "youtube", req_app_id)
+    cfg = get_platform_oauth_config("youtube", uid)
+    cid = saved_app["client_id"] if saved_app else cfg["client_id"]
+    csec = saved_app["client_secret"] if saved_app else cfg["client_secret"]
 
     try:
         async with httpx.AsyncClient(timeout=20) as client:
@@ -2025,7 +2052,7 @@ async def youtube_oauth_callback(
                 "youtube_channel_title": ch_title,
             }
             update_settings(yt_creds, user_id=uid)
-            upsert_social_account(uid, "youtube", ch_id or ch_title, ch_title, yt_creds, auto_assign=False)
+            upsert_social_account(uid, "youtube", ch_id or ch_title, ch_title, yt_creds, workspace_id=ws_id, auto_assign=bool(ws_id))
             return RedirectResponse(url=f"/?tab=settings&yt_oauth=ok&channel={quote(ch_title)}")
     except Exception as exc:
         return RedirectResponse(url=f"/?tab=settings&yt_oauth=error&msg={quote(str(exc)[:140])}")
@@ -2038,20 +2065,27 @@ async def meta_oauth_start(
     payload: Dict[str, str],
     user: Dict[str, Any] = Depends(require_approved_user),
 ) -> Dict[str, Any]:
+    ws_id = _get_workspace_id(request, user)
+    settings = get_all_settings(raw=True, user_id=user["id"])
+    req_app_id = (payload.get("oauth_app_id") or "").strip()
+    app_label = (payload.get("app_label") or "").strip()
     cfg = get_platform_oauth_config("meta", user["id"])
-    app_id = (payload.get("meta_app_id") or cfg["client_id"]).strip()
+    saved_app = resolve_oauth_app(settings, "meta", req_app_id)
+
+    app_id = (payload.get("meta_app_id") or (saved_app["client_id"] if saved_app else cfg["client_id"])).strip()
     sec_in = (payload.get("meta_app_secret") or "").strip()
-    app_sec = cfg["client_secret"] if ("•" in sec_in or not sec_in) else sec_in
+    fallback_sec = saved_app["client_secret"] if saved_app else cfg["client_secret"]
+    app_sec = fallback_sec if ("•" in sec_in or not sec_in) else sec_in
     redirect_uri = f"{_build_public_origin(request)}/api/oauth/meta/callback"
 
     if not app_id or not app_sec:
         return {"needs_app_setup": True, "provider": "meta", "redirect_uri": redirect_uri}
 
-    update_settings({"meta_app_id": app_id, "meta_app_secret": app_sec}, user_id=user["id"])
-    if user.get("role") == "admin":
+    used_app = upsert_oauth_app(user["id"], "meta", app_label or (saved_app["label"] if saved_app and saved_app["client_id"] == app_id else "Meta App"), app_id, app_sec)
+    if user.get("role") == "admin" and not cfg["client_id"]:
         update_settings({"meta_app_id": app_id, "meta_app_secret": app_sec}, user_id=None)
 
-    state = create_access_token(user["id"], redirect_uri, "meta_oauth")
+    state = create_access_token(user["id"], _pack_oauth_state(redirect_uri, used_app["id"], ws_id), "meta_oauth")
     params = urlencode(
         {
             "client_id": app_id,
@@ -2083,10 +2117,14 @@ async def meta_oauth_callback(
         return RedirectResponse(url="/?tab=settings&meta_oauth=error&msg=Invalid+or+expired+Meta+OAuth+state")
 
     uid = int(payload["uid"])
-    redirect_uri = str(payload.get("email") or f"{_build_public_origin(request)}/api/oauth/meta/callback")
+    redirect_uri, req_app_id, ws_id = _unpack_oauth_state(
+        str(payload.get("email") or ""), f"{_build_public_origin(request)}/api/oauth/meta/callback"
+    )
+    settings = get_all_settings(raw=True, user_id=uid)
+    saved_app = resolve_oauth_app(settings, "meta", req_app_id)
     cfg = get_platform_oauth_config("meta", uid)
-    app_id = cfg["client_id"]
-    app_sec = cfg["client_secret"]
+    app_id = saved_app["client_id"] if saved_app else cfg["client_id"]
+    app_sec = saved_app["client_secret"] if saved_app else cfg["client_secret"]
 
     try:
         async with httpx.AsyncClient(timeout=20) as client:
@@ -2179,10 +2217,37 @@ async def meta_oauth_callback(
                 updates["facebook_page_id"] = p0["id"]
                 updates["facebook_page_name"] = p0["name"]
                 updates["facebook_page_access_token"] = p0["access_token"]
+                upsert_social_account(
+                    uid,
+                    "facebook",
+                    p0["id"],
+                    p0["name"],
+                    {
+                        "facebook_page_id": p0["id"],
+                        "facebook_page_name": p0["name"],
+                        "facebook_page_access_token": p0["access_token"],
+                    },
+                    workspace_id=ws_id,
+                    auto_assign=bool(ws_id),
+                )
                 if p0["ig_id"]:
                     updates["meta_ig_account_id"] = p0["ig_id"]
                     updates["instagram_username"] = p0["ig_username"]
                     updates["meta_access_token"] = p0["access_token"]
+                    upsert_social_account(
+                        uid,
+                        "instagram",
+                        p0["ig_id"],
+                        f"@{p0['ig_username']}" if p0["ig_username"] else f"IG {p0['ig_id']}",
+                        {
+                            "meta_ig_account_id": p0["ig_id"],
+                            "instagram_username": p0["ig_username"] or p0["ig_id"],
+                            "meta_access_token": p0["access_token"],
+                            "instagram_auth_type": "fb_login",
+                        },
+                        workspace_id=ws_id,
+                        auto_assign=bool(ws_id),
+                    )
                 update_settings(updates, user_id=uid)
                 summary = f"FB: {p0['name']}" + (f" + IG: @{p0['ig_username']}" if p0["ig_username"] else "")
                 return RedirectResponse(url=f"/?tab=settings&meta_oauth=ok&summary={quote(summary)}")
@@ -2227,7 +2292,7 @@ async def meta_select_page(
     user: Dict[str, Any] = Depends(require_approved_user),
 ) -> Dict[str, Any]:
     """Selects a Facebook Page (and its linked Instagram Business account) from the cached Meta login list."""
-    ws_id = resolve_workspace_id(request, user["id"])
+    ws_id = _get_workspace_id(request, user)
     page_id = (payload.get("page_id") or "").strip()
     settings = get_all_settings(raw=True, user_id=user["id"])
     try:
@@ -2273,20 +2338,27 @@ async def instagram_oauth_start(
     payload: Dict[str, str],
     user: Dict[str, Any] = Depends(require_approved_user),
 ) -> Dict[str, Any]:
+    ws_id = _get_workspace_id(request, user)
+    settings = get_all_settings(raw=True, user_id=user["id"])
+    req_app_id = (payload.get("oauth_app_id") or "").strip()
+    app_label = (payload.get("app_label") or "").strip()
     cfg = get_platform_oauth_config("instagram", user["id"])
-    app_id = (payload.get("instagram_app_id") or cfg["client_id"]).strip()
+    saved_app = resolve_oauth_app(settings, "instagram", req_app_id)
+
+    app_id = (payload.get("instagram_app_id") or (saved_app["client_id"] if saved_app else cfg["client_id"])).strip()
     sec_in = (payload.get("instagram_app_secret") or "").strip()
-    app_sec = cfg["client_secret"] if ("•" in sec_in or not sec_in) else sec_in
+    fallback_sec = saved_app["client_secret"] if saved_app else cfg["client_secret"]
+    app_sec = fallback_sec if ("•" in sec_in or not sec_in) else sec_in
     redirect_uri = f"{_build_public_origin(request)}/api/oauth/instagram/callback"
 
     if not app_id or not app_sec:
         return {"needs_app_setup": True, "provider": "instagram", "redirect_uri": redirect_uri}
 
-    update_settings({"instagram_app_id": app_id, "instagram_app_secret": app_sec}, user_id=user["id"])
-    if user.get("role") == "admin":
+    used_app = upsert_oauth_app(user["id"], "instagram", app_label or (saved_app["label"] if saved_app and saved_app["client_id"] == app_id else "Instagram App"), app_id, app_sec)
+    if user.get("role") == "admin" and not cfg["client_id"]:
         update_settings({"instagram_app_id": app_id, "instagram_app_secret": app_sec}, user_id=None)
 
-    state = create_access_token(user["id"], redirect_uri, "ig_oauth")
+    state = create_access_token(user["id"], _pack_oauth_state(redirect_uri, used_app["id"], ws_id), "ig_oauth")
     params = urlencode(
         {
             "enable_fb_login": "0",
@@ -2321,10 +2393,14 @@ async def instagram_oauth_callback(
         return RedirectResponse(url="/?tab=settings&ig_oauth=error&msg=Invalid+or+expired+Instagram+OAuth+state")
 
     uid = int(payload["uid"])
-    redirect_uri = str(payload.get("email") or f"{_build_public_origin(request)}/api/oauth/instagram/callback")
+    redirect_uri, req_app_id, ws_id = _unpack_oauth_state(
+        str(payload.get("email") or ""), f"{_build_public_origin(request)}/api/oauth/instagram/callback"
+    )
+    settings = get_all_settings(raw=True, user_id=uid)
+    saved_app = resolve_oauth_app(settings, "instagram", req_app_id)
     cfg = get_platform_oauth_config("instagram", uid)
-    app_id = cfg["client_id"]
-    app_sec = cfg["client_secret"]
+    app_id = saved_app["client_id"] if saved_app else cfg["client_id"]
+    app_sec = saved_app["client_secret"] if saved_app else cfg["client_secret"]
     clean_code = code.rstrip("#_")
 
     try:
@@ -2384,7 +2460,8 @@ async def instagram_oauth_callback(
                 ig_user_id,
                 f"@{ig_username.lstrip('@')}" if ig_username else f"IG {ig_user_id}",
                 ig_creds,
-                auto_assign=False,
+                workspace_id=ws_id,
+                auto_assign=bool(ws_id),
             )
             return RedirectResponse(url=f"/?tab=settings&ig_oauth=ok&username={quote(ig_username)}")
     except Exception as exc:
@@ -2398,20 +2475,27 @@ async def tiktok_oauth_start(
     payload: Dict[str, str],
     user: Dict[str, Any] = Depends(require_approved_user),
 ) -> Dict[str, Any]:
+    ws_id = _get_workspace_id(request, user)
+    settings = get_all_settings(raw=True, user_id=user["id"])
+    req_app_id = (payload.get("oauth_app_id") or "").strip()
+    app_label = (payload.get("app_label") or "").strip()
     cfg = get_platform_oauth_config("tiktok", user["id"])
-    ck = (payload.get("tiktok_client_key") or cfg["client_id"]).strip()
+    saved_app = resolve_oauth_app(settings, "tiktok", req_app_id)
+
+    ck = (payload.get("tiktok_client_key") or (saved_app["client_id"] if saved_app else cfg["client_id"])).strip()
     cs_in = (payload.get("tiktok_client_secret") or "").strip()
-    cs = cfg["client_secret"] if ("•" in cs_in or not cs_in) else cs_in
+    fallback_sec = saved_app["client_secret"] if saved_app else cfg["client_secret"]
+    cs = fallback_sec if ("•" in cs_in or not cs_in) else cs_in
     redirect_uri = f"{_build_public_origin(request)}/api/oauth/tiktok/callback"
 
     if not ck or not cs:
         return {"needs_app_setup": True, "provider": "tiktok", "redirect_uri": redirect_uri}
 
-    update_settings({"tiktok_client_key": ck, "tiktok_client_secret": cs}, user_id=user["id"])
-    if user.get("role") == "admin":
+    used_app = upsert_oauth_app(user["id"], "tiktok", app_label or (saved_app["label"] if saved_app and saved_app["client_id"] == ck else "TikTok App"), ck, cs)
+    if user.get("role") == "admin" and not cfg["client_id"]:
         update_settings({"tiktok_client_key": ck, "tiktok_client_secret": cs}, user_id=None)
 
-    state = create_access_token(user["id"], redirect_uri, "tt_oauth")
+    state = create_access_token(user["id"], _pack_oauth_state(redirect_uri, used_app["id"], ws_id), "tt_oauth")
     params = urlencode(
         {
             "client_key": ck,
@@ -2443,10 +2527,14 @@ async def tiktok_oauth_callback(
         return RedirectResponse(url="/?tab=settings&tt_oauth=error&msg=Invalid+or+expired+TikTok+OAuth+state")
 
     uid = int(payload["uid"])
-    redirect_uri = str(payload.get("email") or f"{_build_public_origin(request)}/api/oauth/tiktok/callback")
+    redirect_uri, req_app_id, ws_id = _unpack_oauth_state(
+        str(payload.get("email") or ""), f"{_build_public_origin(request)}/api/oauth/tiktok/callback"
+    )
+    settings = get_all_settings(raw=True, user_id=uid)
+    saved_app = resolve_oauth_app(settings, "tiktok", req_app_id)
     cfg = get_platform_oauth_config("tiktok", uid)
-    ck = cfg["client_id"]
-    cs = cfg["client_secret"]
+    ck = saved_app["client_id"] if saved_app else cfg["client_id"]
+    cs = saved_app["client_secret"] if saved_app else cfg["client_secret"]
 
     try:
         async with httpx.AsyncClient(timeout=20) as client:
@@ -2487,19 +2575,19 @@ async def tiktok_oauth_callback(
                 "tiktok_display_name": display_name,
             }
             update_settings(tt_creds, user_id=uid)
-            upsert_social_account(uid, "tiktok", tt_open_id or display_name, display_name, tt_creds, auto_assign=False)
+            upsert_social_account(uid, "tiktok", tt_open_id or display_name, display_name, tt_creds, workspace_id=ws_id, auto_assign=bool(ws_id))
             return RedirectResponse(url=f"/?tab=settings&tt_oauth=ok&name={quote(display_name)}")
     except Exception as exc:
         return RedirectResponse(url=f"/?tab=settings&tt_oauth=error&msg={quote(str(exc)[:140])}")
 
 
-# ---------------- GLOBAL MULTI-ACCOUNT SOCIAL VAULT (REUSABLE ACROSS BRANDS) ---------------- #
+# ---------------- GLOBAL MULTI-ACCOUNT SOCIAL VAULT & MULTI-APP OAUTH ---------------- #
 @app.get("/api/social-accounts")
 async def api_list_social_accounts(
     request: Request,
     user: Dict[str, Any] = Depends(require_approved_user),
 ) -> Dict[str, Any]:
-    ws_id = resolve_workspace_id(request, user["id"])
+    ws_id = _get_workspace_id(request, user)
     return list_safe_social_vault(user["id"], ws_id)
 
 
@@ -2509,7 +2597,7 @@ async def api_assign_social_account(
     payload: Dict[str, str],
     user: Dict[str, Any] = Depends(require_approved_user),
 ) -> Dict[str, Any]:
-    ws_id = resolve_workspace_id(request, user["id"])
+    ws_id = _get_workspace_id(request, user)
     platform = (payload.get("platform") or "").strip().lower()
     account_id = (payload.get("account_id") or "").strip()
     try:
@@ -2524,6 +2612,150 @@ async def api_delete_social_account(
     user: Dict[str, Any] = Depends(require_approved_user),
 ) -> Dict[str, Any]:
     return delete_social_account(user["id"], account_id)
+
+
+@app.post("/api/oauth-apps")
+async def api_save_oauth_app(
+    payload: Dict[str, str],
+    user: Dict[str, Any] = Depends(require_approved_user),
+) -> Dict[str, Any]:
+    try:
+        saved = upsert_oauth_app(
+            user["id"],
+            payload.get("provider", ""),
+            payload.get("label", ""),
+            payload.get("client_id", ""),
+            payload.get("client_secret", ""),
+        )
+        return {"ok": True, "id": saved["id"], "label": saved["label"], "message": f"Saved '{saved['label']}' ✓"}
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@app.delete("/api/oauth-apps/{app_id}")
+async def api_delete_oauth_app(
+    app_id: str,
+    user: Dict[str, Any] = Depends(require_approved_user),
+) -> Dict[str, Any]:
+    return delete_oauth_app(user["id"], app_id)
+
+
+# ---------------- AI SETUP & MISTAKE ASSISTANT (USES CONNECTED AI MODEL) ---------------- #
+@app.post("/api/ai/assist-error")
+async def api_ai_assist_error(
+    payload: Dict[str, Any],
+    user: Dict[str, Any] = Depends(require_approved_user),
+) -> Dict[str, Any]:
+    """
+    Uses the user's connected AI model (Gemini/OpenRouter/Claude/etc.) to assess setup mistakes,
+    OAuth/API errors, or publishing issues and return clear, non-technical fix steps in EN or বাংলা.
+    """
+    from app.services.llm_service import call_llm_json
+
+    settings = get_all_settings(raw=True, user_id=user["id"])
+    error_msg = str(payload.get("error_message") or "").strip()[:500]
+    context = str(payload.get("context") or "Social / API setup").strip()[:200]
+    provider = str(payload.get("provider") or "").strip()[:40]
+    lang = "bn" if str(payload.get("language") or "en").strip().lower() == "bn" else "en"
+    lang_name = "natural easy Bengali (বাংলা)" if lang == "bn" else "plain simple English"
+
+    sys_p = (
+        f"You are a friendly, non-technical setup coach inside a social media video studio. "
+        f"Reply ONLY in {lang_name}. Diagnose the exact user mistake clearly without scary jargon, "
+        "and give 2-3 short actionable steps to fix it right now. Return strict compact JSON."
+    )
+    usr_p = (
+        f"Provider: {provider or 'General'}\n"
+        f"Context: {context}\n"
+        f"Error/Issue: {error_msg or 'User asked to verify their setup'}\n"
+        'Return strictly JSON: {"what_went_wrong":"1 clear sentence","fix_steps":["step 1","step 2","step 3"],"quick_tip":"1 short tip"}'
+    )
+    parsed, engine_used = await call_llm_json(settings, sys_p, usr_p, max_tokens=500, agent_role="analytics")
+
+    if isinstance(parsed, dict) and parsed.get("what_went_wrong"):
+        return {
+            "ok": True,
+            "engine": engine_used,
+            "ai_powered": "local" not in (engine_used or "").lower(),
+            "what_went_wrong": str(parsed.get("what_went_wrong") or ""),
+            "fix_steps": [str(s) for s in (parsed.get("fix_steps") or [])[:4] if str(s).strip()],
+            "quick_tip": str(parsed.get("quick_tip") or ""),
+        }
+
+    # Instant smart rule-based fallback if no cloud AI key is active or quota hit
+    low = error_msg.lower()
+    if "redirect_uri" in low or "uri" in low:
+        return {
+            "ok": True,
+            "engine": "smart_diagnostics",
+            "ai_powered": False,
+            "what_went_wrong": (
+                "Developer Portal-এ বসানো Redirect URI-টির সাথে এই অ্যাপের Callback লিংক হুবহু মিলছে না।"
+                if lang == "bn"
+                else "The Redirect URI saved in your Developer Portal does not exactly match this app's Callback URL."
+            ),
+            "fix_steps": (
+                [
+                    "এখানকার Redirect URI-টি Copy বাটনে চাপ দিয়ে হুবহু কপি করুন (শেষে কোনো স্পেস বা বাড়তি `/` রাখবেন না)।",
+                    "আপনার Meta / Google / TikTok Developer App-এর OAuth Redirect URI বক্সে পেস্ট করে Save করুন।",
+                    "আবার ফিরে এসে ১-ক্লিক লগইন বাটনে ক্লিক করুন।",
+                ]
+                if lang == "bn"
+                else [
+                    "Copy the exact Redirect URI shown in the popup (no extra spaces or trailing slash).",
+                    "Paste it into your Meta / Google / TikTok Developer App OAuth Redirect URI field and click Save.",
+                    "Return here and click Continue again.",
+                ]
+            ),
+            "quick_tip": "https:// এবং ডোমেইন নাম হুবহু মিলতে হবে।" if lang == "bn" else "Ensure https:// and domain match exactly.",
+        }
+    if "access_denied" in low or "test user" in low or "403" in low:
+        return {
+            "ok": True,
+            "engine": "smart_diagnostics",
+            "ai_powered": False,
+            "what_went_wrong": (
+                "আপনার অ্যাপটি Testing মোডে আছে এবং আপনার ইমেইল/অ্যাকাউন্ট Test User হিসেবে যোগ করা নেই।"
+                if lang == "bn"
+                else "Your Developer App is still in Testing mode and your account is not added as a Test User."
+            ),
+            "fix_steps": (
+                [
+                    "Google Cloud Console (বা Meta App) → Audience / Roles → Test Users-এ আপনার নিজের ইমেইল/অ্যাকাউন্ট যোগ করুন।",
+                    "লগইন পপআপে সব পারমিশন টিক মার্ক দিয়ে Allow করুন।",
+                ]
+                if lang == "bn"
+                else [
+                    "Add your own Gmail/account under Test Users in Google Cloud Console (or App Roles in Meta Developers).",
+                    "Retry login and approve all requested permissions.",
+                ]
+            ),
+            "quick_tip": "Test User যোগ করার ১ মিনিট পর আবার চেষ্টা করুন।" if lang == "bn" else "Retry 1 minute after adding your Test User.",
+        }
+    return {
+        "ok": True,
+        "engine": "smart_diagnostics",
+        "ai_powered": False,
+        "what_went_wrong": (
+            f"কানেকশনে একটি ত্রুটি ধরা পড়েছে: {error_msg or 'ভুল App ID/Secret বা অসম্পূর্ণ পারমিশন'}।"
+            if lang == "bn"
+            else f"Connection issue detected: {error_msg or 'Invalid App ID/Secret or missing permission'}."
+        ),
+        "fix_steps": (
+            [
+                "App ID এবং App Secret ঠিক জায়গায় বসানো আছে কি না চেক করুন (আগে-পরে স্পেস যেন না থাকে)।",
+                "Developer Portal-এ Redirect URI হুবহু সেভ করা আছে কি না নিশ্চিত করুন।",
+                "প্রয়োজনে গাইড বাটন দেখে পারমিশনগুলো অন করে আবার চেষ্টা করুন।",
+            ]
+            if lang == "bn"
+            else [
+                "Double-check that App ID and App Secret are pasted into the right fields with no extra spaces.",
+                "Confirm the exact Redirect URI is saved inside your Developer Portal.",
+                "Open the Guide button to verify required permissions and retry.",
+            ]
+        ),
+        "quick_tip": "ভুল এড়াতে Copy বাটন ব্যবহার করুন।" if lang == "bn" else "Use the Copy button to avoid typos.",
+    }
 
 
 # ---------------- HOOK BANK ---------------- #

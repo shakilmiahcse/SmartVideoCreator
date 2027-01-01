@@ -408,4 +408,138 @@ def list_safe_social_vault(user_id: int, workspace_id: int) -> Dict[str, Any]:
         "workspace_id": workspace_id,
         "accounts": safe_accounts,
         "assigned": ws_assigned,
+        "oauth_apps": list_safe_oauth_apps(settings),
     }
+
+
+# ==============================================================================
+# GLOBAL MULTI-APP OAUTH CREDENTIALS POOL (Multiple Developer Apps per Platform!)
+# ==============================================================================
+OAUTH_PROVIDERS = ("meta", "instagram", "youtube", "tiktok")
+
+_OAUTH_LEGACY_MAP: Dict[str, Tuple[str, str, str]] = {
+    "meta": ("meta_app_id", "meta_app_secret", "Default Meta App"),
+    "instagram": ("instagram_app_id", "instagram_app_secret", "Default Instagram App"),
+    "youtube": ("youtube_client_id", "youtube_client_secret", "Default Google OAuth App"),
+    "tiktok": ("tiktok_client_key", "tiktok_client_secret", "Default TikTok App"),
+}
+
+
+def get_global_oauth_apps(settings: Dict[str, str]) -> List[Dict[str, Any]]:
+    """Returns all saved Developer OAuth Apps (App ID + Secret), auto-seeding legacy single-slot apps."""
+    apps = _parse_json_list(settings.get("oauth_apps_json") or "[]")
+    seen = {(str(a.get("provider") or ""), str(a.get("client_id") or "")) for a in apps}
+    now = utc_now()
+
+    for prov, (id_key, sec_key, def_label) in _OAUTH_LEGACY_MAP.items():
+        cid = (settings.get(id_key) or "").strip()
+        csec = (settings.get(sec_key) or "").strip()
+        if cid and csec and (prov, cid) not in seen:
+            apps.append(
+                {
+                    "id": _safe_id(f"app_{prov}", cid[:16]),
+                    "provider": prov,
+                    "label": def_label,
+                    "client_id": cid,
+                    "client_secret": csec,
+                    "created_at": now,
+                }
+            )
+            seen.add((prov, cid))
+    return apps
+
+
+def list_safe_oauth_apps(settings: Dict[str, str]) -> List[Dict[str, Any]]:
+    """Returns secret-stripped list of saved Developer OAuth Apps for UI dropdowns."""
+    apps = get_global_oauth_apps(settings)
+    out: List[Dict[str, Any]] = []
+    for a in apps:
+        cid = str(a.get("client_id") or "")
+        masked = f"{cid[:6]}…{cid[-4:]}" if len(cid) > 12 else cid
+        out.append(
+            {
+                "id": str(a.get("id") or ""),
+                "provider": str(a.get("provider") or ""),
+                "label": str(a.get("label") or "OAuth App"),
+                "client_id_masked": masked,
+                "created_at": str(a.get("created_at") or ""),
+            }
+        )
+    return out
+
+
+def upsert_oauth_app(
+    user_id: int,
+    provider: str,
+    label: str,
+    client_id: str,
+    client_secret: str,
+) -> Dict[str, Any]:
+    """Saves or updates a Developer OAuth App (App ID + Secret) inside the Global OAuth Apps Pool."""
+    prov = provider.strip().lower()
+    if prov not in OAUTH_PROVIDERS:
+        raise ValueError(f"Unsupported OAuth provider: {provider}")
+    cid = client_id.strip()
+    csec = client_secret.strip()
+    if not cid or not csec:
+        raise ValueError("Both App ID / Client ID and App Secret are required.")
+
+    settings = get_all_settings(raw=True, user_id=user_id)
+    apps = get_global_oauth_apps(settings)
+    clean_label = (label or "").strip()[:60] or _OAUTH_LEGACY_MAP[prov][2]
+    now = utc_now()
+
+    matched = None
+    for a in apps:
+        if a.get("provider") == prov and str(a.get("client_id") or "") == cid:
+            a["label"] = clean_label
+            a["client_secret"] = csec
+            a["updated_at"] = now
+            matched = a
+            break
+
+    if not matched:
+        matched = {
+            "id": _safe_id(f"app_{prov}", cid[:16]),
+            "provider": prov,
+            "label": clean_label,
+            "client_id": cid,
+            "client_secret": csec,
+            "created_at": now,
+            "updated_at": now,
+        }
+        apps.append(matched)
+
+    id_key, sec_key, _ = _OAUTH_LEGACY_MAP[prov]
+    updates: Dict[str, str] = {"oauth_apps_json": json.dumps(apps, ensure_ascii=False)}
+    # Only populate legacy single-slot keys if empty so we never clobber existing default app
+    if not (settings.get(id_key) or "").strip():
+        updates[id_key] = cid
+        updates[sec_key] = csec
+
+    update_settings(updates, user_id=user_id)
+    return matched
+
+
+def delete_oauth_app(user_id: int, app_id: str) -> Dict[str, Any]:
+    settings = get_all_settings(raw=True, user_id=user_id)
+    apps = get_global_oauth_apps(settings)
+    target = next((a for a in apps if a.get("id") == app_id), None)
+    if not target:
+        return {"ok": False, "message": "OAuth App not found."}
+    remaining = [a for a in apps if a.get("id") != app_id]
+    update_settings({"oauth_apps_json": json.dumps(remaining, ensure_ascii=False)}, user_id=user_id)
+    return {"ok": True, "deleted": app_id, "message": f"Removed OAuth App '{target.get('label', app_id)}'"}
+
+
+def resolve_oauth_app(settings: Dict[str, str], provider: str, app_id: str = "") -> Optional[Dict[str, str]]:
+    """Finds the exact Developer OAuth App by `app_id`, or falls back to the first saved app for `provider`."""
+    apps = [a for a in get_global_oauth_apps(settings) if a.get("provider") == provider]
+    if app_id:
+        m = next((a for a in apps if a.get("id") == app_id), None)
+        if m:
+            return {"id": str(m["id"]), "label": str(m.get("label") or ""), "client_id": str(m["client_id"]), "client_secret": str(m["client_secret"])}
+    if apps:
+        m = apps[0]
+        return {"id": str(m["id"]), "label": str(m.get("label") or ""), "client_id": str(m["client_id"]), "client_secret": str(m["client_secret"])}
+    return None

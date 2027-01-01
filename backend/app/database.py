@@ -387,6 +387,7 @@ DEFAULT_SETTINGS: Dict[str, Dict[str, Any]] = {
     "facebook_page_name": {"value": "", "category": "publishing", "secret": False, "label": "Connected Facebook Page Name", "recommended": "Auto-detected via Facebook Login"},
     "facebook_page_access_token": {"value": "", "category": "publishing", "secret": True, "label": "Facebook Page Access Token", "recommended": "Meta Page Token for Reels"},
     "social_accounts_json": {"value": "[]", "category": "publishing", "secret": True, "label": "Global Social Accounts Pool", "recommended": "Reusable multi-account pool across all brands"},
+    "oauth_apps_json": {"value": "[]", "category": "publishing", "secret": True, "label": "Global Multi-App OAuth Credentials Pool", "recommended": "Save multiple Developer Apps (App ID + Secret) per platform"},
     "workspace_social_map_json": {"value": "{}", "category": "publishing", "secret": False, "label": "Per-Brand Social Account Assignment", "recommended": "Maps each brand workspace to saved global accounts"},
     "meta_pages_cache_json": {"value": "[]", "category": "publishing", "secret": True, "label": "Available Facebook Pages Cache", "recommended": "Auto-populated on Meta Login"},
     "tiktok_client_key": {"value": "", "category": "publishing", "secret": False, "label": "TikTok OAuth Client Key", "recommended": "1-time app setup for TikTok Login"},

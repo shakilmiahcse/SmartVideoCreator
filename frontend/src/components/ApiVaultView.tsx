@@ -90,13 +90,51 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
     Array<{ id: string; platform: string; name: string; external_id: string; created_at: string }>
   >([]);
   const [socialAssigned, setSocialAssigned] = useState<Record<string, string>>({});
+  const [oauthApps, setOauthApps] = useState<
+    Array<{ id: string; provider: string; label: string; client_id_masked: string; created_at: string }>
+  >([]);
   const [assigningPlat, setAssigningPlat] = useState<string | null>(null);
+  const [aiCoach, setAiCoach] = useState<null | {
+    loading: boolean;
+    provider: string;
+    error_message: string;
+    engine?: string;
+    ai_powered?: boolean;
+    what_went_wrong?: string;
+    fix_steps?: string[];
+    quick_tip?: string;
+  }>(null);
+
+  const askAiCoach = async (provider: string, errorMessage: string, context = 'Social / OAuth App setup') => {
+    setAiCoach({ loading: true, provider, error_message: errorMessage });
+    try {
+      const res = await api.assistError({
+        provider,
+        error_message: errorMessage,
+        context,
+        language: langUI,
+      });
+      setAiCoach({
+        loading: false,
+        provider,
+        error_message: errorMessage,
+        engine: res.engine,
+        ai_powered: res.ai_powered,
+        what_went_wrong: res.what_went_wrong,
+        fix_steps: res.fix_steps,
+        quick_tip: res.quick_tip,
+      });
+    } catch {
+      setAiCoach(null);
+    }
+  };
 
   const loadSocialVault = async () => {
     try {
       const res = await api.getSocialAccounts();
       setSocialAccounts(res.accounts || []);
       setSocialAssigned(res.assigned || {});
+      setOauthApps(res.oauth_apps || []);
     } catch {
       // ignore initial load error
     }
@@ -154,13 +192,16 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
     loadSocialVault();
   }, [settings]);
 
-  // 1-Time OAuth App Setup Modal (only shown if Admin hasn't configured platform OAuth App ID/Secret yet)
+  // Multi-App OAuth Connect Modal (Use any Saved Developer App OR add a new App ID + Secret!)
   const [oauthSetupModal, setOauthSetupModal] = useState<null | {
     provider: 'meta' | 'instagram' | 'youtube' | 'tiktok';
     redirectUri: string;
+    mode?: 'saved' | 'new_app';
   }>(null);
+  const [oauthAppLabelInput, setOauthAppLabelInput] = useState('');
   const [oauthAppIdInput, setOauthAppIdInput] = useState('');
   const [oauthAppSecInput, setOauthAppSecInput] = useState('');
+  const [showOauthGuideSteps, setShowOauthGuideSteps] = useState(false);
 
   // Facebook Page & Instagram Picker Modal (opens right after Facebook/Instagram Login!)
   const [pagePickerOpen, setPagePickerOpen] = useState(false);
@@ -184,6 +225,22 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
     if (params.get('meta_pick') === '1') {
       openPagePicker();
       window.history.replaceState({}, '', '/');
+      return;
+    }
+    // Auto-assess OAuth errors with the connected AI Model so users immediately know how to fix mistakes!
+    const errChecks: Array<[string, string]> = [
+      ['meta_oauth', 'Facebook / Meta'],
+      ['ig_oauth', 'Instagram'],
+      ['yt_oauth', 'YouTube / Google'],
+      ['tt_oauth', 'TikTok'],
+    ];
+    for (const [key, label] of errChecks) {
+      if (params.get(key) === 'error') {
+        const msg = params.get('msg') || 'OAuth login error';
+        askAiCoach(label, msg, `${label} 1-Click OAuth Login failed`);
+        window.history.replaceState({}, '', '/');
+        break;
+      }
     }
   }, []);
 
@@ -193,6 +250,7 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
       const res = await api.selectMetaPage(pageId);
       swal.toast(res.message, 'success');
       setPagePickerOpen(false);
+      await loadSocialVault();
       onSaved();
     } catch (err) {
       swal.toast(err instanceof Error ? err.message : 'Failed to select page', 'danger');
@@ -201,30 +259,45 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
     }
   };
 
-  const handleOneClickSocialLogin = async (provider: 'meta' | 'instagram' | 'youtube' | 'tiktok') => {
+  const openMultiAppConnectModal = (
+    provider: 'meta' | 'instagram' | 'youtube' | 'tiktok',
+    startMode?: 'saved' | 'new_app'
+  ) => {
+    const existingApps = oauthApps.filter((a) => a.provider === provider);
+    const rUri = `${window.location.origin}/api/oauth/${provider}/callback`;
+    setOauthAppLabelInput('');
+    setOauthAppIdInput('');
+    setOauthAppSecInput('');
+    setShowOauthGuideSteps(existingApps.length === 0);
+    setOauthSetupModal({
+      provider,
+      redirectUri: rUri,
+      mode: startMode || (existingApps.length > 0 ? 'saved' : 'new_app'),
+    });
+  };
+
+  const handleOneClickSocialLogin = async (
+    provider: 'meta' | 'instagram' | 'youtube' | 'tiktok',
+    oauthAppId?: string
+  ) => {
     setConnectingProvider(provider);
     try {
+      const opts = oauthAppId ? { oauth_app_id: oauthAppId } : undefined;
       const res =
         provider === 'youtube'
-          ? await api.startYouTubeOAuth()
+          ? await api.startYouTubeOAuth(opts)
           : provider === 'meta'
-          ? await api.startMetaOAuth()
+          ? await api.startMetaOAuth(opts)
           : provider === 'instagram'
-          ? await api.startInstagramOAuth()
-          : await api.startTikTokOAuth();
+          ? await api.startInstagramOAuth(opts)
+          : await api.startTikTokOAuth(opts);
 
       if (res.needs_app_setup) {
-        setOauthAppIdInput(
-          provider === 'youtube'
-            ? form.youtube_client_id || ''
-            : provider === 'meta'
-            ? form.meta_app_id || ''
-            : provider === 'instagram'
-            ? form.instagram_app_id || ''
-            : form.tiktok_client_key || ''
-        );
+        setOauthAppLabelInput('');
+        setOauthAppIdInput('');
         setOauthAppSecInput('');
-        setOauthSetupModal({ provider, redirectUri: res.redirect_uri });
+        setShowOauthGuideSteps(true);
+        setOauthSetupModal({ provider, redirectUri: res.redirect_uri, mode: 'new_app' });
         setConnectingProvider(null);
         return;
       }
@@ -232,15 +305,29 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
         window.location.href = res.auth_url;
       }
     } catch (err) {
-      swal.toast(err instanceof Error ? err.message : 'Unable to start login', 'danger');
+      const em = err instanceof Error ? err.message : 'Unable to start login';
+      swal.toast(em, 'danger');
+      askAiCoach(provider, em, `Starting ${provider} OAuth`);
       setConnectingProvider(null);
     }
   };
 
   const handleSubmitOAuthAppSetup = async () => {
     if (!oauthSetupModal) return;
-    if (!oauthAppIdInput.trim() || !oauthAppSecInput.trim()) {
+    const cleanId = oauthAppIdInput.trim();
+    const cleanSec = oauthAppSecInput.trim();
+    const cleanLabel = oauthAppLabelInput.trim();
+    if (!cleanId || !cleanSec) {
       swal.toast(langUI === 'bn' ? 'App ID এবং App Secret দুটোই দিন' : 'Enter both App ID and Secret', 'warning');
+      return;
+    }
+    if (cleanId.startsWith('http://') || cleanId.startsWith('https://')) {
+      const mistake =
+        langUI === 'bn'
+          ? 'App ID ঘরে ওয়েবসাইট লিংক বসানো হয়েছে — এখানে Developer App ID বসাতে হবে।'
+          : 'You pasted a URL in the App ID field instead of the Developer App ID.';
+      swal.toast(mistake, 'warning');
+      askAiCoach(oauthSetupModal.provider, mistake, 'OAuth App ID input validation');
       return;
     }
     const prov = oauthSetupModal.provider;
@@ -249,28 +336,34 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
       const res =
         prov === 'youtube'
           ? await api.startYouTubeOAuth({
-              youtube_client_id: oauthAppIdInput.trim(),
-              youtube_client_secret: oauthAppSecInput.trim(),
+              app_label: cleanLabel,
+              youtube_client_id: cleanId,
+              youtube_client_secret: cleanSec,
             })
           : prov === 'meta'
           ? await api.startMetaOAuth({
-              meta_app_id: oauthAppIdInput.trim(),
-              meta_app_secret: oauthAppSecInput.trim(),
+              app_label: cleanLabel,
+              meta_app_id: cleanId,
+              meta_app_secret: cleanSec,
             })
           : prov === 'instagram'
           ? await api.startInstagramOAuth({
-              instagram_app_id: oauthAppIdInput.trim(),
-              instagram_app_secret: oauthAppSecInput.trim(),
+              app_label: cleanLabel,
+              instagram_app_id: cleanId,
+              instagram_app_secret: cleanSec,
             })
           : await api.startTikTokOAuth({
-              tiktok_client_key: oauthAppIdInput.trim(),
-              tiktok_client_secret: oauthAppSecInput.trim(),
+              app_label: cleanLabel,
+              tiktok_client_key: cleanId,
+              tiktok_client_secret: cleanSec,
             });
       if (res.auth_url) {
         window.location.href = res.auth_url;
       }
     } catch (err) {
-      swal.toast(err instanceof Error ? err.message : 'OAuth setup failed', 'danger');
+      const em = err instanceof Error ? err.message : 'OAuth setup failed';
+      swal.toast(em, 'danger');
+      askAiCoach(prov, em, `Saving new ${prov} Developer App`);
       setConnectingProvider(null);
     }
   };
@@ -366,11 +459,14 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
       swal.toast(res.message, res.ok ? 'success' : 'danger');
       if (res.ok) {
         onSaved();
+      } else {
+        askAiCoach(provider, res.message, `Testing ${provider} connection`);
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Connection failed';
       setTestResult((p) => ({ ...p, [provider]: { ok: false, message: msg } }));
       swal.toast(msg, 'danger');
+      askAiCoach(provider, msg, `Testing ${provider} connection`);
     } finally {
       setTesting((p) => ({ ...p, [provider]: false }));
     }
@@ -606,6 +702,62 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
       {/* ================= TAB 1: ULTRA-SIMPLE 1-CLICK SOCIAL CHANNELS ================= */}
       {subTab === 'social' && (
         <div className="space-y-5">
+          {/* AI Mistake & Setup Coach Banner (Auto-appears if user hits any OAuth/API mistake!) */}
+          {aiCoach && (
+            <div className="animate-fade-up rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 space-y-2.5">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#C8FF00]/20 text-[#C8FF00]">
+                    {aiCoach.loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Bot className="h-4 w-4" />}
+                  </div>
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-extrabold text-white">
+                        {langUI === 'bn' ? 'স্মার্ট AI সেটআপ অ্যাসিস্ট্যান্ট' : 'Smart AI Setup Assistant'}
+                      </span>
+                      <span className="rounded-full bg-[#0A0D14] px-2 py-0.5 font-mono text-[9.5px] font-bold text-[#C8FF00]">
+                        {aiCoach.loading
+                          ? langUI === 'bn'
+                            ? 'সমস্যা বিশ্লেষণ হচ্ছে...'
+                            : 'Analyzing mistake...'
+                          : aiCoach.ai_powered
+                          ? `AI · ${aiCoach.engine}`
+                          : 'Smart Diagnostics'}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-amber-300/90">
+                      {aiCoach.provider}: {aiCoach.error_message}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setAiCoach(null)}
+                  className="rounded-lg p-1 text-slate-400 hover:text-white cursor-pointer"
+                >
+                  <XCircle className="h-4 w-4" />
+                </button>
+              </div>
+              {!aiCoach.loading && aiCoach.what_went_wrong && (
+                <div className="rounded-xl border border-slate-800 bg-[#0A0D14] p-3 space-y-2 text-xs">
+                  <div className="font-bold text-white">{aiCoach.what_went_wrong}</div>
+                  {aiCoach.fix_steps && aiCoach.fix_steps.length > 0 && (
+                    <ol className="list-decimal space-y-1 pl-4 text-[11.5px] text-slate-300">
+                      {aiCoach.fix_steps.map((s, i) => (
+                        <li key={i}>{s}</li>
+                      ))}
+                    </ol>
+                  )}
+                  {aiCoach.quick_tip && (
+                    <div className="text-[11px] font-semibold text-emerald-400">
+                      Tip: {aiCoach.quick_tip}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Clean Intro Banner */}
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-[#10141F] px-5 py-4">
             <div>
@@ -673,8 +825,12 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
                     <button
                       type="button"
                       disabled={connectingProvider === oauthProvider}
-                      onClick={() => handleOneClickSocialLogin(oauthProvider)}
-                      title={langUI === 'bn' ? 'আরেকটি অ্যাকাউন্ট যোগ করুন' : 'Add another account to Global Vault'}
+                      onClick={() => openMultiAppConnectModal(oauthProvider)}
+                      title={
+                        langUI === 'bn'
+                          ? 'একই অ্যাপ বা আলাদা Developer App (নতুন App ID/Secret) দিয়ে আরেকটি অ্যাকাউন্ট যোগ করুন'
+                          : 'Add another account using a saved App or a different Developer App (App ID + Secret)'
+                      }
                       className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-[#C8FF00]/45 bg-[#C8FF00]/12 px-2.5 text-[11px] font-extrabold text-[#C8FF00] hover:bg-[#C8FF00] hover:text-slate-950 transition cursor-pointer"
                     >
                       {connectingProvider === oauthProvider ? (
@@ -682,7 +838,7 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
                       ) : (
                         <Plus className="h-3 w-3" />
                       )}
-                      <span>{langUI === 'bn' ? 'যোগ' : 'Add'}</span>
+                      <span>{langUI === 'bn' ? 'যোগ / অ্যাপ' : 'Add / App'}</span>
                     </button>
                     {activeAcc && (
                       <button
@@ -707,6 +863,24 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
             const igPoolCount = socialAccounts.filter((a) => a.platform === 'instagram').length;
             const ytPoolCount = socialAccounts.filter((a) => a.platform === 'youtube').length;
             const ttPoolCount = socialAccounts.filter((a) => a.platform === 'tiktok').length;
+            const appShortcutBtn = (prov: 'meta' | 'instagram' | 'youtube' | 'tiktok') => {
+              const cnt = oauthApps.filter((a) => a.provider === prov).length;
+              return (
+                <button
+                  type="button"
+                  onClick={() => openMultiAppConnectModal(prov)}
+                  title={
+                    langUI === 'bn'
+                      ? 'একাধিক Developer App (App ID/Secret) ম্যানেজ বা যোগ করুন'
+                      : 'Manage or add multiple Developer Apps (App ID + Secret)'
+                  }
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] font-bold text-slate-300 transition hover:border-[#C8FF00]/60 hover:text-[#C8FF00] cursor-pointer"
+                >
+                  <KeyRound className="h-3 w-3 text-[#C8FF00]" />
+                  <span>{cnt > 0 ? `${langUI === 'bn' ? 'অ্যাপ' : 'Apps'} (${cnt})` : langUI === 'bn' ? '+ অ্যাপ' : '+ App'}</span>
+                </button>
+              );
+            };
 
             return (
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -731,6 +905,7 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
                   </div>
                 </div>
                 <div className="flex shrink-0 items-center gap-1.5">
+                  {appShortcutBtn('meta')}
                   {guideButton('facebook')}
                   {statusPill(!!fbActiveAcc)}
                 </div>
@@ -750,10 +925,10 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
                     </button>
                     <button
                       type="button"
-                      onClick={() => handleOneClickSocialLogin('meta')}
+                      onClick={() => openMultiAppConnectModal('meta', 'new_app')}
                       className="rounded-xl border border-blue-500/40 bg-blue-500/10 px-3 py-2 text-xs font-bold text-blue-400 hover:bg-blue-500/20 cursor-pointer"
                     >
-                      {langUI === 'bn' ? 'নতুন লগইন' : 'New Login'}
+                      {langUI === 'bn' ? '+ নতুন Meta অ্যাপ' : '+ New Meta App'}
                     </button>
                   </>
                 ) : (
@@ -791,6 +966,7 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
                   </div>
                 </div>
                 <div className="flex shrink-0 items-center gap-1.5">
+                  {appShortcutBtn('instagram')}
                   {guideButton('instagram')}
                   {statusPill(!!igActiveAcc)}
                 </div>
@@ -834,6 +1010,7 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
                   </div>
                 </div>
                 <div className="flex shrink-0 items-center gap-1.5">
+                  {appShortcutBtn('youtube')}
                   {guideButton('youtube')}
                   {statusPill(!!ytActiveAcc)}
                 </div>
@@ -890,6 +1067,7 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
                   </div>
                 </div>
                 <div className="flex shrink-0 items-center gap-1.5">
+                  {appShortcutBtn('tiktok')}
                   {guideButton('tiktok')}
                   {statusPill(!!ttActiveAcc)}
                 </div>
@@ -2342,58 +2520,78 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
         </div>
       </DetailModal>
 
-      {/* 1-Time Admin OAuth App Setup Modal (Complete Click-by-Click Visual Guide + Inputs) */}
+      {/* Multi-App OAuth Connect Modal (Use Any Saved Developer App OR Add a New App ID + Secret!) */}
       <DetailModal
         open={!!oauthSetupModal}
         onClose={() => setOauthSetupModal(null)}
         maxWidthClass="max-w-2xl"
-        badge="1-TIME APP SETUP (ADMIN)"
+        badge={langUI === 'bn' ? 'মাল্টি-অ্যাপ ক্রেডেনশিয়াল কানেক্ট' : 'MULTI-APP CREDENTIAL CONNECT'}
         title={
           oauthSetupModal?.provider === 'youtube'
             ? langUI === 'bn'
-              ? 'YouTube ১-কালীন লগইন সেটআপ গাইড'
-              : '1-Time YouTube Login Setup Guide'
+              ? 'YouTube (Google) OAuth অ্যাপ ও চ্যানেল কানেক্ট'
+              : 'YouTube (Google) OAuth Apps & Channel Connect'
             : oauthSetupModal?.provider === 'meta'
             ? langUI === 'bn'
-              ? 'Facebook ১-কালীন লগইন সেটআপ গাইড'
-              : '1-Time Facebook Login Setup Guide'
+              ? 'Facebook (Meta) OAuth অ্যাপ ও পেজ কানেক্ট'
+              : 'Facebook (Meta) OAuth Apps & Page Connect'
             : oauthSetupModal?.provider === 'instagram'
             ? langUI === 'bn'
-              ? 'Instagram সরাসরি লগইন সেটআপ গাইড'
-              : '1-Time Direct Instagram Login Setup Guide'
+              ? 'Instagram OAuth অ্যাপ ও অ্যাকাউন্ট কানেক্ট'
+              : 'Instagram OAuth Apps & Account Connect'
             : langUI === 'bn'
-            ? 'TikTok ১-কালীন লগইন সেটআপ গাইড'
-            : '1-Time TikTok Login Setup Guide'
+            ? 'TikTok OAuth অ্যাপ ও অ্যাকাউন্ট কানেক্ট'
+            : 'TikTok OAuth Apps & Account Connect'
         }
         subtitle={
           langUI === 'bn'
-            ? 'নিচের ৪টি সহজ ধাপ শুধু একবারই করতে হবে — এরপর আপনি ও আপনার টিমের সবাই আজীবন ১-ক্লিকে সরাসরি লগইন করতে পারবে!'
-            : 'Follow these 4 quick steps ONCE for your server — after that, every user connects in 1 click without ever seeing keys!'
+            ? 'আগের সেভ করা ডেভেলপার অ্যাপ দিয়ে ১-ক্লিকে লগইন করুন অথবা আলাদা App ID ও Secret যোগ করুন (সব গ্লোবালি সেভ থাকবে)।'
+            : 'Log in with any saved Developer App in 1 click, or add a separate App ID & Secret for another brand/client.'
         }
         footer={
           <>
             <button
               type="button"
-              onClick={() => setOauthSetupModal(null)}
-              className="rounded-xl border border-slate-700 bg-slate-900 px-4 py-2 text-xs font-bold text-slate-300 cursor-pointer"
+              onClick={() => {
+                if (!oauthSetupModal) return;
+                askAiCoach(
+                  oauthSetupModal.provider,
+                  `User needs help configuring ${oauthSetupModal.provider} OAuth App. Entered App ID: "${oauthAppIdInput ? 'provided' : 'empty'}", Redirect URI: ${oauthSetupModal.redirectUri}`,
+                  'Interactive AI Setup Check'
+                );
+                setOauthSetupModal(null);
+              }}
+              className="mr-auto inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3.5 py-2 text-xs font-bold text-amber-300 hover:bg-amber-500/20 cursor-pointer"
             >
-              {langUI === 'bn' ? 'বাতিল' : 'Cancel'}
+              <Bot className="h-3.5 w-3.5" />
+              {langUI === 'bn' ? 'AI হেল্প / চেক' : 'AI Setup Help'}
             </button>
             <button
               type="button"
-              disabled={!!connectingProvider}
-              onClick={handleSubmitOAuthAppSetup}
-              className="glow-lime inline-flex items-center gap-1.5 rounded-xl bg-[#C8FF00] px-5 py-2 text-xs font-extrabold text-slate-950 cursor-pointer"
+              onClick={() => setOauthSetupModal(null)}
+              className="rounded-xl border border-slate-700 bg-slate-900 px-4 py-2 text-xs font-bold text-slate-300 cursor-pointer"
             >
-              {connectingProvider && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              {langUI === 'bn' ? 'সেভ করে লগইনে যান →' : 'Save & Continue to Login →'}
+              {langUI === 'bn' ? 'বন্ধ করুন' : 'Close'}
             </button>
+            {oauthSetupModal?.mode !== 'saved' && (
+              <button
+                type="button"
+                disabled={!!connectingProvider}
+                onClick={handleSubmitOAuthAppSetup}
+                className="glow-lime inline-flex items-center gap-1.5 rounded-xl bg-[#C8FF00] px-5 py-2 text-xs font-extrabold text-slate-950 cursor-pointer"
+              >
+                {connectingProvider && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                {langUI === 'bn' ? 'অ্যাপ সেভ করে লগইনে যান →' : 'Save App & Login →'}
+              </button>
+            )}
           </>
         }
       >
         {oauthSetupModal && (() => {
           const prov = oauthSetupModal.provider;
           const rUri = oauthSetupModal.redirectUri;
+          const provApps = oauthApps.filter((a) => a.provider === prov);
+          const curMode = oauthSetupModal.mode || (provApps.length > 0 ? 'saved' : 'new_app');
           const steps: Array<{
             bn: string;
             en: string;
@@ -2406,225 +2604,290 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
             prov === 'meta'
               ? [
                   {
-                    bn: 'Meta for Developers-এ লগইন করে "Create App" ক্লিক করুন → Use case: "Other" → App Type: "Business" সিলেক্ট করে যেকোনো নাম (যেমন: ReelForge) দিয়ে অ্যাপ তৈরি করুন।',
-                    en: 'Open Meta for Developers → click "Create App" → choose "Other" → "Business" → give it any name (e.g. ReelForge) and create.',
-                    path: 'Meta Developers → My Apps → Create App → Other → Business',
+                    bn: 'Meta for Developers-এ "Create App" → "Business" সিলেক্ট করে অ্যাপ তৈরি করুন।',
+                    en: 'Open Meta for Developers → "Create App" → "Business" → create your app.',
+                    path: 'Meta Developers → My Apps → Create App',
                     linkUrl: 'https://developers.facebook.com/apps/create/',
-                    linkLabelBn: 'Meta অ্যাপ তৈরি করুন ↗',
+                    linkLabelBn: 'Meta অ্যাপ তৈরি ↗',
                     linkLabelEn: 'Create Meta App ↗',
                   },
                   {
-                    bn: 'অ্যাপের ভেতর "Facebook Login for Business"-এর পাশে Set up ক্লিক করুন → বাম মেনুতে Settings-এ গিয়ে "Valid OAuth Redirect URIs" ঘরে নিচের লিংকটি হুবহু পেস্ট করে Save Changes দিন:',
-                    en: 'Add "Facebook Login for Business" → go to its Settings → paste this exact URL into "Valid OAuth Redirect URIs" and click Save Changes:',
-                    path: 'App Dashboard → Facebook Login for Business → Settings → Valid OAuth Redirect URIs',
-                    copyText: rUri,
+                    bn: 'Facebook Login for Business → Settings → "Valid OAuth Redirect URIs" ঘরে উপরের লিংকটি হুবহু বসিয়ে Save করুন।',
+                    en: 'Facebook Login for Business → Settings → paste the Redirect URI above into "Valid OAuth Redirect URIs".',
+                    path: 'Facebook Login → Settings → Valid OAuth Redirect URIs',
                   },
                   {
-                    bn: 'বাম মেনু থেকে App Settings → Basic-এ যান। উপরে থাকা App ID এবং App Secret (Show ক্লিক করলে দেখাবে) কপি করুন।',
-                    en: 'Go to App Settings → Basic in the left sidebar. Copy the App ID and App Secret (click Show).',
-                    path: 'Left Menu → App Settings → Basic → App ID & App Secret',
+                    bn: 'App Settings → Basic থেকে App ID ও App Secret কপি করে নিচে বসিয়ে সেভ করুন।',
+                    en: 'Copy App ID & App Secret from App Settings → Basic and paste below.',
+                    path: 'App Settings → Basic → App ID & Secret',
                     linkUrl: 'https://developers.facebook.com/apps/',
-                    linkLabelBn: 'My Apps খুলুন ↗',
-                    linkLabelEn: 'Open My Apps ↗',
-                  },
-                  {
-                    bn: 'নিচের দুটি ঘরে App ID ও App Secret বসিয়ে "সেভ করে লগইনে যান →" ক্লিক করুন। Facebook লগইন করে পারমিশন দিলেই আপনার সব পেজ ও লিংক করা Instagram চলে আসবে!',
-                    en: 'Paste App ID & App Secret below and click "Save & Continue to Login →". Approve permissions and pick your Facebook Page (+ linked Instagram)!',
-                    path: 'ReelForge → Save & Login → Pick Your Page ✓',
+                    linkLabelBn: 'My Apps ↗',
+                    linkLabelEn: 'My Apps ↗',
                   },
                 ]
               : prov === 'instagram'
               ? [
                   {
-                    bn: 'আপনার Meta Developer অ্যাপটি খুলুন → ড্যাশবোর্ড থেকে "Instagram" প্রোডাক্টের পাশে Set up ক্লিক করুন → বাম মেনুতে "API setup with Instagram login"-এ যান।',
-                    en: 'Open your Meta Developer App → add the "Instagram" product → open "API setup with Instagram login" in the left menu.',
-                    path: 'Meta App → Add Product → Instagram → API setup with Instagram login',
+                    bn: 'Meta অ্যাপে "Instagram" প্রোডাক্ট → "API setup with Instagram login"-এ যান।',
+                    en: 'Open your Meta App → "Instagram" → "API setup with Instagram login".',
+                    path: 'Meta App → Instagram → API setup with Instagram login',
                     linkUrl: 'https://developers.facebook.com/apps/',
-                    linkLabelBn: 'Meta অ্যাপ খুলুন ↗',
-                    linkLabelEn: 'Open Meta App ↗',
+                    linkLabelBn: 'Meta Apps ↗',
+                    linkLabelEn: 'Meta Apps ↗',
                   },
                   {
-                    bn: 'নিচে "Set up Instagram business login"-এ ক্লিক করুন → OAuth Redirect URIs ঘরে নিচের লিংকটি হুবহু বসিয়ে Save করুন (এতে Facebook পেজ ছাড়াই সরাসরি Instagram-এ লগইন হবে!):',
-                    en: 'Click "Set up Instagram business login" → paste this exact URL into OAuth Redirect URIs and Save (logs straight into Instagram without needing a Facebook Page!):',
-                    path: 'Instagram → API setup with Instagram login → OAuth Redirect URIs',
-                    copyText: rUri,
-                  },
-                  {
-                    bn: 'একই পেজের উপরে থাকা "Instagram App ID" এবং "Instagram App Secret" কপি করুন *(সতর্কতা: এটি Facebook App ID থেকে আলাদা — Instagram পেজের ভেতরেরটাই নিতে হবে!)*।',
-                    en: 'Copy the "Instagram App ID" and "Instagram App Secret" shown at the top of that exact Instagram page (note: separate from Facebook App ID!).',
-                    path: 'Instagram → API setup with Instagram login → Instagram App ID & Secret',
-                  },
-                  {
-                    bn: 'নিচের দুটি ঘরে Instagram App ID ও Secret বসিয়ে "সেভ করে লগইনে যান →" ক্লিক করুন — সরাসরি instagram.com লগইন স্ক্রিন খুলবে! *(অ্যাকাউন্টটি Professional/Creator হতে হবে)*।',
-                    en: 'Paste Instagram App ID & Secret below and click "Save & Continue to Login →" — instagram.com login opens directly! (Make sure your IG is Professional/Creator).',
-                    path: 'ReelForge → Save → Instagram.com Login → Allow ✓',
+                    bn: 'OAuth Redirect URIs ঘরে উপরের লিংকটি হুবহু বসিয়ে Save করুন এবং ওই পেজের Instagram App ID ও Secret বসান।',
+                    en: 'Paste the Redirect URI above into Instagram OAuth Redirect URIs, then copy the Instagram App ID & Secret.',
+                    path: 'Instagram Login → OAuth Redirect URIs',
                   },
                 ]
               : prov === 'youtube'
               ? [
                   {
-                    bn: 'Google Cloud Console-এ একটি ফ্রি প্রজেক্ট সিলেক্ট করে "YouTube Data API v3"-এর নীল "Enable" বাটনে ক্লিক করুন।',
-                    en: 'Select (or create) a free project in Google Cloud Console and click the blue "Enable" button on YouTube Data API v3.',
-                    path: 'APIs & Services → Library → YouTube Data API v3 → Enable',
-                    linkUrl: 'https://console.cloud.google.com/apis/library/youtube.googleapis.com',
-                    linkLabelBn: 'YouTube API চালু করুন ↗',
-                    linkLabelEn: 'Enable YouTube API ↗',
-                  },
-                  {
-                    bn: 'OAuth Consent Screen → Audience পেজে গিয়ে External সিলেক্ট করুন এবং "Test users"-এর নিচে "+ Add Users" চেপে আপনার নিজের YouTube চ্যানেলের Gmail অ্যাড্রেস যোগ করে Save করুন।',
-                    en: 'Open OAuth Consent Screen → Audience → choose External → under "Test users" click "+ Add Users" and add your YouTube channel Gmail.',
-                    path: 'APIs & Services → OAuth consent screen → Audience → Test users',
-                    linkUrl: 'https://console.cloud.google.com/apis/credentials/consent',
-                    linkLabelBn: 'OAuth স্ক্রিন খুলুন ↗',
-                    linkLabelEn: 'Open OAuth Screen ↗',
-                  },
-                  {
-                    bn: 'Credentials পেজে "+ Create Credentials" → "OAuth client ID" → Application type: "Web application" বেছে নিন → "Authorized redirect URIs"-এ নিচের লিংকটি বসিয়ে Create দিন:',
-                    en: 'Go to Credentials → "+ Create Credentials" → "OAuth client ID" → "Web application" → add this exact URL under "Authorized redirect URIs" and click Create:',
-                    path: 'Credentials → Create OAuth Client ID (Web) → Authorized redirect URIs',
+                    bn: 'Google Cloud Console-এ "YouTube Data API v3" Enable করুন এবং OAuth Consent Screen → Test Users-এ নিজের Gmail যোগ করুন।',
+                    en: 'Enable "YouTube Data API v3" in Google Cloud Console and add your Gmail under OAuth Consent Screen → Test Users.',
+                    path: 'Google Cloud → YouTube Data API v3 + Test Users',
                     linkUrl: 'https://console.cloud.google.com/apis/credentials',
-                    linkLabelBn: 'OAuth Client বানান ↗',
-                    linkLabelEn: 'Create OAuth Client ↗',
-                    copyText: rUri,
+                    linkLabelBn: 'Google Credentials ↗',
+                    linkLabelEn: 'Google Credentials ↗',
                   },
                   {
-                    bn: 'তৈরি হওয়া Client ID ও Client Secret নিচের দুটি ঘরে বসিয়ে "সেভ করে লগইনে যান →" ক্লিক করে Google অনুমতি (Allow) দিন — ব্যস, চ্যানেল কানেক্ট!',
-                    en: 'Copy the Client ID & Client Secret into the 2 boxes below and click "Save & Continue to Login →" to authorize your YouTube channel!',
-                    path: 'ReelForge → Save & Login → Allow Google ✓',
+                    bn: 'Create Credentials → OAuth Client ID (Web) → Authorized redirect URIs-এ উপরের লিংকটি বসিয়ে Create দিন।',
+                    en: 'Create OAuth Client ID (Web) → paste the Redirect URI above under Authorized redirect URIs.',
+                    path: 'Credentials → OAuth Client ID (Web) → Redirect URI',
                   },
                 ]
               : [
                   {
-                    bn: 'TikTok for Developers-এ লগইন করে "Manage Apps" → "Connect an app" ক্লিক করে একটি নতুন অ্যাপ তৈরি করুন।',
-                    en: 'Sign in to TikTok for Developers → click "Manage Apps" → "Connect an app" to create your app.',
-                    path: 'TikTok Developers → Manage Apps → Connect an app',
+                    bn: 'TikTok for Developers → Create App → Login Kit ও Content Posting API যোগ করুন।',
+                    en: 'TikTok Developers → Create App → add Login Kit & Content Posting API.',
+                    path: 'TikTok Developers → Login Kit + Content Posting',
                     linkUrl: 'https://developers.tiktok.com/apps/',
-                    linkLabelBn: 'TikTok Apps খুলুন ↗',
-                    linkLabelEn: 'Open TikTok Apps ↗',
+                    linkLabelBn: 'TikTok Apps ↗',
+                    linkLabelEn: 'TikTok Apps ↗',
                   },
                   {
-                    bn: 'অ্যাপের Products সেকশনে "Login Kit" এবং "Content Posting API" অ্যাড করুন এবং স্কোপ হিসেবে user.info.basic, video.upload, video.publish চালু রাখুন।',
-                    en: 'Under Products, add "Login Kit" and "Content Posting API", and enable scopes: user.info.basic, video.upload, video.publish.',
-                    path: 'App Settings → Products → Login Kit + Content Posting API',
-                    copyText: 'user.info.basic, video.upload, video.publish',
-                  },
-                  {
-                    bn: 'Login Kit → Web → Redirect URI বক্সে নিচের লিংকটি হুবহু পেস্ট করে Save করুন:',
-                    en: 'Under Login Kit → Web → Redirect URI, paste this exact URL and Save:',
+                    bn: 'Login Kit → Web → Redirect URI বক্সে উপরের লিংকটি হুবহু বসিয়ে Save করুন।',
+                    en: 'Under Login Kit → Web → Redirect URI, paste the Redirect URI above and Save.',
                     path: 'Login Kit → Web → Redirect URI',
-                    copyText: rUri,
-                  },
-                  {
-                    bn: 'অ্যাপ পেজের উপরে থাকা Client Key ও Client Secret নিচের দুটি ঘরে বসিয়ে "সেভ করে লগইনে যান →" ক্লিক করুন!',
-                    en: 'Copy Client Key & Client Secret from the top of your TikTok app page, paste below, and click "Save & Continue to Login →"!',
-                    path: 'ReelForge → Save & Login → Allow TikTok ✓',
                   },
                 ];
 
           return (
             <div className="space-y-4">
-              {/* 3-Step Visual Journey Bar */}
-              <div className="grid grid-cols-3 gap-2 rounded-2xl border border-slate-800 bg-[#0A0D14] p-3 text-center text-[11px]">
-                <div className="rounded-xl border border-slate-800 bg-[#10141F] px-2 py-2 font-bold text-slate-300">
-                  {langUI === 'bn' ? '১. ফ্রি অ্যাপ তৈরি' : '1. Create Free App'}
-                </div>
-                <div className="rounded-xl border border-[#C8FF00]/40 bg-[#C8FF00]/10 px-2 py-2 font-extrabold text-[#C8FF00]">
-                  {langUI === 'bn' ? '২. ID ও Secret সেভ' : '2. Save ID & Secret'}
-                </div>
-                <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-2 py-2 font-extrabold text-emerald-400">
-                  {langUI === 'bn' ? '৩. আজীবন ১-ক্লিক লগইন' : '3. 1-Click Login Forever'}
-                </div>
+              {/* Simple 2-Tab Mode Switcher: Use Saved App | + Add New Developer App */}
+              <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-slate-800 bg-[#0A0D14] p-1">
+                <button
+                  type="button"
+                  onClick={() => setOauthSetupModal({ ...oauthSetupModal, mode: 'saved' })}
+                  className={`rounded-lg py-2 text-xs font-extrabold transition cursor-pointer ${
+                    curMode === 'saved' ? 'bg-[#C8FF00] text-slate-950' : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {langUI === 'bn' ? `সেভ করা অ্যাপস (${provApps.length})` : `Saved Developer Apps (${provApps.length})`}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setOauthSetupModal({ ...oauthSetupModal, mode: 'new_app' })}
+                  className={`rounded-lg py-2 text-xs font-extrabold transition cursor-pointer ${
+                    curMode === 'new_app' ? 'bg-[#C8FF00] text-slate-950' : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {langUI === 'bn' ? '+ নতুন অ্যাপ (আলাদা ID/Secret)' : '+ Add New App (Different ID/Secret)'}
+                </button>
               </div>
 
-              {/* Numbered Click-by-Click Walkthrough */}
-              <div className="space-y-2.5">
-                {steps.map((st, idx) => (
-                  <div key={idx} className="flex gap-3 rounded-2xl border border-slate-800 bg-[#0A0D14] p-3.5">
-                    <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#C8FF00] font-mono text-xs font-extrabold text-slate-950">
-                      {idx + 1}
+              {curMode === 'saved' ? (
+                <div className="space-y-2.5">
+                  {provApps.length === 0 ? (
+                    <div className="rounded-2xl border border-dashed border-slate-800 bg-[#0A0D14] p-6 text-center space-y-2">
+                      <p className="text-xs text-slate-400">
+                        {langUI === 'bn'
+                          ? 'এখনো কোনো ডেভেলপার অ্যাপ সেভ করা নেই — "+ নতুন অ্যাপ" ট্যাবে গিয়ে ১ বার App ID ও Secret যোগ করুন।'
+                          : 'No Developer Apps saved yet — switch to "+ Add New App" to add your App ID & Secret.'}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setOauthSetupModal({ ...oauthSetupModal, mode: 'new_app' })}
+                        className="rounded-xl bg-[#C8FF00] px-4 py-2 text-xs font-extrabold text-slate-950 cursor-pointer"
+                      >
+                        {langUI === 'bn' ? '+ নতুন অ্যাপ যোগ করুন' : '+ Add New App'}
+                      </button>
                     </div>
-                    <div className="min-w-0 flex-1 space-y-2">
-                      <p className="text-xs leading-relaxed text-slate-200">{langUI === 'bn' ? st.bn : st.en}</p>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="rounded-md border border-slate-800 bg-[#10141F] px-2 py-0.5 font-mono text-[10px] text-slate-400">
-                          {st.path}
-                        </span>
-                        {st.linkUrl && (
-                          <a
-                            href={st.linkUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/10 px-2.5 py-0.5 text-[11px] font-bold text-sky-400 hover:bg-sky-500/20"
-                          >
-                            {langUI === 'bn' ? st.linkLabelBn : st.linkLabelEn}
-                          </a>
-                        )}
-                      </div>
-                      {st.copyText && (
-                        <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-[#080B12] px-3 py-2">
-                          <span className="truncate font-mono text-[11px] text-[#C8FF00]">{st.copyText}</span>
+                  ) : (
+                    provApps.map((app) => (
+                      <div
+                        key={app.id}
+                        className="flex items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-[#0A0D14] px-4 py-3"
+                      >
+                        <div className="min-w-0">
+                          <div className="truncate text-xs font-extrabold text-white">{app.label}</div>
+                          <div className="font-mono text-[10.5px] text-slate-400">ID: {app.client_id_masked}</div>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1.5">
                           <button
                             type="button"
-                            onClick={() => {
-                              navigator.clipboard?.writeText(st.copyText!);
-                              swal.toast(langUI === 'bn' ? 'কপি হয়েছে ✓' : 'Copied ✓', 'success');
-                            }}
-                            className="shrink-0 rounded-lg bg-slate-800 px-2.5 py-1 text-[10px] font-bold text-white hover:text-[#C8FF00] cursor-pointer"
+                            disabled={!!connectingProvider}
+                            onClick={() => handleOneClickSocialLogin(prov, app.id)}
+                            className="inline-flex items-center gap-1.5 rounded-xl bg-[#C8FF00] px-3.5 py-2 text-xs font-extrabold text-slate-950 hover:bg-[#d8ff40] cursor-pointer"
                           >
-                            Copy
+                            {connectingProvider === prov && <Loader2 className="h-3 w-3 animate-spin" />}
+                            {langUI === 'bn' ? 'এই অ্যাপ দিয়ে লগইন →' : 'Login with App →'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const ok = await swal.confirm({
+                                title: langUI === 'bn' ? `'${app.label}' ডিলিট করবেন?` : `Delete '${app.label}'?`,
+                                text: langUI === 'bn' ? 'এই অ্যাপ ক্রেডেনশিয়াল গ্লোবাল ভল্ট থেকে মুছে যাবে।' : 'Removes this saved Developer App.',
+                                variant: 'danger',
+                                confirmText: langUI === 'bn' ? 'ডিলিট' : 'Delete',
+                              });
+                              if (!ok) return;
+                              await api.deleteOAuthApp(app.id);
+                              await loadSocialVault();
+                              swal.toast(langUI === 'bn' ? 'অ্যাপ মুছে ফেলা হয়েছে' : 'App removed', 'info');
+                            }}
+                            className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-2 text-rose-400 hover:bg-rose-500/20 cursor-pointer"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
                           </button>
                         </div>
-                      )}
+                      </div>
+                    ))
+                  )}
+                </div>
+              ) : (
+                <div className="space-y-3.5">
+                  {/* Compact Redirect URI Copy Strip */}
+                  <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-[#0A0D14] px-3.5 py-2.5">
+                    <div className="min-w-0">
+                      <div className="text-[10px] font-bold uppercase text-slate-400">
+                        {langUI === 'bn' ? 'Redirect URI (অ্যাপে বসান)' : 'Redirect URI (Paste in Developer App)'}
+                      </div>
+                      <div className="truncate font-mono text-[11px] font-bold text-[#C8FF00]">{rUri}</div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(rUri);
+                        swal.toast(langUI === 'bn' ? 'কপি হয়েছে ✓' : 'Copied ✓', 'success');
+                      }}
+                      className="shrink-0 rounded-lg bg-slate-800 px-3 py-1.5 text-[11px] font-bold text-white hover:text-[#C8FF00] cursor-pointer"
+                    >
+                      Copy
+                    </button>
+                  </div>
+
+                  {/* Clean 3-Field Form: App Label + App ID + App Secret */}
+                  <div className="space-y-3 rounded-2xl border border-[#C8FF00]/30 bg-[#0A0D14] p-4">
+                    <div>
+                      <label className="mb-1 block text-xs font-bold text-white">
+                        {langUI === 'bn' ? 'অ্যাপের নাম (যাতে সহজে চেনা যায়)' : 'App Nickname (Easy to recognize)'}
+                      </label>
+                      <input
+                        type="text"
+                        autoComplete="off"
+                        value={oauthAppLabelInput}
+                        onChange={(e) => setOauthAppLabelInput(e.target.value)}
+                        placeholder={
+                          prov === 'meta'
+                            ? 'e.g. Brand B Meta App'
+                            : prov === 'youtube'
+                            ? 'e.g. Client B Google App'
+                            : 'e.g. Brand B App'
+                        }
+                        className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3.5 py-2 text-xs text-white focus:border-[#C8FF00] focus:outline-none"
+                      />
+                    </div>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div>
+                        <label className="mb-1 block text-xs font-bold text-white">
+                          {prov === 'youtube'
+                            ? 'Google OAuth Client ID'
+                            : prov === 'meta'
+                            ? 'Facebook (Meta) App ID'
+                            : prov === 'instagram'
+                            ? 'Instagram App ID'
+                            : 'TikTok Client Key'}
+                        </label>
+                        <input
+                          type="text"
+                          autoComplete="off"
+                          spellCheck={false}
+                          data-lpignore="true"
+                          value={oauthAppIdInput}
+                          onChange={(e) => setOauthAppIdInput(e.target.value)}
+                          placeholder={prov === 'youtube' ? 'xxxx.apps.googleusercontent.com' : prov === 'tiktok' ? 'aw...' : 'e.g. 9284719204...'}
+                          className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3.5 py-2 font-mono text-xs text-white focus:border-[#C8FF00] focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-xs font-bold text-white">
+                          {prov === 'youtube'
+                            ? 'Google OAuth Client Secret'
+                            : prov === 'meta'
+                            ? 'Facebook (Meta) App Secret'
+                            : prov === 'instagram'
+                            ? 'Instagram App Secret'
+                            : 'TikTok Client Secret'}
+                        </label>
+                        <input
+                          type="text"
+                          autoComplete="off"
+                          spellCheck={false}
+                          data-lpignore="true"
+                          value={oauthAppSecInput}
+                          onChange={(e) => setOauthAppSecInput(e.target.value)}
+                          placeholder={prov === 'youtube' ? 'GOCSPX-...' : 'Paste App Secret...'}
+                          className="secret-mask-input w-full rounded-xl border border-slate-800 bg-[#080B12] px-3.5 py-2 font-mono text-xs text-white focus:border-[#C8FF00] focus:outline-none"
+                        />
+                      </div>
                     </div>
                   </div>
-                ))}
-              </div>
 
-              {/* Clean 2-Field Input Box */}
-              <div className="grid grid-cols-1 gap-3 rounded-2xl border border-[#C8FF00]/30 bg-[#0A0D14] p-4 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1.5 block text-xs font-bold text-white">
-                    {prov === 'youtube'
-                      ? 'Google OAuth Client ID'
-                      : prov === 'meta'
-                      ? 'Facebook (Meta) App ID'
-                      : prov === 'instagram'
-                      ? 'Instagram App ID'
-                      : 'TikTok Client Key'}
-                  </label>
-                  <input
-                    type="text"
-                    autoComplete="off"
-                    spellCheck={false}
-                    data-lpignore="true"
-                    value={oauthAppIdInput}
-                    onChange={(e) => setOauthAppIdInput(e.target.value)}
-                    placeholder={prov === 'youtube' ? 'xxxx.apps.googleusercontent.com' : prov === 'tiktok' ? 'aw...' : 'e.g. 9284719204...'}
-                    className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3.5 py-2.5 font-mono text-xs text-white focus:border-[#C8FF00] focus:outline-none"
-                  />
+                  {/* Collapsible Step-by-Step Guide (keeps modal super clean!) */}
+                  <button
+                    type="button"
+                    onClick={() => setShowOauthGuideSteps((v) => !v)}
+                    className="inline-flex items-center gap-1.5 text-[11px] font-bold text-sky-400 hover:underline cursor-pointer"
+                  >
+                    <BookOpen className="h-3.5 w-3.5" />
+                    {showOauthGuideSteps
+                      ? langUI === 'bn'
+                        ? 'স্টেপ-বাই-স্টেপ গাইড লুকান ▲'
+                        : 'Hide Step-by-Step Guide ▲'
+                      : langUI === 'bn'
+                      ? 'কীভাবে নতুন অ্যাপ বানাবেন? (গাইড দেখুন) ▼'
+                      : 'How to create a new Developer App? (Show Guide) ▼'}
+                  </button>
+
+                  {showOauthGuideSteps && (
+                    <div className="space-y-2">
+                      {steps.map((st, idx) => (
+                        <div key={idx} className="flex gap-2.5 rounded-xl border border-slate-800 bg-[#0A0D14] p-3">
+                          <div className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#C8FF00] font-mono text-[10px] font-extrabold text-slate-950">
+                            {idx + 1}
+                          </div>
+                          <div className="min-w-0 flex-1 space-y-1.5">
+                            <p className="text-[11.5px] leading-relaxed text-slate-200">{langUI === 'bn' ? st.bn : st.en}</p>
+                            {st.linkUrl && (
+                              <a
+                                href={st.linkUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/10 px-2 py-0.5 text-[10.5px] font-bold text-sky-400 hover:bg-sky-500/20"
+                              >
+                                {langUI === 'bn' ? st.linkLabelBn : st.linkLabelEn}
+                              </a>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
-                <div>
-                  <label className="mb-1.5 block text-xs font-bold text-white">
-                    {prov === 'youtube'
-                      ? 'Google OAuth Client Secret'
-                      : prov === 'meta'
-                      ? 'Facebook (Meta) App Secret'
-                      : prov === 'instagram'
-                      ? 'Instagram App Secret'
-                      : 'TikTok Client Secret'}
-                  </label>
-                  <input
-                    type="text"
-                    autoComplete="off"
-                    spellCheck={false}
-                    data-lpignore="true"
-                    value={oauthAppSecInput}
-                    onChange={(e) => setOauthAppSecInput(e.target.value)}
-                    placeholder={prov === 'youtube' ? 'GOCSPX-...' : 'Paste App Secret...'}
-                    className="secret-mask-input w-full rounded-xl border border-slate-800 bg-[#080B12] px-3.5 py-2.5 font-mono text-xs text-white focus:border-[#C8FF00] focus:outline-none"
-                  />
-                </div>
-              </div>
+              )}
             </div>
           );
         })()}
