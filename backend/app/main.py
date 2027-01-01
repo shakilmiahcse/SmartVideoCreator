@@ -2034,6 +2034,7 @@ async def youtube_oauth_callback(
 
             ch_title = "YouTube Channel"
             ch_id = ""
+            ch_avatar = ""
             ch_r = await client.get(
                 "https://www.googleapis.com/youtube/v3/channels",
                 params={"part": "snippet", "mine": "true"},
@@ -2043,7 +2044,9 @@ async def youtube_oauth_callback(
                 items = ch_r.json().get("items") or []
                 if items:
                     ch_id = str(items[0].get("id") or "")
-                    ch_title = items[0].get("snippet", {}).get("title") or ch_title
+                    sn_yt = items[0].get("snippet") or {}
+                    ch_title = sn_yt.get("title") or ch_title
+                    ch_avatar = ((sn_yt.get("thumbnails") or {}).get("default") or {}).get("url") or ""
 
             yt_creds = {
                 "youtube_client_id": cid,
@@ -2052,7 +2055,7 @@ async def youtube_oauth_callback(
                 "youtube_channel_title": ch_title,
             }
             update_settings(yt_creds, user_id=uid)
-            upsert_social_account(uid, "youtube", ch_id or ch_title, ch_title, yt_creds, workspace_id=ws_id, auto_assign=bool(ws_id))
+            upsert_social_account(uid, "youtube", ch_id or ch_title, ch_title, yt_creds, workspace_id=ws_id, auto_assign=bool(ws_id), avatar=ch_avatar)
             return RedirectResponse(url=f"/?tab=settings&yt_oauth=ok&channel={quote(ch_title)}")
     except Exception as exc:
         return RedirectResponse(url=f"/?tab=settings&yt_oauth=error&msg={quote(str(exc)[:140])}")
@@ -2193,6 +2196,7 @@ async def meta_oauth_callback(
                             "facebook_page_access_token": pg_c["access_token"],
                         },
                         auto_assign=False,
+                        avatar=pg_c.get("picture") or "",
                     )
                     if pg_c["ig_id"]:
                         ig_lbl = f"@{pg_c['ig_username']}" if pg_c["ig_username"] else f"IG {pg_c['ig_id']}"
@@ -2208,6 +2212,7 @@ async def meta_oauth_callback(
                                 "instagram_auth_type": "fb_login",
                             },
                             auto_assign=False,
+                            avatar=pg_c.get("ig_picture") or pg_c.get("picture") or "",
                         )
 
             # Save full list for Page Picker modal & auto-activate if only 1 page exists
@@ -2640,55 +2645,130 @@ async def api_delete_oauth_app(
     return delete_oauth_app(user["id"], app_id)
 
 
-# ---------------- AI SETUP & MISTAKE ASSISTANT (USES CONNECTED AI MODEL) ---------------- #
+# ---------------- AI SETUP & MISTAKE ASSISTANT (USES CONNECTED AI MODEL + LIVE AUDIT) ---------------- #
 @app.post("/api/ai/assist-error")
 async def api_ai_assist_error(
+    request: Request,
     payload: Dict[str, Any],
     user: Dict[str, Any] = Depends(require_approved_user),
 ) -> Dict[str, Any]:
     """
-    Uses the user's connected AI model (Gemini/OpenRouter/Claude/etc.) to assess setup mistakes,
-    OAuth/API errors, or publishing issues and return clear, non-technical fix steps in EN or বাংলা.
+    Live Smart AI Assistant that audits the user's real workspace setup (connected channels,
+    AI keys, Telegram, recent publish/render errors) and answers any troubleshooting question
+    or diagnoses mistakes directly in EN or বাংলা using the user's connected AI model.
     """
     from app.services.llm_service import call_llm_json
 
+    ws_id = _get_workspace_id(request, user)
     settings = get_all_settings(raw=True, user_id=user["id"])
+    vault = list_safe_social_vault(user["id"], ws_id)
+
+    # Pull live snapshot of current brand's connected state & latest error (if any) — zero secrets sent to LLM!
+    conn = get_connection()
+    recent_err_rows = conn.execute(
+        """
+        SELECT id, title, status, publish_result_json FROM reels
+        WHERE user_id = ? AND workspace_id = ?
+        ORDER BY id DESC LIMIT 6
+        """,
+        (user["id"], ws_id),
+    ).fetchall()
+    conn.close()
+
+    recent_issues: List[str] = []
+    for r in recent_err_rows:
+        if r["status"] == "failed":
+            recent_issues.append(f"Reel #{r['id']} failed rendering")
+        try:
+            pr = json.loads(r["publish_result_json"] or "{}")
+            errs = pr.get("errors") or {}
+            if isinstance(errs, dict) and errs:
+                for ch, em in list(errs.items())[:2]:
+                    recent_issues.append(f"Reel #{r['id']} {ch}: {str(em)[:90]}")
+        except Exception:
+            pass
+
+    live_snapshot = {
+        "brand_name": settings.get("brand_name") or "",
+        "connected_social_channels": [
+            f"{a['platform']}:{a['name']}" for a in vault.get("accounts", []) if a["id"] in (vault.get("assigned") or {}).values()
+        ],
+        "saved_global_accounts_count": len(vault.get("accounts", [])),
+        "saved_oauth_apps": [f"{a['provider']}:{a['label']}" for a in vault.get("oauth_apps", [])],
+        "telegram_connected": bool((settings.get("telegram_bot_token") or "").strip()),
+        "redirect_base": _build_public_origin(request),
+        "recent_issues": recent_issues[:4],
+    }
+
     error_msg = str(payload.get("error_message") or "").strip()[:500]
-    context = str(payload.get("context") or "Social / API setup").strip()[:200]
+    question = str(payload.get("question") or "").strip()[:500]
+    context = str(payload.get("context") or "Live workspace setup check").strip()[:200]
     provider = str(payload.get("provider") or "").strip()[:40]
     lang = "bn" if str(payload.get("language") or "en").strip().lower() == "bn" else "en"
-    lang_name = "natural easy Bengali (বাংলা)" if lang == "bn" else "plain simple English"
+    lang_name = "natural friendly Bangladeshi Bangla (বাংলা)" if lang == "bn" else "crisp plain English"
 
     sys_p = (
-        f"You are a friendly, non-technical setup coach inside a social media video studio. "
-        f"Reply ONLY in {lang_name}. Diagnose the exact user mistake clearly without scary jargon, "
-        "and give 2-3 short actionable steps to fix it right now. Return strict compact JSON."
+        f"You are an intelligent, concise Setup & Troubleshooting Coach inside a multi-brand video creator studio. "
+        f"Reply ONLY in {lang_name}. Use the provided Live Workspace Snapshot to give exact, personalized, zero-fluff help "
+        "(never give generic filler!). Return strict compact JSON."
     )
     usr_p = (
-        f"Provider: {provider or 'General'}\n"
+        f"Live Workspace Snapshot: {json.dumps(live_snapshot, ensure_ascii=False)}\n"
+        f"Provider Focus: {provider or 'All'}\n"
         f"Context: {context}\n"
-        f"Error/Issue: {error_msg or 'User asked to verify their setup'}\n"
-        'Return strictly JSON: {"what_went_wrong":"1 clear sentence","fix_steps":["step 1","step 2","step 3"],"quick_tip":"1 short tip"}'
+        f"User Question / Error: {question or error_msg or 'Audit my current setup and tell me if anything is missing or wrong'}\n"
+        'Return strictly JSON: {"health_status":"good"|"warning"|"error","what_went_wrong":"1 sharp personalized diagnosis","fix_steps":["actionable step 1","actionable step 2","actionable step 3"],"quick_tip":"1 short smart pro-tip"}'
     )
-    parsed, engine_used = await call_llm_json(settings, sys_p, usr_p, max_tokens=500, agent_role="analytics")
+    parsed, engine_used = await call_llm_json(settings, sys_p, usr_p, max_tokens=600, agent_role="analytics")
 
     if isinstance(parsed, dict) and parsed.get("what_went_wrong"):
         return {
             "ok": True,
             "engine": engine_used,
             "ai_powered": "local" not in (engine_used or "").lower(),
+            "health_status": str(parsed.get("health_status") or ("error" if error_msg else "good")),
             "what_went_wrong": str(parsed.get("what_went_wrong") or ""),
             "fix_steps": [str(s) for s in (parsed.get("fix_steps") or [])[:4] if str(s).strip()],
             "quick_tip": str(parsed.get("quick_tip") or ""),
+            "snapshot": live_snapshot,
         }
 
     # Instant smart rule-based fallback if no cloud AI key is active or quota hit
-    low = error_msg.lower()
+    low = (error_msg + " " + question).lower()
+    if not error_msg and not question:
+        missing = [p for p in ("facebook", "instagram", "youtube", "tiktok") if not (vault.get("assigned") or {}).get(p)]
+        return {
+            "ok": True,
+            "engine": "smart_audit",
+            "ai_powered": False,
+            "health_status": "warning" if (missing or recent_issues) else "good",
+            "what_went_wrong": (
+                f"এই ব্র্যান্ডে {4 - len(missing)}/৪টি সোশ্যাল চ্যানেল কানেক্ট আছে" + (f" ({', '.join(missing)} বাকি)।" if missing else " — সব রেডি!")
+                if lang == "bn"
+                else f"{4 - len(missing)}/4 social channels linked to this brand" + (f" (missing: {', '.join(missing)})." if missing else " — all set!")
+            ),
+            "fix_steps": (
+                [
+                    *(recent_issues[:2]),
+                    "যেকোনো কার্ডে Manage Accounts বা Continue চাপলেই ১ ক্লিকে চ্যানেল কানেক্ট বা সুইচ করতে পারবেন।",
+                    "আলাদা ক্লায়েন্টের জন্য Apps ট্যাব থেকে ভিন্ন Developer App ID/Secret যোগ করুন।",
+                ]
+                if lang == "bn"
+                else [
+                    *(recent_issues[:2]),
+                    "Click Continue or Manage Accounts on any card to link/switch pages or channels in 1 click.",
+                    "Use the '+ New App' tab inside any card's modal if a brand uses a separate Developer App ID/Secret.",
+                ]
+            ),
+            "quick_tip": "টেলিগ্রাম রিমোট চালু থাকলে ফোন থেকেই ১-ট্যাপে অ্যাপ্রুভ ও এরর অ্যালার্ট পাবেন।" if lang == "bn" else "Keep Telegram Remote connected for 1-tap phone approvals and instant alerts.",
+            "snapshot": live_snapshot,
+        }
     if "redirect_uri" in low or "uri" in low:
         return {
             "ok": True,
             "engine": "smart_diagnostics",
             "ai_powered": False,
+            "health_status": "error",
             "what_went_wrong": (
                 "Developer Portal-এ বসানো Redirect URI-টির সাথে এই অ্যাপের Callback লিংক হুবহু মিলছে না।"
                 if lang == "bn"
@@ -2696,65 +2776,45 @@ async def api_ai_assist_error(
             ),
             "fix_steps": (
                 [
-                    "এখানকার Redirect URI-টি Copy বাটনে চাপ দিয়ে হুবহু কপি করুন (শেষে কোনো স্পেস বা বাড়তি `/` রাখবেন না)।",
-                    "আপনার Meta / Google / TikTok Developer App-এর OAuth Redirect URI বক্সে পেস্ট করে Save করুন।",
-                    "আবার ফিরে এসে ১-ক্লিক লগইন বাটনে ক্লিক করুন।",
+                    "মডালের Copy বাটন দিয়ে Redirect URI হুবহু কপি করুন (শেষে কোনো স্পেস বা বাড়তি `/` রাখবেন না)।",
+                    "Meta / Google / TikTok Developer App-এর OAuth Redirect URI বক্সে পেস্ট করে Save করুন।",
+                    "ফিরে এসে আবার লগইন বাটনে ক্লিক করুন।",
                 ]
                 if lang == "bn"
                 else [
-                    "Copy the exact Redirect URI shown in the popup (no extra spaces or trailing slash).",
-                    "Paste it into your Meta / Google / TikTok Developer App OAuth Redirect URI field and click Save.",
-                    "Return here and click Continue again.",
+                    "Copy the exact Redirect URI using the Copy button (no extra spaces or trailing slash).",
+                    "Paste it into your Developer App OAuth Redirect URI box and Save.",
+                    "Return here and retry login.",
                 ]
             ),
             "quick_tip": "https:// এবং ডোমেইন নাম হুবহু মিলতে হবে।" if lang == "bn" else "Ensure https:// and domain match exactly.",
-        }
-    if "access_denied" in low or "test user" in low or "403" in low:
-        return {
-            "ok": True,
-            "engine": "smart_diagnostics",
-            "ai_powered": False,
-            "what_went_wrong": (
-                "আপনার অ্যাপটি Testing মোডে আছে এবং আপনার ইমেইল/অ্যাকাউন্ট Test User হিসেবে যোগ করা নেই।"
-                if lang == "bn"
-                else "Your Developer App is still in Testing mode and your account is not added as a Test User."
-            ),
-            "fix_steps": (
-                [
-                    "Google Cloud Console (বা Meta App) → Audience / Roles → Test Users-এ আপনার নিজের ইমেইল/অ্যাকাউন্ট যোগ করুন।",
-                    "লগইন পপআপে সব পারমিশন টিক মার্ক দিয়ে Allow করুন।",
-                ]
-                if lang == "bn"
-                else [
-                    "Add your own Gmail/account under Test Users in Google Cloud Console (or App Roles in Meta Developers).",
-                    "Retry login and approve all requested permissions.",
-                ]
-            ),
-            "quick_tip": "Test User যোগ করার ১ মিনিট পর আবার চেষ্টা করুন।" if lang == "bn" else "Retry 1 minute after adding your Test User.",
+            "snapshot": live_snapshot,
         }
     return {
         "ok": True,
         "engine": "smart_diagnostics",
         "ai_powered": False,
+        "health_status": "warning",
         "what_went_wrong": (
-            f"কানেকশনে একটি ত্রুটি ধরা পড়েছে: {error_msg or 'ভুল App ID/Secret বা অসম্পূর্ণ পারমিশন'}।"
+            f"সমস্যা শনাক্ত হয়েছে: {error_msg or question}"
             if lang == "bn"
-            else f"Connection issue detected: {error_msg or 'Invalid App ID/Secret or missing permission'}."
+            else f"Issue analyzed: {error_msg or question}"
         ),
         "fix_steps": (
             [
-                "App ID এবং App Secret ঠিক জায়গায় বসানো আছে কি না চেক করুন (আগে-পরে স্পেস যেন না থাকে)।",
+                "App ID এবং App Secret ঠিক জায়গায় বসানো আছে কি না চেক করুন।",
                 "Developer Portal-এ Redirect URI হুবহু সেভ করা আছে কি না নিশ্চিত করুন।",
-                "প্রয়োজনে গাইড বাটন দেখে পারমিশনগুলো অন করে আবার চেষ্টা করুন।",
+                "Google/Meta অ্যাপ Testing মোডে থাকলে নিজের অ্যাকাউন্টকে Test User হিসেবে যোগ করুন।",
             ]
             if lang == "bn"
             else [
-                "Double-check that App ID and App Secret are pasted into the right fields with no extra spaces.",
-                "Confirm the exact Redirect URI is saved inside your Developer Portal.",
-                "Open the Guide button to verify required permissions and retry.",
+                "Verify App ID and App Secret are in the right fields without spaces.",
+                "Ensure the exact Redirect URI is saved in your Developer Portal.",
+                "If your Developer App is in Testing mode, add your account as a Test User.",
             ]
         ),
-        "quick_tip": "ভুল এড়াতে Copy বাটন ব্যবহার করুন।" if lang == "bn" else "Use the Copy button to avoid typos.",
+        "quick_tip": "কোনো ফ্রি/পেইড AI Key কানেক্ট থাকলে আরও গভীর কাস্টম সমাধান পাবেন।" if lang == "bn" else "Connect an AI model key for deeper live troubleshooting.",
+        "snapshot": live_snapshot,
     }
 
 

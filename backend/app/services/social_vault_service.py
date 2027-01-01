@@ -55,38 +55,65 @@ def get_global_social_accounts(settings: Dict[str, str]) -> List[Dict[str, Any]]
     }
     now = utc_now()
 
-    def _maybe_seed(platform: str, ext_id: str, name: str, creds: Dict[str, str]) -> None:
+    def _maybe_seed(platform: str, ext_id: str, name: str, creds: Dict[str, str], avatar: str = "") -> None:
         ext = str(ext_id or "").strip() or name.strip()
         if not ext:
             return
         if (platform, ext) in by_plat_ext:
+            if avatar and not by_plat_ext[(platform, ext)].get("avatar"):
+                by_plat_ext[(platform, ext)]["avatar"] = avatar
             return
         acc = {
             "id": _safe_id(platform, ext),
             "platform": platform,
             "external_id": ext,
             "name": (name or ext).strip()[:80],
+            "avatar": (avatar or "").strip(),
             "credentials": {k: str(v) for k, v in creds.items() if v is not None},
             "created_at": now,
         }
         accounts.append(acc)
         by_plat_ext[(platform, ext)] = acc
 
+    # Build quick lookup of cached Meta page & IG avatars so existing accounts automatically get their real logos!
+    cached_meta_pages = _parse_json_list(settings.get("meta_pages_cache_json") or "[]")
+    fb_pic_map: Dict[str, str] = {}
+    ig_pic_map: Dict[str, str] = {}
+    for pg in cached_meta_pages:
+        pid = str(pg.get("id") or "").strip()
+        if pid and pg.get("picture"):
+            fb_pic_map[pid] = str(pg.get("picture") or "")
+        ig_id = str(pg.get("ig_id") or "").strip()
+        if ig_id and (pg.get("ig_picture") or pg.get("picture")):
+            ig_pic_map[ig_id] = str(pg.get("ig_picture") or pg.get("picture") or "")
+
+    # Backfill avatars on already-stored accounts if missing
+    for acc in accounts:
+        if not acc.get("avatar"):
+            pl = str(acc.get("platform") or "")
+            ex = str(acc.get("external_id") or "")
+            if pl == "facebook":
+                acc["avatar"] = fb_pic_map.get(ex) or (f"https://graph.facebook.com/{ex}/picture?type=normal" if ex.isdigit() else "")
+            elif pl == "instagram" and ex in ig_pic_map:
+                acc["avatar"] = ig_pic_map[ex]
+
     # 1. Seed active legacy Facebook Page
     if (settings.get("facebook_page_access_token") or "").strip() and (settings.get("facebook_page_id") or "").strip():
+        pid = settings["facebook_page_id"]
         _maybe_seed(
             "facebook",
-            settings["facebook_page_id"],
-            settings.get("facebook_page_name") or f"Page {settings['facebook_page_id']}",
+            pid,
+            settings.get("facebook_page_name") or f"Page {pid}",
             {
-                "facebook_page_id": settings["facebook_page_id"],
+                "facebook_page_id": pid,
                 "facebook_page_name": settings.get("facebook_page_name") or "",
                 "facebook_page_access_token": settings["facebook_page_access_token"],
             },
+            avatar=fb_pic_map.get(pid) or (f"https://graph.facebook.com/{pid}/picture?type=normal" if pid.isdigit() else ""),
         )
 
     # 2. Seed all discovered Facebook Pages (and linked IG) from Meta OAuth cache so user can assign per-brand!
-    for pg in _parse_json_list(settings.get("meta_pages_cache_json") or "[]"):
+    for pg in cached_meta_pages:
         pid = str(pg.get("id") or "").strip()
         ptok = str(pg.get("access_token") or "").strip()
         pname = str(pg.get("name") or "").strip()
@@ -100,6 +127,7 @@ def get_global_social_accounts(settings: Dict[str, str]) -> List[Dict[str, Any]]
                     "facebook_page_name": pname,
                     "facebook_page_access_token": ptok,
                 },
+                avatar=str(pg.get("picture") or "") or (f"https://graph.facebook.com/{pid}/picture?type=normal" if pid.isdigit() else ""),
             )
             ig_id = str(pg.get("ig_id") or "").strip()
             ig_u = str(pg.get("ig_username") or "").strip()
@@ -114,21 +142,24 @@ def get_global_social_accounts(settings: Dict[str, str]) -> List[Dict[str, Any]]
                         "meta_access_token": ptok,
                         "instagram_auth_type": "fb_login",
                     },
+                    avatar=str(pg.get("ig_picture") or pg.get("picture") or ""),
                 )
 
     # 3. Seed active legacy Instagram
     if (settings.get("meta_access_token") or "").strip() and (settings.get("meta_ig_account_id") or "").strip():
         ig_u = (settings.get("instagram_username") or "").strip()
+        ig_ext = settings["meta_ig_account_id"]
         _maybe_seed(
             "instagram",
-            settings["meta_ig_account_id"],
-            f"@{ig_u.lstrip('@')}" if ig_u else f"IG {settings['meta_ig_account_id']}",
+            ig_ext,
+            f"@{ig_u.lstrip('@')}" if ig_u else f"IG {ig_ext}",
             {
-                "meta_ig_account_id": settings["meta_ig_account_id"],
-                "instagram_username": ig_u or settings["meta_ig_account_id"],
+                "meta_ig_account_id": ig_ext,
+                "instagram_username": ig_u or ig_ext,
                 "meta_access_token": settings["meta_access_token"],
                 "instagram_auth_type": settings.get("instagram_auth_type") or "fb_login",
             },
+            avatar=ig_pic_map.get(ig_ext, ""),
         )
 
     # 4. Seed active legacy YouTube OAuth
@@ -182,6 +213,7 @@ def upsert_social_account(
     credentials: Dict[str, str],
     workspace_id: Optional[int] = None,
     auto_assign: bool = True,
+    avatar: str = "",
 ) -> Dict[str, Any]:
     """Saves/updates an account in the Global Social Pool (preserving all other accounts of the same platform)."""
     if platform not in SOCIAL_PLATFORMS:
@@ -194,12 +226,15 @@ def upsert_social_account(
     ext = str(external_id or "").strip() or str(name or "").strip() or uuid.uuid4().hex[:8]
     clean_name = str(name or ext).strip()[:80]
     clean_creds = {k: str(v) for k, v in credentials.items() if v is not None}
+    clean_avatar = str(avatar or "").strip()
     now = utc_now()
 
     matched = None
     for acc in accounts:
         if acc.get("platform") == platform and str(acc.get("external_id") or "") == ext:
             acc["name"] = clean_name
+            if clean_avatar:
+                acc["avatar"] = clean_avatar
             acc["credentials"] = {**(acc.get("credentials") or {}), **clean_creds}
             acc["updated_at"] = now
             matched = acc
@@ -211,6 +246,7 @@ def upsert_social_account(
             "platform": platform,
             "external_id": ext,
             "name": clean_name,
+            "avatar": clean_avatar,
             "credentials": clean_creds,
             "created_at": now,
             "updated_at": now,
@@ -399,6 +435,7 @@ def list_safe_social_vault(user_id: int, workspace_id: int) -> Dict[str, Any]:
             "platform": str(a.get("platform") or ""),
             "name": str(a.get("name") or ""),
             "external_id": str(a.get("external_id") or ""),
+            "avatar": str(a.get("avatar") or ""),
             "created_at": str(a.get("created_at") or ""),
         }
         for a in accounts

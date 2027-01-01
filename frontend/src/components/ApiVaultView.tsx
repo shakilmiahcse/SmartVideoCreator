@@ -87,39 +87,52 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
   });
   const [ttsVoices, setTtsVoices] = useState<TtsVoicesCatalog | null>(null);
   const [socialAccounts, setSocialAccounts] = useState<
-    Array<{ id: string; platform: string; name: string; external_id: string; created_at: string }>
+    Array<{ id: string; platform: string; name: string; external_id: string; avatar?: string; created_at: string }>
   >([]);
   const [socialAssigned, setSocialAssigned] = useState<Record<string, string>>({});
   const [oauthApps, setOauthApps] = useState<
     Array<{ id: string; provider: string; label: string; client_id_masked: string; created_at: string }>
   >([]);
   const [assigningPlat, setAssigningPlat] = useState<string | null>(null);
+  const [failedAvatars, setFailedAvatars] = useState<Record<string, boolean>>({});
+  const [aiAssistantOpen, setAiAssistantOpen] = useState(false);
+  const [aiQuestionInput, setAiQuestionInput] = useState('');
   const [aiCoach, setAiCoach] = useState<null | {
     loading: boolean;
     provider: string;
     error_message: string;
     engine?: string;
     ai_powered?: boolean;
+    health_status?: string;
     what_went_wrong?: string;
     fix_steps?: string[];
     quick_tip?: string;
   }>(null);
 
-  const askAiCoach = async (provider: string, errorMessage: string, context = 'Social / OAuth App setup') => {
-    setAiCoach({ loading: true, provider, error_message: errorMessage });
+  const askAiCoach = async (
+    provider: string,
+    errorMessage: string,
+    context = 'Live workspace setup check',
+    question = '',
+    openModal = true
+  ) => {
+    if (openModal) setAiAssistantOpen(true);
+    setAiCoach({ loading: true, provider, error_message: question || errorMessage });
     try {
       const res = await api.assistError({
         provider,
         error_message: errorMessage,
+        question,
         context,
         language: langUI,
       });
       setAiCoach({
         loading: false,
         provider,
-        error_message: errorMessage,
+        error_message: question || errorMessage,
         engine: res.engine,
         ai_powered: res.ai_powered,
+        health_status: res.health_status,
         what_went_wrong: res.what_went_wrong,
         fix_steps: res.fix_steps,
         quick_tip: res.quick_tip,
@@ -127,6 +140,33 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
     } catch {
       setAiCoach(null);
     }
+  };
+
+  const renderAccountAvatar = (
+    acc: { id: string; name: string; avatar?: string; platform?: string } | undefined,
+    size: 'xs' | 'md' = 'md'
+  ) => {
+    if (!acc) return null;
+    const dim = size === 'xs' ? 'h-5 w-5 text-[9px]' : 'h-9 w-9 text-xs';
+    const initial = (acc.name || '?').replace(/^@/, '').trim().slice(0, 1).toUpperCase() || '?';
+    const showImg = !!acc.avatar && !failedAvatars[acc.id];
+    if (showImg) {
+      return (
+        <img
+          src={acc.avatar}
+          alt={acc.name}
+          onError={() => setFailedAvatars((p) => ({ ...p, [acc.id]: true }))}
+          className={`${dim} shrink-0 rounded-full border border-slate-700/80 bg-slate-900 object-cover`}
+        />
+      );
+    }
+    return (
+      <span
+        className={`${dim} inline-flex shrink-0 items-center justify-center rounded-full border border-[#C8FF00]/40 bg-[#C8FF00]/15 font-extrabold text-[#C8FF00]`}
+      >
+        {initial}
+      </span>
+    );
   };
 
   const loadSocialVault = async () => {
@@ -623,6 +663,20 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
+            onClick={() => {
+              setAiAssistantOpen(true);
+              if (!aiCoach) {
+                askAiCoach('All', '', 'Live workspace setup audit', '', true);
+              }
+            }}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[#C8FF00]/45 bg-[#C8FF00]/12 px-3 py-2 text-xs font-extrabold text-[#C8FF00] transition hover:bg-[#C8FF00] hover:text-slate-950 cursor-pointer"
+            title={langUI === 'bn' ? 'আপনার কানেক্ট করা AI দিয়ে সেটআপ অডিট ও সমাধান নিন' : 'Run live AI setup audit & ask troubleshooting questions'}
+          >
+            <Bot className="h-3.5 w-3.5" />
+            <span>{langUI === 'bn' ? 'AI চেক ও সহায়তা' : 'AI Troubleshooter'}</span>
+          </button>
+          <button
+            type="button"
             onClick={handleResetRecommended}
             disabled={resetting}
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-semibold text-slate-300 hover:border-[#C8FF00]/50 hover:text-white cursor-pointer"
@@ -704,62 +758,6 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
       {/* ================= TAB 1: ULTRA-SIMPLE 1-CLICK SOCIAL CHANNELS ================= */}
       {subTab === 'social' && (
         <div className="space-y-5">
-          {/* AI Mistake & Setup Coach Banner (Auto-appears if user hits any OAuth/API mistake!) */}
-          {aiCoach && (
-            <div className="animate-fade-up rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 space-y-2.5">
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-center gap-2">
-                  <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#C8FF00]/20 text-[#C8FF00]">
-                    {aiCoach.loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Bot className="h-4 w-4" />}
-                  </div>
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-xs font-extrabold text-white">
-                        {langUI === 'bn' ? 'স্মার্ট AI সেটআপ অ্যাসিস্ট্যান্ট' : 'Smart AI Setup Assistant'}
-                      </span>
-                      <span className="rounded-full bg-[#0A0D14] px-2 py-0.5 font-mono text-[9.5px] font-bold text-[#C8FF00]">
-                        {aiCoach.loading
-                          ? langUI === 'bn'
-                            ? 'সমস্যা বিশ্লেষণ হচ্ছে...'
-                            : 'Analyzing mistake...'
-                          : aiCoach.ai_powered
-                          ? `AI · ${aiCoach.engine}`
-                          : 'Smart Diagnostics'}
-                      </span>
-                    </div>
-                    <div className="text-[11px] text-amber-300/90">
-                      {aiCoach.provider}: {aiCoach.error_message}
-                    </div>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setAiCoach(null)}
-                  className="rounded-lg p-1 text-slate-400 hover:text-white cursor-pointer"
-                >
-                  <XCircle className="h-4 w-4" />
-                </button>
-              </div>
-              {!aiCoach.loading && aiCoach.what_went_wrong && (
-                <div className="rounded-xl border border-slate-800 bg-[#0A0D14] p-3 space-y-2 text-xs">
-                  <div className="font-bold text-white">{aiCoach.what_went_wrong}</div>
-                  {aiCoach.fix_steps && aiCoach.fix_steps.length > 0 && (
-                    <ol className="list-decimal space-y-1 pl-4 text-[11.5px] text-slate-300">
-                      {aiCoach.fix_steps.map((s, i) => (
-                        <li key={i}>{s}</li>
-                      ))}
-                    </ol>
-                  )}
-                  {aiCoach.quick_tip && (
-                    <div className="text-[11px] font-semibold text-emerald-400">
-                      Tip: {aiCoach.quick_tip}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
-
           {/* Clean Intro Banner */}
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-[#10141F] px-5 py-4">
             <div>
@@ -808,17 +806,20 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
                   <SocialBadgeIcon platform="facebook" size="md" />
                   <div className="min-w-0">
                     <h3 className="text-sm font-extrabold text-white">Facebook Page</h3>
-                    <p className="truncate text-xs text-slate-400">
-                      {fbActiveAcc
-                        ? fbActiveAcc.name
-                        : fbPoolCount > 0
-                        ? langUI === 'bn'
-                          ? `${fbPoolCount}টি পেজ ভল্টে আছে — সিলেক্ট করুন`
-                          : `${fbPoolCount} saved in Vault — click Manage to pick`
-                        : langUI === 'bn'
-                        ? 'ফেসবুক দিয়ে লগইন করে পেজ সিলেক্ট করুন'
-                        : 'Sign in with Facebook & pick your Page'}
-                    </p>
+                    <div className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-400">
+                      {fbActiveAcc && renderAccountAvatar(fbActiveAcc, 'xs')}
+                      <span className="truncate font-semibold text-slate-300">
+                        {fbActiveAcc
+                          ? fbActiveAcc.name
+                          : fbPoolCount > 0
+                          ? langUI === 'bn'
+                            ? `${fbPoolCount}টি পেজ ভল্টে আছে — সিলেক্ট করুন`
+                            : `${fbPoolCount} saved in Vault — click Manage to pick`
+                          : langUI === 'bn'
+                          ? 'ফেসবুক দিয়ে লগইন করে পেজ সিলেক্ট করুন'
+                          : 'Sign in with Facebook & pick your Page'}
+                      </span>
+                    </div>
                   </div>
                 </div>
                 <div className="flex shrink-0 items-center gap-1.5">
@@ -882,17 +883,20 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
                   <SocialBadgeIcon platform="instagram" size="md" />
                   <div className="min-w-0">
                     <h3 className="text-sm font-extrabold text-white">Instagram Reels</h3>
-                    <p className="truncate text-xs text-slate-400">
-                      {igActiveAcc
-                        ? igActiveAcc.name
-                        : igPoolCount > 0
-                        ? langUI === 'bn'
-                          ? `${igPoolCount}টি অ্যাকাউন্ট ভল্টে আছে — সিলেক্ট করুন`
-                          : `${igPoolCount} saved in Vault — click Manage to pick`
-                        : langUI === 'bn'
-                        ? 'ইনস্টাগ্রাম অ্যাকাউন্ট লগইন ও পারমিশন দিন'
-                        : 'Connect Instagram Business in 1 click'}
-                    </p>
+                    <div className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-400">
+                      {igActiveAcc && renderAccountAvatar(igActiveAcc, 'xs')}
+                      <span className="truncate font-semibold text-slate-300">
+                        {igActiveAcc
+                          ? igActiveAcc.name
+                          : igPoolCount > 0
+                          ? langUI === 'bn'
+                            ? `${igPoolCount}টি অ্যাকাউন্ট ভল্টে আছে — সিলেক্ট করুন`
+                            : `${igPoolCount} saved in Vault — click Manage to pick`
+                          : langUI === 'bn'
+                          ? 'ইনস্টাগ্রাম অ্যাকাউন্ট লগইন ও পারমিশন দিন'
+                          : 'Connect Instagram Business in 1 click'}
+                      </span>
+                    </div>
                   </div>
                 </div>
                 <div className="flex shrink-0 items-center gap-1.5">
@@ -947,17 +951,20 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
                   <SocialBadgeIcon platform="youtube" size="md" />
                   <div className="min-w-0">
                     <h3 className="text-sm font-extrabold text-white">YouTube Shorts</h3>
-                    <p className="truncate text-xs text-slate-400">
-                      {ytActiveAcc
-                        ? ytActiveAcc.name
-                        : ytPoolCount > 0
-                        ? langUI === 'bn'
-                          ? `${ytPoolCount}টি চ্যানেল ভল্টে আছে — সিলেক্ট করুন`
-                          : `${ytPoolCount} saved in Vault — click Manage to pick`
-                        : langUI === 'bn'
-                        ? 'Google দিয়ে লগইন করে ইউটিউব চ্যানেল কানেক্ট করুন'
-                        : 'Sign in with Google to auto-upload Shorts'}
-                    </p>
+                    <div className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-400">
+                      {ytActiveAcc && renderAccountAvatar(ytActiveAcc, 'xs')}
+                      <span className="truncate font-semibold text-slate-300">
+                        {ytActiveAcc
+                          ? ytActiveAcc.name
+                          : ytPoolCount > 0
+                          ? langUI === 'bn'
+                            ? `${ytPoolCount}টি চ্যানেল ভল্টে আছে — সিলেক্ট করুন`
+                            : `${ytPoolCount} saved in Vault — click Manage to pick`
+                          : langUI === 'bn'
+                          ? 'Google দিয়ে লগইন করে ইউটিউব চ্যানেল কানেক্ট করুন'
+                          : 'Sign in with Google to auto-upload Shorts'}
+                      </span>
+                    </div>
                   </div>
                 </div>
                 <div className="flex shrink-0 items-center gap-1.5">
@@ -1026,17 +1033,20 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
                   <SocialBadgeIcon platform="tiktok" size="md" />
                   <div className="min-w-0">
                     <h3 className="text-sm font-extrabold text-white">TikTok</h3>
-                    <p className="truncate text-xs text-slate-400">
-                      {ttActiveAcc
-                        ? ttActiveAcc.name
-                        : ttPoolCount > 0
-                        ? langUI === 'bn'
-                          ? `${ttPoolCount}টি অ্যাকাউন্ট ভল্টে আছে — সিলেক্ট করুন`
-                          : `${ttPoolCount} saved in Vault — click Manage to pick`
-                        : langUI === 'bn'
-                        ? 'টিকটক দিয়ে লগইন করে পারমিশন দিন'
-                        : 'Sign in with TikTok to post or send drafts'}
-                    </p>
+                    <div className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-400">
+                      {ttActiveAcc && renderAccountAvatar(ttActiveAcc, 'xs')}
+                      <span className="truncate font-semibold text-slate-300">
+                        {ttActiveAcc
+                          ? ttActiveAcc.name
+                          : ttPoolCount > 0
+                          ? langUI === 'bn'
+                            ? `${ttPoolCount}টি অ্যাকাউন্ট ভল্টে আছে — সিলেক্ট করুন`
+                            : `${ttPoolCount} saved in Vault — click Manage to pick`
+                          : langUI === 'bn'
+                          ? 'টিকটক দিয়ে লগইন করে পারমিশন দিন'
+                          : 'Sign in with TikTok to post or send drafts'}
+                      </span>
+                    </div>
                   </div>
                 </div>
                 <div className="flex shrink-0 items-center gap-1.5">
@@ -2546,22 +2556,6 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
           <>
             <button
               type="button"
-              onClick={() => {
-                if (!oauthSetupModal) return;
-                askAiCoach(
-                  oauthSetupModal.provider,
-                  `User needs help configuring ${oauthSetupModal.provider} OAuth App. Entered App ID: "${oauthAppIdInput ? 'provided' : 'empty'}", Redirect URI: ${oauthSetupModal.redirectUri}`,
-                  'Interactive AI Setup Check'
-                );
-                setOauthSetupModal(null);
-              }}
-              className="mr-auto inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3.5 py-2 text-xs font-bold text-amber-300 hover:bg-amber-500/20 cursor-pointer"
-            >
-              <Bot className="h-3.5 w-3.5" />
-              {langUI === 'bn' ? 'AI হেল্প / চেক' : 'AI Setup Help'}
-            </button>
-            <button
-              type="button"
               onClick={() => setOauthSetupModal(null)}
               className="rounded-xl border border-slate-700 bg-slate-900 px-4 py-2 text-xs font-bold text-slate-300 cursor-pointer"
             >
@@ -2755,20 +2749,37 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
                                   type="button"
                                   disabled={assigningPlat === platKey}
                                   onClick={() => handleAssignGlobalAccount(platKey, acc.id)}
-                                  className="min-w-0 flex-1 text-left cursor-pointer"
+                                  className="flex min-w-0 flex-1 items-center gap-3 text-left cursor-pointer"
                                 >
-                                  <div className="flex items-center gap-2">
-                                    <span className="truncate text-xs font-extrabold text-white">{acc.name}</span>
-                                    {isSel && (
-                                      <span className="rounded-full bg-[#C8FF00] px-2 py-0.5 text-[9.5px] font-black text-slate-950">
-                                        {langUI === 'bn' ? 'অ্যাক্টিভ ✓' : 'ACTIVE ✓'}
-                                      </span>
-                                    )}
+                                  {renderAccountAvatar(acc, 'md')}
+                                  <div className="min-w-0 flex-1">
+                                    <div className="flex items-center gap-2">
+                                      <span className="truncate text-xs font-extrabold text-white">{acc.name}</span>
+                                      {isSel && (
+                                        <span className="rounded-full bg-[#C8FF00] px-2 py-0.5 text-[9.5px] font-black text-slate-950">
+                                          {langUI === 'bn' ? 'অ্যাক্টিভ ✓' : 'ACTIVE ✓'}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="font-mono text-[10px] text-slate-400">ID: {acc.external_id}</div>
                                   </div>
-                                  <div className="font-mono text-[10px] text-slate-400">ID: {acc.external_id}</div>
                                 </button>
                                 <div className="flex shrink-0 items-center gap-1.5">
-                                  {!isSel && (
+                                  {isSel ? (
+                                    <button
+                                      type="button"
+                                      disabled={assigningPlat === platKey}
+                                      onClick={() => handleAssignGlobalAccount(platKey, '')}
+                                      title={
+                                        langUI === 'bn'
+                                          ? 'শুধু এই ব্র্যান্ড থেকে ডিসকানেক্ট করুন (গ্লোবাল ভল্টে সেভ থাকবে)'
+                                          : 'Disconnect from this brand (stays saved in Global Vault for other brands)'
+                                      }
+                                      className="rounded-lg border border-amber-500/40 bg-amber-500/12 px-2.5 py-1 text-[11px] font-bold text-amber-400 hover:bg-amber-500/25 cursor-pointer"
+                                    >
+                                      {langUI === 'bn' ? 'ডিসকানেক্ট' : 'Disconnect'}
+                                    </button>
+                                  ) : (
                                     <button
                                       type="button"
                                       disabled={assigningPlat === platKey}
@@ -2781,7 +2792,7 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
                                   <button
                                     type="button"
                                     onClick={() => handleDeleteGlobalAccount(acc)}
-                                    title={langUI === 'bn' ? 'ভল্ট থেকে ডিলিট করুন' : 'Delete from Global Vault'}
+                                    title={langUI === 'bn' ? 'গ্লোবাল ভল্ট থেকে স্থায়ীভাবে ডিলিট করুন' : 'Delete permanently from Global Vault'}
                                     className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-1.5 text-rose-400 hover:bg-rose-500/20 cursor-pointer"
                                   >
                                     <Trash2 className="h-3.5 w-3.5" />
@@ -3009,6 +3020,124 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
             </div>
           );
         })()}
+      </DetailModal>
+
+      {/* Interactive Smart AI Setup & Mistake Troubleshooter Modal */}
+      <DetailModal
+        open={aiAssistantOpen}
+        onClose={() => setAiAssistantOpen(false)}
+        maxWidthClass="max-w-xl"
+        badge={aiCoach?.ai_powered ? `AI POWERED · ${aiCoach.engine}` : 'SMART AI TROUBLESHOOTER'}
+        title={langUI === 'bn' ? 'স্মার্ট AI সেটআপ ও এরর অ্যাসিস্ট্যান্ট' : 'Smart AI Setup & Mistake Assistant'}
+        subtitle={
+          langUI === 'bn'
+            ? 'আপনার লাইভ সেটআপ অডিট করে ভুলগুলো ধরিয়ে দেয় — যেকোনো প্রশ্ন বা এরর মেসেজ লিখে সমাধান নিন।'
+            : 'Audits your live workspace setup for mistakes — ask any question or paste an error for instant fixes.'
+        }
+      >
+        <div className="space-y-4">
+          {/* 3 Instant Smart Action Chips */}
+          <div className="flex flex-wrap gap-1.5">
+            {(langUI === 'bn'
+              ? [
+                  'আমার বর্তমান সেটআপে কোনো ভুল বা ঘাটতি আছে কি?',
+                  'আলাদা ব্র্যান্ডের জন্য ভিন্ন Meta/Google App কীভাবে যোগ করবো?',
+                  'পাবলিশ বা লগইন এরর হলে কীভাবে ঠিক করবো?',
+                ]
+              : [
+                  'Audit my current setup for mistakes or missing channels',
+                  'How do I add a separate Meta/Google App for another brand?',
+                  'Why did OAuth login or auto-publishing fail?',
+                ]
+            ).map((q, idx) => (
+              <button
+                key={idx}
+                type="button"
+                disabled={aiCoach?.loading}
+                onClick={() => askAiCoach('All', '', 'Interactive quick check', q, true)}
+                className="rounded-full border border-slate-700 bg-[#0A0D14] px-3 py-1.5 text-[11px] font-bold text-slate-300 transition hover:border-[#C8FF00]/60 hover:text-[#C8FF00] cursor-pointer"
+              >
+                {q}
+              </button>
+            ))}
+          </div>
+
+          {/* Live AI Diagnosis Output */}
+          {aiCoach?.loading ? (
+            <div className="flex items-center gap-3 rounded-2xl border border-[#C8FF00]/30 bg-[#0A0D14] p-4 text-xs font-bold text-[#C8FF00]">
+              <Loader2 className="h-4 w-4 animate-spin shrink-0" />
+              <span>
+                {langUI === 'bn'
+                  ? 'আপনার কানেক্ট করা AI মডেল লাইভ সেটআপ ও এরর বিশ্লেষণ করছে...'
+                  : 'Your connected AI model is inspecting your live setup...'}
+              </span>
+            </div>
+          ) : aiCoach?.what_went_wrong ? (
+            <div
+              className={`rounded-2xl border p-4 space-y-2.5 text-xs ${
+                aiCoach.health_status === 'error'
+                  ? 'border-rose-500/40 bg-rose-500/10'
+                  : aiCoach.health_status === 'warning'
+                  ? 'border-amber-500/40 bg-amber-500/10'
+                  : 'border-emerald-500/40 bg-emerald-500/10'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-extrabold text-white">{aiCoach.what_went_wrong}</span>
+                {aiCoach.engine && (
+                  <span className="shrink-0 rounded-full bg-[#0A0D14] px-2 py-0.5 font-mono text-[9.5px] font-bold text-[#C8FF00]">
+                    {aiCoach.engine}
+                  </span>
+                )}
+              </div>
+              {aiCoach.fix_steps && aiCoach.fix_steps.length > 0 && (
+                <ol className="list-decimal space-y-1.5 rounded-xl border border-slate-800 bg-[#0A0D14] p-3 pl-7 text-[11.5px] text-slate-200">
+                  {aiCoach.fix_steps.map((s, i) => (
+                    <li key={i} className="leading-relaxed">
+                      {s}
+                    </li>
+                  ))}
+                </ol>
+              )}
+              {aiCoach.quick_tip && (
+                <div className="text-[11px] font-bold text-emerald-400">
+                  {langUI === 'bn' ? 'প্রো টিপ:' : 'Pro Tip:'} {aiCoach.quick_tip}
+                </div>
+              )}
+            </div>
+          ) : null}
+
+          {/* Real Interactive Question / Paste-Error Box */}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!aiQuestionInput.trim() || aiCoach?.loading) return;
+              const q = aiQuestionInput.trim();
+              setAiQuestionInput('');
+              askAiCoach('All', '', 'User question / error paste', q, true);
+            }}
+            className="flex items-center gap-2"
+          >
+            <input
+              value={aiQuestionInput}
+              onChange={(e) => setAiQuestionInput(e.target.value)}
+              placeholder={
+                langUI === 'bn'
+                  ? 'যেকোনো প্রশ্ন লিখুন বা এরর মেসেজ পেস্ট করুন...'
+                  : 'Ask any setup question or paste an error message...'
+              }
+              className="flex-1 rounded-xl border border-slate-700 bg-[#0A0D14] px-3.5 py-2.5 text-xs text-white placeholder-slate-500 focus:border-[#C8FF00] focus:outline-none"
+            />
+            <button
+              type="submit"
+              disabled={!aiQuestionInput.trim() || aiCoach?.loading}
+              className="glow-lime inline-flex items-center gap-1.5 rounded-xl bg-[#C8FF00] px-4 py-2.5 text-xs font-extrabold text-slate-950 disabled:opacity-50 cursor-pointer"
+            >
+              <Send className="h-3.5 w-3.5" />
+              {langUI === 'bn' ? 'জিজ্ঞাসা' : 'Ask AI'}
+            </button>
+          </form>
+        </div>
       </DetailModal>
 
       {/* Step-by-step Setup Guide Modal for Every Platform & AI App */}

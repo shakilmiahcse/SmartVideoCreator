@@ -698,7 +698,7 @@ export const api = {
   getSocialAccounts: () =>
     request<{
       workspace_id: number;
-      accounts: Array<{ id: string; platform: string; name: string; external_id: string; created_at: string }>;
+      accounts: Array<{ id: string; platform: string; name: string; external_id: string; avatar?: string; created_at: string }>;
       assigned: Record<string, string>;
       oauth_apps?: Array<{ id: string; provider: string; label: string; client_id_masked: string; created_at: string }>;
     }>('/api/social-accounts'),
@@ -716,7 +716,8 @@ export const api = {
       method: 'DELETE',
     }),
   assistError: (payload: {
-    error_message: string;
+    error_message?: string;
+    question?: string;
     context?: string;
     provider?: string;
     language?: 'en' | 'bn';
@@ -725,6 +726,7 @@ export const api = {
       ok: boolean;
       engine: string;
       ai_powered: boolean;
+      health_status?: string;
       what_went_wrong: string;
       fix_steps: string[];
       quick_tip: string;
