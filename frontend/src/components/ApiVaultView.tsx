@@ -32,6 +32,7 @@ import type { DynamicAiCredential, ProviderCatalogEntry, SettingItem, TtsVoicesC
 import { AgentBrainStudio } from './ui/AgentBrainStudio';
 import { BrandKitStudio } from './ui/BrandKitStudio';
 import { ConnectionGuideModal, type GuideProviderId } from './ui/ConnectionGuideModal';
+import { CostGuardCard } from './ui/CostGuardCard';
 import { DetailModal } from './ui/DetailModal';
 import { DynamicAiVaultPanel } from './ui/DynamicAiVaultPanel';
 import { PLATFORM_META, SocialBadgeIcon } from './ui/SocialIcons';
@@ -1217,6 +1218,7 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
       {/* ================= TAB 3: GLOBAL DYNAMIC AI CREDENTIALS VAULT ================= */}
       {subTab === 'ai_voice' && (
         <div className="space-y-5">
+          <CostGuardCard langUI={langUI} />
           <DynamicAiVaultPanel
             credentials={aiCredentials}
             catalog={aiCatalog}

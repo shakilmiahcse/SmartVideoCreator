@@ -795,4 +795,151 @@ export const api = {
       `/api/telegram-bots/${encodeURIComponent(bot_id)}/ping`,
       { method: 'POST' }
     ),
+
+  // Business-Grade: Activity Audit Trail, AI Cost Guard & Client Approval Share Links
+  getAuditLogs: (params?: { scope?: 'workspace' | 'all'; source?: string; limit?: number }) => {
+    const qs = new URLSearchParams();
+    if (params?.scope) qs.set('scope', params.scope);
+    if (params?.source) qs.set('source', params.source);
+    if (params?.limit) qs.set('limit', String(params.limit));
+    return request<{
+      total: number;
+      by_source: Record<string, number>;
+      items: Array<{
+        id: number;
+        workspace_id: number;
+        actor_name: string;
+        source: 'web' | 'telegram' | 'client_link' | 'system' | string;
+        action: string;
+        entity_type: string;
+        entity_id: string;
+        summary: string;
+        meta: Record<string, unknown>;
+        created_at: string;
+      }>;
+    }>(`/api/audit-logs${qs.toString() ? `?${qs.toString()}` : ''}`);
+  },
+  getCostGuardSummary: () =>
+    request<{
+      month: string;
+      spent_usd: number;
+      workspace_spent_usd: number;
+      budget_cap_usd: number;
+      alert_pct: number;
+      hard_stop: boolean;
+      used_pct: number;
+      status: 'ok' | 'warning' | 'exceeded';
+      total_calls: number;
+      total_tokens: number;
+      input_tokens: number;
+      output_tokens: number;
+      by_provider: Array<{ provider: string; calls: number; tokens: number; cost_usd: number }>;
+      by_task: Array<{ task: string; cost_usd: number }>;
+      daily_trend: Array<{ date: string; cost_usd: number }>;
+    }>('/api/cost-guard/summary'),
+  updateCostGuardConfig: (payload: { budget_cap_usd?: number; alert_pct?: number; hard_stop?: boolean }) =>
+    request<{
+      month: string;
+      spent_usd: number;
+      budget_cap_usd: number;
+      alert_pct: number;
+      hard_stop: boolean;
+      used_pct: number;
+      status: 'ok' | 'warning' | 'exceeded';
+    }>('/api/cost-guard/config', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  createReelShareLink: (reelId: number, payload?: { client_name?: string; expires_days?: number }) =>
+    request<{
+      ok: boolean;
+      token: string;
+      share_path: string;
+      reel_id: number;
+      client_name: string;
+      expires_at: string;
+      status: string;
+    }>(`/api/reels/${reelId}/share-link`, {
+      method: 'POST',
+      body: JSON.stringify(payload || {}),
+    }),
+  listReelShareLinks: (reelId: number) =>
+    request<{
+      items: Array<{
+        id: number;
+        token: string;
+        share_path: string;
+        reel_id: number;
+        client_name: string;
+        expires_at: string;
+        expired: boolean;
+        status: 'pending' | 'approved' | 'changes_requested' | string;
+        client_comment: string;
+        responded_at: string;
+        created_at: string;
+      }>;
+    }>(`/api/reels/${reelId}/share-links`),
+  getPublicSharePreview: async (token: string) => {
+    const res = await fetch(`/api/public/share/${encodeURIComponent(token)}`);
+    if (!res.ok) {
+      let msg = `HTTP ${res.status}`;
+      try {
+        msg = (await res.json()).detail || msg;
+      } catch {
+        // ignore
+      }
+      throw new Error(msg);
+    }
+    return res.json() as Promise<{
+      token: string;
+      expired: boolean;
+      expires_at: string;
+      status: 'pending' | 'approved' | 'changes_requested' | string;
+      client_name: string;
+      client_comment: string;
+      responded_at: string;
+      brand: { name: string; handle: string; logo_url: string; accent_color: string };
+      reel: {
+        id: number;
+        title: string;
+        hook_used: string;
+        caption: string;
+        cta_keyword: string;
+        language: string;
+        duration_sec: number;
+        video_url: string;
+        cover_url: string;
+        platforms: string[];
+        scheduled_date: string;
+        scheduled_time: string;
+        reel_status: string;
+      };
+    }>;
+  },
+  submitPublicShareResponse: async (
+    token: string,
+    payload: { decision: 'approved' | 'changes_requested'; comment?: string; reviewer_name?: string }
+  ) => {
+    const res = await fetch(`/api/public/share/${encodeURIComponent(token)}/respond`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      let msg = `HTTP ${res.status}`;
+      try {
+        msg = (await res.json()).detail || msg;
+      } catch {
+        // ignore
+      }
+      throw new Error(msg);
+    }
+    return res.json() as Promise<{
+      ok: boolean;
+      status: string;
+      client_name: string;
+      client_comment: string;
+      responded_at: string;
+    }>;
+  },
 };

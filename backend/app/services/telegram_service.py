@@ -116,6 +116,30 @@ async def send_two_way_welcome_ping(
     return {"ok": False, "sent_count": 0, "message": f"Failed to notify users: {last_err or 'Check Chat ID & tap /start on bot'}"}
 
 
+async def send_telegram_notice(
+    settings: Dict[str, str],
+    message: str,
+    workspace_id: Optional[int] = None,
+) -> Dict[str, Any]:
+    """Broadcasts a short plain-text operational alert (budget warning, client review feedback) to all authorized users."""
+    token, chat_ids, _ = _resolve_send_targets(settings, workspace_id=workspace_id)
+    if not token or not chat_ids:
+        return {"sent": False, "reason": "Telegram not configured"}
+    sent = 0
+    async with httpx.AsyncClient(timeout=15) as client:
+        for cid in chat_ids:
+            try:
+                r = await client.post(
+                    f"https://api.telegram.org/bot{token}/sendMessage",
+                    json={"chat_id": cid, "text": message[:3800]},
+                )
+                if r.status_code == 200 and r.json().get("ok"):
+                    sent += 1
+            except Exception:
+                continue
+    return {"sent": sent > 0, "sent_count": sent}
+
+
 def make_telegram_webhook_sig(user_id: int) -> str:
     """Deterministic, non-expiring HMAC-SHA256 signature for this user's Telegram webhook URL."""
     return hmac.new(_get_secret(), f"tg_webhook:{int(user_id)}".encode("utf-8"), hashlib.sha256).hexdigest()[:32]
@@ -621,6 +645,8 @@ async def _handle_telegram_ai_chat(
                 conn_u.commit()
                 conn_u.close()
                 log_pipeline(rid, "Telegram AI Chat", "completed", f"Approved via 2-way chat ({pub_res.get('mode')}) ✓", pub_res)
+                from app.services.audit_service import record_audit_event
+                record_audit_event(user_id, workspace_id, f"Telegram ({chat_id})", "telegram", "reel_approved", f"Approved Reel #{rid} via Telegram 2-Way AI Chat", "reel", str(rid))
                 await _send(f"✅ রিল #{rid} অ্যাপ্রুভ ও শিডিউল হয়েছে ({sched_date} · {sched_time})!" if reply_lang == "bn" else f"✅ Reel #{rid} approved & scheduled ({sched_date} · {sched_time})!")
                 return 1
 
@@ -631,6 +657,8 @@ async def _handle_telegram_ai_chat(
             conn_u.execute("UPDATE reels SET approval_status='rejected', status='rejected', updated_at=? WHERE id=? AND user_id=?", (utc_now(), rid, user_id))
             conn_u.commit()
             conn_u.close()
+            from app.services.audit_service import record_audit_event
+            record_audit_event(user_id, workspace_id, f"Telegram ({chat_id})", "telegram", "reel_rejected", f"Declined Reel #{rid} via Telegram 2-Way AI Chat", "reel", str(rid))
             await _send(f"❌ রিল #{rid} ডিক্লাইন করা হয়েছে।" if reply_lang == "bn" else f"❌ Reel #{rid} declined.")
             return 1
 
@@ -648,6 +676,8 @@ async def _handle_telegram_ai_chat(
                 conn_u.execute("UPDATE reels SET caption=?, updated_at=? WHERE id=? AND user_id=?", (new_c, utc_now(), rid, user_id))
             conn_u.commit()
             conn_u.close()
+            from app.services.audit_service import record_audit_event
+            record_audit_event(user_id, workspace_id, f"Telegram ({chat_id})", "telegram", "reel_edited", f"Updated Reel #{rid} title/caption via Telegram 2-Way AI", "reel", str(rid))
             await _send(f"✏️ রিল #{rid} আপডেট হয়েছে ✓\n{new_t or new_c[:120]}" if reply_lang == "bn" else f"✏️ Updated Reel #{rid} ✓\n{new_t or new_c[:120]}")
             return 1
 
@@ -671,6 +701,8 @@ async def _handle_telegram_ai_chat(
                 )
             conn_i.commit()
             conn_i.close()
+            from app.services.audit_service import record_audit_event
+            record_audit_event(user_id, workspace_id, f"Telegram ({chat_id})", "telegram", "telegram_ai_action", f"Added topic idea via Telegram: {tp[:90]}", "topic", "")
             await _send(f"💡 নতুন আইডিয়া পাইপলাইনে যুক্ত হয়েছে ✓\n• টপিক: {tp}" + (f"\n• হুক: {hk}" if hk else "") if reply_lang == "bn" else f"💡 Added to Script Pipeline ✓\n• Topic: {tp}" + (f"\n• Hook: {hk}" if hk else ""))
             return 1
 

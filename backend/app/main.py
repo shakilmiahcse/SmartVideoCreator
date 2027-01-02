@@ -937,6 +937,17 @@ async def api_toggle_workspace_active(
     conn.commit()
     updated = dict(conn.execute("SELECT * FROM workspaces WHERE id = ?", (ws_id,)).fetchone())
     conn.close()
+    from app.services.audit_service import record_audit_event
+    record_audit_event(
+        user["id"],
+        ws_id,
+        user.get("full_name") or user.get("email") or "User",
+        "web",
+        "brand_toggled",
+        f"{'Activated' if new_active else 'Paused'} brand workspace '{updated.get('name', ws_id)}'",
+        "brand",
+        str(ws_id),
+    )
     return {
         "ok": True,
         "workspace": updated,
@@ -2678,6 +2689,17 @@ async def api_save_telegram_bot(
             payload["bot_username"] = chk["username"]
     try:
         saved = upsert_telegram_bot(user["id"], payload, workspace_id=ws_id)
+        from app.services.audit_service import record_audit_event
+        record_audit_event(
+            user["id"],
+            ws_id,
+            user.get("full_name") or user.get("email") or "User",
+            "web",
+            "telegram_bot_saved",
+            f"Saved Telegram Bot '{saved['name']}' with {len(saved.get('users') or [])} authorized user(s)",
+            "telegram",
+            saved["id"],
+        )
         return {
             "ok": True,
             "bot_id": saved["id"],
@@ -2719,6 +2741,134 @@ async def api_ping_telegram_bot(
     ws_id = _get_workspace_id(request, user)
     settings = get_all_settings(raw=True, user_id=user["id"])
     return await send_two_way_welcome_ping(settings, user["id"], bot_id=bot_id, workspace_id=ws_id)
+
+
+# ---------------- BUSINESS-GRADE: ACTIVITY AUDIT TRAIL, AI COST GUARD & CLIENT SHARE LINKS ---------------- #
+@app.get("/api/audit-logs")
+async def api_list_audit_logs(
+    request: Request,
+    scope: str = "workspace",
+    source: str = "all",
+    limit: int = 80,
+    user: Dict[str, Any] = Depends(require_approved_user),
+) -> Dict[str, Any]:
+    from app.services.audit_service import list_audit_events
+
+    ws_id = _get_workspace_id(request, user) if scope != "all" else None
+    return list_audit_events(user["id"], workspace_id=ws_id, source=source, limit=limit)
+
+
+@app.get("/api/cost-guard/summary")
+async def api_cost_guard_summary(
+    request: Request,
+    user: Dict[str, Any] = Depends(require_approved_user),
+) -> Dict[str, Any]:
+    from app.services.cost_guard_service import get_monthly_cost_summary
+
+    ws_id = _get_workspace_id(request, user)
+    return get_monthly_cost_summary(user["id"], workspace_id=ws_id)
+
+
+@app.put("/api/cost-guard/config")
+async def api_cost_guard_update(
+    request: Request,
+    payload: Dict[str, Any],
+    user: Dict[str, Any] = Depends(require_approved_user),
+) -> Dict[str, Any]:
+    from app.services.audit_service import record_audit_event
+    from app.services.cost_guard_service import get_monthly_cost_summary
+
+    ws_id = _get_workspace_id(request, user)
+    updates: Dict[str, str] = {}
+    if "budget_cap_usd" in payload:
+        try:
+            cap = max(0.0, round(float(payload["budget_cap_usd"]), 2))
+            updates["ai_monthly_budget_usd"] = str(cap)
+        except Exception:
+            raise HTTPException(400, "Invalid budget_cap_usd value")
+    if "alert_pct" in payload:
+        try:
+            pct = max(10, min(100, int(float(payload["alert_pct"]))))
+            updates["ai_budget_alert_pct"] = str(pct)
+        except Exception:
+            raise HTTPException(400, "Invalid alert_pct value")
+    if "hard_stop" in payload:
+        updates["ai_budget_hard_stop"] = "true" if bool(payload["hard_stop"]) else "false"
+
+    if updates:
+        update_settings(updates, user_id=user["id"])
+        record_audit_event(
+            user["id"],
+            ws_id,
+            user.get("full_name") or user.get("email") or "User",
+            "web",
+            "budget_config_updated",
+            f"Updated AI Cost Guard: Cap=${updates.get('ai_monthly_budget_usd', 'unchanged')}, Alert={updates.get('ai_budget_alert_pct', 'unchanged')}%, HardStop={updates.get('ai_budget_hard_stop', 'unchanged')}",
+            "settings",
+            "cost_guard",
+        )
+    return get_monthly_cost_summary(user["id"], workspace_id=ws_id)
+
+
+@app.post("/api/reels/{reel_id}/share-link")
+async def api_create_reel_share_link(
+    reel_id: int,
+    request: Request,
+    payload: Dict[str, Any] = Body(default={}),
+    user: Dict[str, Any] = Depends(require_approved_user),
+) -> Dict[str, Any]:
+    from app.services.share_service import create_share_link
+
+    ws_id = _get_workspace_id(request, user)
+    try:
+        return create_share_link(
+            reel_id=reel_id,
+            user_id=user["id"],
+            workspace_id=ws_id,
+            actor_name=user.get("full_name") or user.get("email") or "User",
+            client_name=str(payload.get("client_name") or ""),
+            expires_days=int(payload.get("expires_days") or 7),
+        )
+    except ValueError as exc:
+        raise HTTPException(404, str(exc))
+
+
+@app.get("/api/reels/{reel_id}/share-links")
+async def api_list_reel_share_links(
+    reel_id: int,
+    user: Dict[str, Any] = Depends(require_approved_user),
+) -> Dict[str, Any]:
+    from app.services.share_service import list_share_links_for_reel
+
+    return {"items": list_share_links_for_reel(reel_id, user["id"])}
+
+
+@app.get("/api/public/share/{token}")
+async def api_public_share_preview(token: str) -> Dict[str, Any]:
+    from app.services.share_service import get_public_share_preview
+
+    data = get_public_share_preview(token)
+    if not data:
+        raise HTTPException(404, "Client review link not found or deleted.")
+    return data
+
+
+@app.post("/api/public/share/{token}/respond")
+async def api_public_share_respond(
+    token: str,
+    payload: Dict[str, Any] = Body(default={}),
+) -> Dict[str, Any]:
+    from app.services.share_service import submit_client_share_response
+
+    try:
+        return await submit_client_share_response(
+            token=token,
+            decision=str(payload.get("decision") or "approved"),
+            comment=str(payload.get("comment") or ""),
+            reviewer_name=str(payload.get("reviewer_name") or ""),
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
 
 
 # ---------------- AI SETUP & MISTAKE ASSISTANT (USES CONNECTED AI MODEL + LIVE AUDIT) ---------------- #
@@ -3766,6 +3916,8 @@ async def approve_reel(
         conn.commit()
         conn.close()
         log_pipeline(reel_id, "Human Approval", "rejected", "Reel rejected in Studio review.")
+        from app.services.audit_service import record_audit_event
+        record_audit_event(user["id"], int(reel.get("workspace_id") or 1), user.get("full_name") or "User", "web", "reel_rejected", f"Declined Reel #{reel_id} ('{str(reel.get('title') or '')[:55]}')", "reel", str(reel_id))
         return {"ok": True, "status": "rejected"}
 
     if req.action in ("unschedule", "decline_schedule"):
@@ -3848,6 +4000,17 @@ async def approve_reel(
     conn.close()
 
     log_pipeline(reel_id, "Human Approval", "completed", msg, pub_res)
+    from app.services.audit_service import record_audit_event
+    record_audit_event(
+        user["id"],
+        int(reel.get("workspace_id") or 1),
+        user.get("full_name") or "User",
+        "web",
+        "reel_approved",
+        f"Approved Reel #{reel_id} ('{str(reel.get('title') or '')[:55]}') for {sched_date} {sched}",
+        "reel",
+        str(reel_id),
+    )
     if not is_future:
         background_tasks.add_task(_bg_dispatch_approved_reel, reel_id, user["id"], platforms, sched_date, sched)
 
@@ -3902,6 +4065,17 @@ async def publish_reel_now(
         await send_publish_status_alert(settings, reel_id, reel.get("title", ""), pub_res)
     else:
         log_pipeline(reel_id, "Live Publisher", "completed", "Dispatched live.", pub_res)
+    from app.services.audit_service import record_audit_event
+    record_audit_event(
+        user["id"],
+        int(reel.get("workspace_id") or 1),
+        user.get("full_name") or "User",
+        "web",
+        "reel_published",
+        f"Published Reel #{reel_id} immediately ({pub_res.get('mode', 'done')})",
+        "reel",
+        str(reel_id),
+    )
     return _serialize_reel(updated, include_logs=True)
 
 

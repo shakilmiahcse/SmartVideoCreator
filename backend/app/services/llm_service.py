@@ -253,8 +253,14 @@ async def call_llm_json(
     agent_role: Optional[str] = None,
     response_schema: Any = None,
 ) -> Tuple[Optional[Any], str]:
-    """Calls active LLM chain with automatic failover (Primary -> Configured Fallback -> Local Tool)."""
+    """Calls active LLM chain with automatic failover (Primary -> Configured Fallback -> Local Tool) + AI Cost Guard."""
     from app.services.ai_vault_service import resolve_capability_chain
+    from app.services.cost_guard_service import is_ai_budget_exceeded, record_ai_usage
+
+    runtime_uid = int(settings.get("_runtime_user_id") or 1)
+    exceeded, cap_msg = is_ai_budget_exceeded(settings, user_id=runtime_uid)
+    if exceeded:
+        return None, f"local_smart_demo (budget_guard: {cap_msg})"
 
     chain = resolve_capability_chain(settings, agent_role or "script")
     errors: List[str] = []
@@ -270,6 +276,21 @@ async def call_llm_json(
             parsed, engine_tag = await _call_single_text_credential(
                 cred, model, system_prompt, user_prompt, max_tokens, response_schema=response_schema
             )
+            try:
+                est_in = max(50, (len(system_prompt or "") + len(user_prompt or "")) // 4)
+                est_out = max(30, len(json.dumps(parsed, ensure_ascii=False)) // 4)
+                record_ai_usage(
+                    user_id=runtime_uid,
+                    workspace_id=int(settings.get("_runtime_workspace_id") or 1),
+                    provider=cred["provider_type"],
+                    model=model,
+                    task_type=agent_role or "text",
+                    input_tokens=est_in,
+                    output_tokens=est_out,
+                    settings=settings,
+                )
+            except Exception:
+                pass
             if idx > 0 and errors:
                 return parsed, f"{engine_tag} [fallback after {errors[0]}]"
             return parsed, engine_tag

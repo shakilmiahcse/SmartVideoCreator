@@ -12,6 +12,7 @@ import {
   RotateCcw,
   Search,
   Settings2,
+  ShieldCheck,
   Terminal,
   Workflow,
   Wrench,
@@ -19,6 +20,7 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import type { SchedulerRunItem, SystemWorkflowNode, SystemWorkflowResponse, TabKey, WorkflowExecution } from '../types';
+import { ActivityAuditPanel } from './ui/ActivityAuditPanel';
 import { WorkflowNodeCanvas } from './ui/WorkflowNodeCanvas';
 import { useSwal } from './ui/SweetAlert';
 
@@ -100,7 +102,7 @@ export const ExecutionsView: React.FC<Props> = ({
 }) => {
   const swal = useSwal();
   const isLight = theme === 'light';
-  const [subView, setSubView] = useState<'workflows' | 'system'>('workflows');
+  const [subView, setSubView] = useState<'workflows' | 'system' | 'audit'>('workflows');
   const [statusFilter, setStatusFilter] = useState<string>('');
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
@@ -296,6 +298,16 @@ export const ExecutionsView: React.FC<Props> = ({
                   {sysWorkflow.failed_count}
                 </span>
               )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubView('audit')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-bold cursor-pointer ${
+                subView === 'audit' ? 'bg-[#C8FF00] text-slate-950' : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <ShieldCheck className="h-3.5 w-3.5" />
+              {langUI === 'bn' ? 'টিম অডিট লগ' : 'Team Activity & Audit'}
             </button>
           </div>
 
@@ -944,6 +956,8 @@ export const ExecutionsView: React.FC<Props> = ({
           })()}
         </div>
       )}
+
+      {subView === 'audit' && <ActivityAuditPanel langUI={langUI} onOpenReel={onOpenReel} />}
     </div>
   );
 };

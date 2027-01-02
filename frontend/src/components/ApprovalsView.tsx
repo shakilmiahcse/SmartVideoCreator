@@ -4,14 +4,17 @@ import {
   CalendarClock,
   CheckCircle2,
   Clock,
+  Copy,
   ExternalLink,
   Eye,
   Lightbulb,
+  Link2,
   Loader2,
   RefreshCw,
   RotateCcw,
   Search,
   Send,
+  Share2,
   ThumbsDown,
   Trash2,
   UploadCloud,
@@ -70,7 +73,90 @@ export const ApprovalsView: React.FC<Props> = ({ reels, settingsMap, theme, lang
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(4);
   const [inspectReel, setInspectReel] = useState<ReelItem | null>(null);
+  const [shareReel, setShareReel] = useState<ReelItem | null>(null);
+  const [shareClientName, setShareClientName] = useState('');
+  const [shareExpiresDays, setShareExpiresDays] = useState(7);
+  const [shareLinks, setShareLinks] = useState<
+    Array<{
+      id: number;
+      token: string;
+      share_path: string;
+      client_name: string;
+      expires_at: string;
+      expired: boolean;
+      status: string;
+      client_comment: string;
+      responded_at: string;
+    }>
+  >([]);
+  const [shareLoading, setShareLoading] = useState(false);
+  const [creatingShare, setCreatingShare] = useState(false);
   const [scheduleFilter, setScheduleFilter] = useState<'all' | 'upcoming' | 'attention' | 'live'>('all');
+
+  const openClientShareModal = async (reel: ReelItem) => {
+    setShareReel(reel);
+    setShareClientName('');
+    setShareExpiresDays(7);
+    setShareLinks([]);
+    setShareLoading(true);
+    try {
+      const res = await api.listReelShareLinks(reel.id);
+      setShareLinks(res.items || []);
+    } catch {
+      // ignore
+    } finally {
+      setShareLoading(false);
+    }
+  };
+
+  const handleGenerateShareLink = async () => {
+    if (!shareReel) return;
+    setCreatingShare(true);
+    try {
+      const res = await api.createReelShareLink(shareReel.id, {
+        client_name: shareClientName.trim(),
+        expires_days: shareExpiresDays,
+      });
+      const list = await api.listReelShareLinks(shareReel.id);
+      setShareLinks(list.items || []);
+      const fullUrl = `${window.location.origin}${res.share_path}`;
+      try {
+        await navigator.clipboard.writeText(fullUrl);
+        swal.toast(
+          langUI === 'bn' ? 'ক্লায়েন্ট শেয়ার লিংক তৈরি ও কপি হয়েছে ✓' : 'Client Review Link created & copied ✓',
+          'success'
+        );
+      } catch {
+        swal.toast(langUI === 'bn' ? 'ক্লায়েন্ট শেয়ার লিংক তৈরি হয়েছে ✓' : 'Client Review Link created ✓', 'success');
+      }
+    } catch (err) {
+      swal.toast(err instanceof Error ? err.message : 'Failed to create share link', 'danger');
+    } finally {
+      setCreatingShare(false);
+    }
+  };
+
+  const copyShareUrl = async (sharePath: string, withMessage = false) => {
+    const fullUrl = `${window.location.origin}${sharePath}`;
+    const txt = withMessage
+      ? `Hi! Please review and approve our upcoming video "${shareReel?.title || ''}" here (no login needed):\n${fullUrl}`
+      : fullUrl;
+    try {
+      await navigator.clipboard.writeText(txt);
+      swal.toast(
+        withMessage
+          ? langUI === 'bn'
+            ? 'WhatsApp/ইমেইল মেসেজ কপি হয়েছে ✓'
+            : 'Share message copied ✓'
+          : langUI === 'bn'
+          ? 'লিংক কপি হয়েছে ✓'
+          : 'Link copied ✓',
+        'success'
+      );
+    } catch {
+      swal.toast(fullUrl, 'info');
+    }
+  };
   const [statusNotice, setStatusNotice] = useState<{ type: 'success' | 'info' | 'warning'; text: string } | null>(null);
 
   const configuredPublish = settingsMap.daily_publish_time || '19:00';
@@ -690,6 +776,13 @@ export const ApprovalsView: React.FC<Props> = ({ reels, settingsMap, theme, lang
                         )}
                       </button>
                       <button
+                        onClick={() => openClientShareModal(reel)}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#C8FF00]/40 bg-[#C8FF00]/10 text-[#C8FF00] hover:bg-[#C8FF00]/20 cursor-pointer"
+                        title={langUI === 'bn' ? 'ক্লায়েন্ট অ্যাপ্রুভাল শেয়ার লিংক' : 'Client Approval Share Link (No Login)'}
+                      >
+                        <Share2 className="h-3.5 w-3.5" />
+                      </button>
+                      <button
                         onClick={() => setInspectReel(reel)}
                         className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-700 bg-slate-900 text-slate-300 hover:text-white cursor-pointer"
                         title="View details"
@@ -1105,6 +1198,157 @@ export const ApprovalsView: React.FC<Props> = ({ reels, settingsMap, theme, lang
             )}
           </div>
         )}
+      </DetailModal>
+
+      {/* Client Approval Share Link Modal (Zero Login Required for Client) */}
+      <DetailModal
+        open={!!shareReel}
+        onClose={() => setShareReel(null)}
+        badge={shareReel ? `CLIENT REVIEW LINK · #${shareReel.id}` : ''}
+        title={langUI === 'bn' ? 'ক্লায়েন্ট অ্যাপ্রুভাল শেয়ার লিংক (লগইন ছাড়াই)' : 'Client Approval Share Link (No Login)'}
+        subtitle={
+          shareReel
+            ? langUI === 'bn'
+              ? `"${shareReel.title}" — ক্লায়েন্ট ভিডিও, কভার ও ক্যাপশন দেখে ১-ক্লিকে Approve বা Comment করতে পারবে।`
+              : `"${shareReel.title}" — Clients watch, read caption & 1-click Approve or Request Changes without logging in.`
+            : ''
+        }
+        maxWidthClass="max-w-xl"
+      >
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
+            <div className="sm:col-span-7">
+              <label className="mb-1 block text-xs font-bold text-slate-300">
+                {langUI === 'bn' ? 'ক্লায়েন্টের নাম (অপশনাল)' : 'Client / Reviewer Name (Optional)'}
+              </label>
+              <input
+                type="text"
+                value={shareClientName}
+                onChange={(e) => setShareClientName(e.target.value)}
+                placeholder="e.g. Client Marketing Lead"
+                className="w-full rounded-xl border border-slate-700 bg-[#0A0D14] px-3 py-2 text-xs text-white focus:border-[#C8FF00] focus:outline-none"
+              />
+            </div>
+            <div className="sm:col-span-5">
+              <label className="mb-1 block text-xs font-bold text-slate-300">
+                {langUI === 'bn' ? 'লিংকের মেয়াদ' : 'Link Expires In'}
+              </label>
+              <select
+                value={shareExpiresDays}
+                onChange={(e) => setShareExpiresDays(Number(e.target.value))}
+                className="w-full rounded-xl border border-slate-700 bg-[#0A0D14] px-3 py-2 text-xs text-white focus:border-[#C8FF00] focus:outline-none"
+              >
+                <option value={3}>3 {langUI === 'bn' ? 'দিন' : 'Days'}</option>
+                <option value={7}>7 {langUI === 'bn' ? 'দিন (Recommended)' : 'Days (Recommended)'}</option>
+                <option value={14}>14 {langUI === 'bn' ? 'দিন' : 'Days'}</option>
+              </select>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled={creatingShare}
+            onClick={handleGenerateShareLink}
+            className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#C8FF00] px-4 py-2.5 text-xs font-extrabold text-slate-950 hover:brightness-95 disabled:opacity-60 cursor-pointer"
+          >
+            {creatingShare ? <Loader2 className="h-4 w-4 animate-spin" /> : <Link2 className="h-4 w-4" />}
+            <span>{langUI === 'bn' ? 'নতুন ক্লায়েন্ট শেয়ার লিংক তৈরি ও কপি করুন' : 'Generate & Copy Client Review Link'}</span>
+          </button>
+
+          {/* Existing Share Links & Client Responses */}
+          <div className="space-y-2 pt-2 border-t border-slate-800">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              {langUI === 'bn' ? `তৈরি করা শেয়ার লিংক (${shareLinks.length})` : `Generated Review Links (${shareLinks.length})`}
+            </div>
+            {shareLoading ? (
+              <div className="flex items-center gap-2 py-4 text-xs text-slate-400">
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-[#C8FF00]" />
+                <span>Loading...</span>
+              </div>
+            ) : shareLinks.length === 0 ? (
+              <p className="text-xs text-slate-400">
+                {langUI === 'bn'
+                  ? 'এখনো কোনো শেয়ার লিংক তৈরি করা হয়নি — উপরের বাটনে ক্লিক করুন।'
+                  : 'No share links generated for this video yet.'}
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {shareLinks.map((lnk) => {
+                  const fullUrl = `${window.location.origin}${lnk.share_path}`;
+                  return (
+                    <div key={lnk.id} className="rounded-xl border border-slate-800 bg-[#0A0D14] p-3 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-bold text-white">{lnk.client_name || 'Client Link'}</span>
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold uppercase ${
+                              lnk.status === 'approved'
+                                ? 'bg-emerald-500/15 text-emerald-400'
+                                : lnk.status === 'changes_requested'
+                                ? 'bg-amber-500/15 text-amber-400'
+                                : lnk.expired
+                                ? 'bg-rose-500/15 text-rose-400'
+                                : 'bg-sky-500/15 text-sky-400'
+                            }`}
+                          >
+                            {lnk.status === 'approved'
+                              ? 'Approved ✓'
+                              : lnk.status === 'changes_requested'
+                              ? 'Changes Requested'
+                              : lnk.expired
+                              ? 'Expired'
+                              : 'Pending Review'}
+                          </span>
+                        </div>
+                        <span className="font-mono text-[10px] text-slate-500">
+                          Exp: {lnk.expires_at ? lnk.expires_at.slice(0, 10) : '—'}
+                        </span>
+                      </div>
+
+                      {lnk.client_comment && (
+                        <div className="rounded-lg border border-amber-500/20 bg-amber-500/5 px-2.5 py-1.5 text-[11px] text-amber-200">
+                          "{lnk.client_comment}"
+                        </div>
+                      )}
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <input
+                          readOnly
+                          value={fullUrl}
+                          className="flex-1 min-w-[160px] rounded-lg border border-slate-800 bg-[#10141F] px-2.5 py-1.5 font-mono text-[10px] text-slate-300"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => copyShareUrl(lnk.share_path, false)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-[#10141F] px-2.5 py-1.5 text-[10px] font-bold text-slate-200 hover:border-[#C8FF00]/60 hover:text-[#C8FF00] cursor-pointer"
+                        >
+                          <Copy className="h-3 w-3" />
+                          <span>{langUI === 'bn' ? 'কপি' : 'Copy'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => copyShareUrl(lnk.share_path, true)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1.5 text-[10px] font-bold text-emerald-400 hover:bg-emerald-500/20 cursor-pointer"
+                        >
+                          <span>{langUI === 'bn' ? 'মেসেজ কপি' : 'Copy Msg'}</span>
+                        </button>
+                        <a
+                          href={fullUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center justify-center rounded-lg border border-slate-700 bg-[#10141F] p-1.5 text-slate-300 hover:text-[#C8FF00]"
+                          title="Open Preview"
+                        >
+                          <ExternalLink className="h-3 w-3" />
+                        </a>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
       </DetailModal>
     </div>
   );

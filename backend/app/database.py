@@ -363,6 +363,10 @@ DEFAULT_SETTINGS: Dict[str, Dict[str, Any]] = {
     "telegram_chat_id": {"value": "", "category": "approval", "secret": False, "label": "Telegram Chat ID", "recommended": "Your Telegram ID"},
     "telegram_bots_json": {"value": "[]", "category": "approval", "secret": True, "label": "Global Multi-Bot & Multi-User Telegram Vault", "recommended": "Multiple bots & authorized team users globally"},
     "workspace_telegram_map_json": {"value": "{}", "category": "approval", "secret": False, "label": "Per-Brand Telegram Bot Assignment", "recommended": "Maps each brand workspace to a saved global bot"},
+    "ai_monthly_budget_usd": {"value": "15.0", "category": "ai", "secret": False, "label": "Monthly AI Cost Budget Cap (USD)", "recommended": "15.0 (0 = Unlimited)"},
+    "ai_budget_alert_pct": {"value": "80", "category": "ai", "secret": False, "label": "AI Budget Telegram Alert Threshold (%)", "recommended": "80% (Notifies before cap)"},
+    "ai_budget_hard_stop": {"value": "false", "category": "ai", "secret": False, "label": "Auto-Fallback to Free Local Engine at 100%", "recommended": "Off (Alert only) or On (Strict budget cap)"},
+    "ai_budget_last_alert_month": {"value": "", "category": "ai", "secret": False, "label": "Last AI Budget Alert Month", "recommended": "Auto-managed"},
     "auto_send_telegram": {"value": "true", "category": "approval", "secret": False, "label": "Auto-Send Rendered Reel to Telegram", "recommended": "Enabled"},
     "require_human_approval": {"value": "true", "category": "approval", "secret": False, "label": "Require 1-Tap Human Approval Gate", "recommended": "Enabled (Safest)"},
 
@@ -704,6 +708,53 @@ MYSQL_TABLES_DDL = [
         INDEX idx_intrun_ws (user_id, workspace_id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     """,
+    """
+    CREATE TABLE IF NOT EXISTS audit_logs (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        user_id INT NOT NULL DEFAULT 1,
+        workspace_id INT NOT NULL DEFAULT 1,
+        actor_name VARCHAR(160) NOT NULL DEFAULT 'System',
+        source VARCHAR(32) NOT NULL DEFAULT 'web',
+        action VARCHAR(80) NOT NULL,
+        entity_type VARCHAR(48) NOT NULL DEFAULT '',
+        entity_id VARCHAR(64) NOT NULL DEFAULT '',
+        summary TEXT NOT NULL,
+        meta_json LONGTEXT NULL,
+        created_at VARCHAR(64) NOT NULL,
+        INDEX idx_audit_user_ws (user_id, workspace_id, created_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS ai_usage_logs (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        user_id INT NOT NULL DEFAULT 1,
+        workspace_id INT NOT NULL DEFAULT 1,
+        provider VARCHAR(64) NOT NULL DEFAULT 'gemini',
+        model VARCHAR(160) NOT NULL DEFAULT '',
+        task_type VARCHAR(48) NOT NULL DEFAULT 'text',
+        input_tokens INT NOT NULL DEFAULT 0,
+        output_tokens INT NOT NULL DEFAULT 0,
+        estimated_cost_usd DOUBLE NOT NULL DEFAULT 0,
+        created_at VARCHAR(64) NOT NULL,
+        INDEX idx_ai_usage_month (user_id, created_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS reel_share_links (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        token VARCHAR(96) NOT NULL UNIQUE,
+        reel_id INT NOT NULL,
+        user_id INT NOT NULL DEFAULT 1,
+        workspace_id INT NOT NULL DEFAULT 1,
+        client_name VARCHAR(160) NOT NULL DEFAULT '',
+        expires_at VARCHAR(64) NOT NULL,
+        status VARCHAR(32) NOT NULL DEFAULT 'pending',
+        client_comment TEXT NULL,
+        responded_at VARCHAR(64) NOT NULL DEFAULT '',
+        created_at VARCHAR(64) NOT NULL,
+        INDEX idx_share_reel (reel_id, user_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    """,
 ]
 
 
@@ -946,6 +997,47 @@ def init_db() -> None:
                 summary TEXT NOT NULL DEFAULT '',
                 created_at TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS audit_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL DEFAULT 1,
+                workspace_id INTEGER NOT NULL DEFAULT 1,
+                actor_name TEXT NOT NULL DEFAULT 'System',
+                source TEXT NOT NULL DEFAULT 'web',
+                action TEXT NOT NULL,
+                entity_type TEXT NOT NULL DEFAULT '',
+                entity_id TEXT NOT NULL DEFAULT '',
+                summary TEXT NOT NULL,
+                meta_json TEXT NOT NULL DEFAULT '{}',
+                created_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS ai_usage_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL DEFAULT 1,
+                workspace_id INTEGER NOT NULL DEFAULT 1,
+                provider TEXT NOT NULL DEFAULT 'gemini',
+                model TEXT NOT NULL DEFAULT '',
+                task_type TEXT NOT NULL DEFAULT 'text',
+                input_tokens INTEGER NOT NULL DEFAULT 0,
+                output_tokens INTEGER NOT NULL DEFAULT 0,
+                estimated_cost_usd REAL NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS reel_share_links (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                token TEXT NOT NULL UNIQUE,
+                reel_id INTEGER NOT NULL,
+                user_id INTEGER NOT NULL DEFAULT 1,
+                workspace_id INTEGER NOT NULL DEFAULT 1,
+                client_name TEXT NOT NULL DEFAULT '',
+                expires_at TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'pending',
+                client_comment TEXT NOT NULL DEFAULT '',
+                responded_at TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL
+            );
             """
         )
 
@@ -1146,6 +1238,8 @@ def get_all_settings(raw: bool = False, user_id: Optional[int] = None) -> Dict[s
         merged = {k: str(m["value"]) for k, m in DEFAULT_SETTINGS.items()}
         for row in rows:
             merged[row["key"]] = row["value"]
+        if user_id is not None:
+            merged["_runtime_user_id"] = str(user_id)
         return merged
 
     result: List[Dict[str, Any]] = []
