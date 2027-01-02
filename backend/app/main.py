@@ -14,7 +14,7 @@ from urllib.parse import quote, urlencode
 import httpx
 from fastapi import BackgroundTasks, Body, Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -4537,6 +4537,17 @@ async def public_terms_of_service(request: Request) -> HTMLResponse:
     origin = _build_public_origin(request)
     email = _resolve_legal_contact_email(request)
     return HTMLResponse(content=render_terms_of_service_html(origin, email))
+
+
+@app.get("/tiktok{verify_id}.txt", response_class=PlainTextResponse)
+@app.get("/terms/tiktok{verify_id}.txt", response_class=PlainTextResponse)
+@app.get("/privacy/tiktok{verify_id}.txt", response_class=PlainTextResponse)
+async def tiktok_domain_verification_file(verify_id: str) -> PlainTextResponse:
+    sig = (
+        os.getenv("TIKTOK_SITE_VERIFICATION")
+        or "tiktok-developers-site-verification=CSVZM4D9Tpec1gHTw7WQSurVFsOufOrE"
+    ).strip()
+    return PlainTextResponse(content=sig, media_type="text/plain")
 
 
 # Serve built frontend automatically when available
