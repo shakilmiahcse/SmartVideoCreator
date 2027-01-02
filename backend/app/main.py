@@ -138,8 +138,15 @@ from app.services.telegram_service import (
     send_daily_publish_digest,
     send_publish_status_alert,
     send_reel_for_approval,
+    send_two_way_welcome_ping,
     sync_telegram_inbox,
     test_telegram_connection,
+)
+from app.services.telegram_vault_service import (
+    assign_telegram_bot_to_workspace,
+    delete_telegram_bot,
+    list_safe_telegram_vault,
+    upsert_telegram_bot,
 )
 from app.services.tts_service import get_tts_voices_catalog, test_elevenlabs_connection
 
@@ -2643,6 +2650,75 @@ async def api_delete_oauth_app(
     user: Dict[str, Any] = Depends(require_approved_user),
 ) -> Dict[str, Any]:
     return delete_oauth_app(user["id"], app_id)
+
+
+# ---------------- GLOBAL MULTI-BOT & MULTI-USER TELEGRAM VAULT ---------------- #
+@app.get("/api/telegram-bots")
+async def api_list_telegram_bots(
+    request: Request,
+    user: Dict[str, Any] = Depends(require_approved_user),
+) -> Dict[str, Any]:
+    ws_id = _get_workspace_id(request, user)
+    return list_safe_telegram_vault(user["id"], ws_id)
+
+
+@app.post("/api/telegram-bots")
+async def api_save_telegram_bot(
+    request: Request,
+    payload: Dict[str, Any],
+    user: Dict[str, Any] = Depends(require_approved_user),
+) -> Dict[str, Any]:
+    ws_id = _get_workspace_id(request, user)
+    raw_tok = str(payload.get("bot_token") or "").strip()
+    if raw_tok and "•" not in raw_tok:
+        chk = await test_telegram_connection({"telegram_bot_token": raw_tok})
+        if not chk.get("ok"):
+            raise HTTPException(400, chk.get("message") or "Invalid Telegram Bot Token")
+        if chk.get("username"):
+            payload["bot_username"] = chk["username"]
+    try:
+        saved = upsert_telegram_bot(user["id"], payload, workspace_id=ws_id)
+        return {
+            "ok": True,
+            "bot_id": saved["id"],
+            "name": saved["name"],
+            "bot_username": saved.get("bot_username") or "",
+            "message": f"Saved Telegram Bot '{saved['name']}' with {len(saved.get('users') or [])} authorized user(s) ✓",
+        }
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@app.post("/api/telegram-bots/assign")
+async def api_assign_telegram_bot(
+    request: Request,
+    payload: Dict[str, str],
+    user: Dict[str, Any] = Depends(require_approved_user),
+) -> Dict[str, Any]:
+    ws_id = _get_workspace_id(request, user)
+    try:
+        return assign_telegram_bot_to_workspace(user["id"], ws_id, str(payload.get("bot_id") or "").strip())
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@app.delete("/api/telegram-bots/{bot_id}")
+async def api_delete_telegram_bot(
+    bot_id: str,
+    user: Dict[str, Any] = Depends(require_approved_user),
+) -> Dict[str, Any]:
+    return delete_telegram_bot(user["id"], bot_id)
+
+
+@app.post("/api/telegram-bots/{bot_id}/ping")
+async def api_ping_telegram_bot(
+    request: Request,
+    bot_id: str,
+    user: Dict[str, Any] = Depends(require_approved_user),
+) -> Dict[str, Any]:
+    ws_id = _get_workspace_id(request, user)
+    settings = get_all_settings(raw=True, user_id=user["id"])
+    return await send_two_way_welcome_ping(settings, user["id"], bot_id=bot_id, workspace_id=ws_id)
 
 
 # ---------------- AI SETUP & MISTAKE ASSISTANT (USES CONNECTED AI MODEL + LIVE AUDIT) ---------------- #

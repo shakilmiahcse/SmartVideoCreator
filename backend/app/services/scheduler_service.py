@@ -599,10 +599,13 @@ async def _telegram_long_poll_loop() -> None:
             conn.close()
 
             connected = []
+            from app.services.telegram_vault_service import get_global_telegram_bots
+
             for u in approved_users:
                 uid = int(u["id"])
                 st = get_all_settings(raw=True, user_id=uid)
-                if st.get("telegram_bot_token", "").strip():
+                active_bots = [b for b in get_global_telegram_bots(st) if b.get("enabled", True) and (b.get("bot_token") or "").strip()]
+                if active_bots:
                     connected.append((uid, st))
 
             if not connected:
@@ -655,8 +658,11 @@ async def stop_scheduler() -> None:
 
 
 def get_scheduler_status(user_id: int) -> Dict[str, Any]:
+    from app.services.telegram_vault_service import get_global_telegram_bots
+
     settings = get_all_settings(raw=True, user_id=user_id)
-    tg_connected = bool((settings.get("telegram_bot_token") or "").strip())
+    active_bots = [b for b in get_global_telegram_bots(settings) if b.get("enabled", True) and (b.get("bot_token") or "").strip()]
+    tg_connected = len(active_bots) > 0
     conn = get_connection()
     runs = conn.execute(
         """

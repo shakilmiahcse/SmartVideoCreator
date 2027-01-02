@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import {
-  ArrowRight,
   BookOpen,
   Bot,
   CheckCircle2,
@@ -22,7 +21,6 @@ import {
   Share2,
   ShieldCheck,
   Sliders,
-  Smartphone,
   Trash2,
   TrendingUp,
   UploadCloud,
@@ -38,6 +36,7 @@ import { DetailModal } from './ui/DetailModal';
 import { DynamicAiVaultPanel } from './ui/DynamicAiVaultPanel';
 import { PLATFORM_META, SocialBadgeIcon } from './ui/SocialIcons';
 import { useSwal } from './ui/SweetAlert';
+import { TelegramVaultPanel } from './ui/TelegramVaultPanel';
 
 interface Props {
   settings: SettingItem[];
@@ -830,27 +829,18 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
 
               <div className="flex items-center gap-2">
                 {fbPoolCount > 0 ? (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => openMultiAppConnectModal('meta', 'accounts')}
-                      className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-[#0A0D14] px-3.5 py-2.5 text-xs font-bold text-white hover:border-[#C8FF00]/60 hover:text-[#C8FF00] transition cursor-pointer"
-                    >
-                      <Sliders className="h-3.5 w-3.5 text-[#C8FF00]" />
-                      <span>
-                        {langUI === 'bn'
-                          ? `অ্যাকাউন্ট ও অ্যাপ ম্যানেজ (${fbPoolCount})`
-                          : `Manage Accounts & Apps (${fbPoolCount})`}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={openPagePicker}
-                      className="rounded-xl border border-slate-700 bg-[#0A0D14] px-3 py-2.5 text-xs font-bold text-slate-300 hover:border-blue-400/60 hover:text-blue-400 cursor-pointer"
-                    >
-                      {langUI === 'bn' ? 'পেজ লিস্ট' : 'Pages'}
-                    </button>
-                  </>
+                  <button
+                    type="button"
+                    onClick={() => openMultiAppConnectModal('meta', 'accounts')}
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-[#0A0D14] px-3.5 py-2.5 text-xs font-bold text-white hover:border-[#C8FF00]/60 hover:text-[#C8FF00] transition cursor-pointer"
+                  >
+                    <Sliders className="h-3.5 w-3.5 text-[#C8FF00]" />
+                    <span>
+                      {langUI === 'bn'
+                        ? `অ্যাকাউন্ট ও অ্যাপ ম্যানেজ (${fbPoolCount})`
+                        : `Manage Accounts & Apps (${fbPoolCount})`}
+                    </span>
+                  </button>
                 ) : (
                   <>
                     <button
@@ -1109,8 +1099,8 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
                 <div>
                   <span className="text-xs font-extrabold text-white">
                     {langUI === 'bn'
-                      ? 'অতিরিক্ত অপশন: ১-কী হাব (Upload-Post / Postiz / Webhook), অ্যাডমিন OAuth অ্যাপ ও ম্যানুয়াল টোকেন'
-                      : 'More Options: 1-Key Hub (Upload-Post / Postiz / Webhook), Admin OAuth Apps & Manual Keys'}
+                      ? 'অতিরিক্ত অপশন: ১-কী হাব (Upload-Post / Postiz / Webhook) ও অপশনাল কী'
+                      : 'More Options: 1-Key Hub (Upload-Post / Postiz / Webhook) & Optional Keys'}
                   </span>
                 </div>
               </div>
@@ -1121,61 +1111,6 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
 
             {advancedOpen && (
               <div className="space-y-5 border-t border-slate-800 p-5">
-                {/* 1-Time Admin OAuth App Shortcuts */}
-                <div className="rounded-2xl border border-slate-800 bg-[#0A0D14] p-4 space-y-3">
-                  <div className="text-xs font-extrabold text-white">
-                    {langUI === 'bn'
-                      ? 'অ্যাডমিন ১-কালীন OAuth অ্যাপ কনফিগারেশন (একবার সেভ করলে সব ইউজার ১-ক্লিকে লগইন করতে পারবে)'
-                      : '1-Time Admin OAuth App Setup (Set once — unlocks 1-click Login for all users)'}
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setOauthAppIdInput(form.meta_app_id || '');
-                        setOauthAppSecInput('');
-                        setOauthSetupModal({ provider: 'meta', redirectUri: `${window.location.origin}/api/oauth/meta/callback` });
-                      }}
-                      className="rounded-xl border border-blue-500/40 bg-blue-500/10 px-3.5 py-2 text-xs font-bold text-blue-400 hover:bg-blue-500/20 cursor-pointer"
-                    >
-                      Facebook App
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setOauthAppIdInput(form.instagram_app_id || '');
-                        setOauthAppSecInput('');
-                        setOauthSetupModal({ provider: 'instagram', redirectUri: `${window.location.origin}/api/oauth/instagram/callback` });
-                      }}
-                      className="rounded-xl border border-pink-500/40 bg-pink-500/10 px-3.5 py-2 text-xs font-bold text-pink-400 hover:bg-pink-500/20 cursor-pointer"
-                    >
-                      Instagram App
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setOauthAppIdInput(form.youtube_client_id || '');
-                        setOauthAppSecInput('');
-                        setOauthSetupModal({ provider: 'youtube', redirectUri: `${window.location.origin}/api/oauth/youtube/callback` });
-                      }}
-                      className="rounded-xl border border-red-500/40 bg-red-500/10 px-3.5 py-2 text-xs font-bold text-red-400 hover:bg-red-500/20 cursor-pointer"
-                    >
-                      Google OAuth App (YouTube)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setOauthAppIdInput(form.tiktok_client_key || '');
-                        setOauthAppSecInput('');
-                        setOauthSetupModal({ provider: 'tiktok', redirectUri: `${window.location.origin}/api/oauth/tiktok/callback` });
-                      }}
-                      className="rounded-xl border border-cyan-500/40 bg-cyan-500/10 px-3.5 py-2 text-xs font-bold text-cyan-400 hover:bg-cyan-500/20 cursor-pointer"
-                    >
-                      TikTok OAuth App
-                    </button>
-                  </div>
-                </div>
-
                 {/* Alternative 1-Key Hub (Upload-Post / Postiz / Webhook) */}
                 <div className="rounded-2xl border border-slate-800 bg-[#0A0D14] p-4 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1270,140 +1205,13 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
         </div>
       )}
 
-      {/* ================= TAB 2: DEDICATED TELEGRAM 2-WAY PHONE REMOTE ================= */}
+      {/* ================= TAB 2: GLOBAL MULTI-BOT & MULTI-USER 2-WAY TELEGRAM REMOTE ================= */}
       {subTab === 'telegram' && (
-        <div className="space-y-5">
-          {/* Visual 2-Way Purpose Explainer (Why Telegram is Separate from Social Channels) */}
-          <div className="rounded-2xl border border-sky-500/30 bg-[#10141F] p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <SocialBadgeIcon platform="telegram" size="md" />
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h2 className="text-base font-extrabold text-white">
-                      {langUI === 'bn' ? 'টেলিগ্রাম — আপনার পকেট রিমোট কন্ট্রোল ও মোবাইল ইনবক্স' : 'Telegram — Your Pocket Remote Control & Video Inbox'}
-                    </h2>
-                  </div>
-                  <p className="text-xs text-slate-400">
-                    {langUI === 'bn'
-                      ? 'এটি কোনো পাবলিক সোশ্যাল ফিড নয় — এটি দিয়ে আপনি ফোন থেকেই সব ভিডিও অ্যাপ্রুভ ও ডাইরেক্ট আপলোড করতে পারবেন।'
-                      : 'Not a public social feed — Telegram is your private 2-way remote to approve AI reels and upload videos straight from your phone.'}
-                  </p>
-                </div>
-              </div>
-              <div className="flex items-center gap-2">
-                {guideButton('telegram')}
-                {statusPill(!!metaByKey.telegram_bot_token?.configured)}
-              </div>
-            </div>
-
-            {/* 2 Visual Workflow Lanes */}
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-              {/* Lane 1: Mode 1 Auto-Pilot 1-Tap Approve */}
-              <div className="rounded-2xl border border-slate-800 bg-[#0A0D14] p-4 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-[#C8FF00]/15 px-2.5 py-0.5 text-[10px] font-extrabold text-[#C8FF00]">
-                    <Smartphone className="h-3 w-3" />
-                    {langUI === 'bn' ? 'কাজ ১ · ১-ট্যাপ অ্যাপ্রুভাল (মোড ১)' : 'ROLE 1 · 1-TAP APPROVAL (MODE 1)'}
-                  </span>
-                  <span className="text-[10px] font-bold text-slate-400">Auto-Pilot</span>
-                </div>
-                <div className="flex items-center justify-between gap-1.5 text-[11px]">
-                  <div className="flex-1 rounded-xl border border-slate-800 bg-[#10141F] px-2.5 py-2 text-center font-semibold text-slate-300">
-                    {langUI === 'bn' ? 'AI রিল তৈরি' : 'AI Makes Reel'}
-                  </div>
-                  <ArrowRight className="h-3.5 w-3.5 shrink-0 text-sky-400" />
-                  <div className="flex flex-1 items-center justify-center gap-1 rounded-xl border border-sky-500/40 bg-sky-500/10 px-2.5 py-2 text-center font-bold text-sky-400">
-                    <CheckCircle2 className="h-3 w-3 shrink-0" />
-                    <span>{langUI === 'bn' ? 'ফোনে Yes ট্যাপ' : 'Tap Yes on Phone'}</span>
-                  </div>
-                  <ArrowRight className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                  <div className="flex-1 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-2 text-center font-bold text-emerald-400">
-                    {langUI === 'bn' ? 'অটো শিডিউল' : 'Auto-Posted'}
-                  </div>
-                </div>
-              </div>
-
-              {/* Lane 2: Mode 2 Direct Phone Video Upload */}
-              <div className="rounded-2xl border border-slate-800 bg-[#0A0D14] p-4 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-sky-500/15 px-2.5 py-0.5 text-[10px] font-extrabold text-sky-400">
-                    <UploadCloud className="h-3 w-3" />
-                    {langUI === 'bn' ? 'কাজ ২ · ফোন থেকে ডাইরেক্ট আপলোড (মোড ২)' : 'ROLE 2 · DIRECT PHONE UPLOAD (MODE 2)'}
-                  </span>
-                  <span className="text-[10px] font-bold text-slate-400">Any Video</span>
-                </div>
-                <div className="flex items-center justify-between gap-1.5 text-[11px]">
-                  <div className="flex-1 rounded-xl border border-slate-800 bg-[#10141F] px-2.5 py-2 text-center font-semibold text-slate-300">
-                    {langUI === 'bn' ? 'বটে ভিডিও পাঠান' : 'Send Video to Bot'}
-                  </div>
-                  <ArrowRight className="h-3.5 w-3.5 shrink-0 text-sky-400" />
-                  <div className="flex-1 rounded-xl border border-sky-500/40 bg-sky-500/10 px-2.5 py-2 text-center font-bold text-sky-400">
-                    {langUI === 'bn' ? 'অটো ইনবক্স সিঙ্ক' : 'Studio Syncs It'}
-                  </div>
-                  <ArrowRight className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                  <div className="flex-1 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-2 text-center font-bold text-emerald-400">
-                    {langUI === 'bn' ? 'সব চ্যানেলে পোস্ট' : 'All 4 Channels'}
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Telegram Credentials Form Card */}
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-            <div className="lg:col-span-8 rounded-2xl border border-slate-800 bg-[#10141F] p-5 space-y-4">
-              <h3 className="text-sm font-extrabold text-white">
-                {langUI === 'bn' ? 'টেলিগ্রাম বট কানেকশন সেটআপ' : 'Connect Your Personal Telegram Bot'}
-              </h3>
-              {renderSecretInput('telegram_bot_token', 'Telegram Bot Token (from @BotFather)', '123456789:AAH...', 'telegram')}
-              <div>
-                <label className="mb-1.5 block text-xs font-semibold text-slate-300">Your Telegram Chat ID (from @userinfobot)</label>
-                <input
-                  type="text"
-                  name="vault_field_tg_chat_num"
-                  autoComplete="off"
-                  spellCheck={false}
-                  data-lpignore="true"
-                  data-1p-ignore="true"
-                  value={form.telegram_chat_id || ''}
-                  onChange={(e) => setVal('telegram_chat_id', e.target.value)}
-                  placeholder="e.g. 582910421"
-                  className="w-full rounded-xl border border-slate-800 bg-[#080B12] px-3.5 py-2.5 font-mono text-xs text-white focus:border-[#C8FF00] focus:outline-none"
-                />
-              </div>
-            </div>
-
-            {/* Quick KPI Fact Box */}
-            <div className="lg:col-span-4 rounded-2xl border border-slate-800 bg-[#10141F] p-5 flex flex-col justify-between space-y-4">
-              <div className="space-y-3">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                  {langUI === 'bn' ? 'টেলিগ্রাম বট হাইলাইটস' : 'Quick Overview'}
-                </h3>
-                <div className="space-y-2">
-                  {[
-                    { k: langUI === 'bn' ? 'খরচ' : 'Cost', v: langUI === 'bn' ? 'আজীবন ফ্রি (১০০%)' : '100% Free Forever', c: 'text-emerald-400' },
-                    { k: langUI === 'bn' ? 'সেটআপ সময়' : 'Setup Time', v: langUI === 'bn' ? '১ মিনিটের কম' : 'Under 60 Seconds', c: 'text-[#C8FF00]' },
-                    { k: langUI === 'bn' ? 'সিকিউরিটি' : 'Privacy', v: langUI === 'bn' ? 'শুধু আপনার ব্যক্তিগত চ্যাট' : 'Private to Your Chat ID', c: 'text-sky-400' },
-                  ].map((item, i) => (
-                    <div key={i} className="flex items-center justify-between rounded-xl border border-slate-800 bg-[#0A0D14] px-3 py-2 text-xs">
-                      <span className="text-slate-400">{item.k}</span>
-                      <span className={`font-bold ${item.c}`}>{item.v}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setGuideProvider('telegram')}
-                className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#C8FF00]/40 bg-[#C8FF00]/12 px-4 py-2.5 text-xs font-bold text-[#C8FF00] hover:bg-[#C8FF00]/20 cursor-pointer"
-              >
-                <BookOpen className="h-3.5 w-3.5" />
-                {langUI === 'bn' ? 'স্টেপ-বাই-স্টেপ গাইড দেখুন' : 'Open Step-by-Step Guide'}
-              </button>
-            </div>
-          </div>
-        </div>
+        <TelegramVaultPanel
+          langUI={langUI}
+          onOpenGuide={() => setGuideProvider('telegram')}
+          onSaved={onSaved}
+        />
       )}
 
       {/* ================= TAB 3: GLOBAL DYNAMIC AI CREDENTIALS VAULT ================= */}

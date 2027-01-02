@@ -361,6 +361,8 @@ DEFAULT_SETTINGS: Dict[str, Dict[str, Any]] = {
     # 5. Approval & Telegram
     "telegram_bot_token": {"value": "", "category": "approval", "secret": True, "label": "Telegram Bot Token", "recommended": "From @BotFather"},
     "telegram_chat_id": {"value": "", "category": "approval", "secret": False, "label": "Telegram Chat ID", "recommended": "Your Telegram ID"},
+    "telegram_bots_json": {"value": "[]", "category": "approval", "secret": True, "label": "Global Multi-Bot & Multi-User Telegram Vault", "recommended": "Multiple bots & authorized team users globally"},
+    "workspace_telegram_map_json": {"value": "{}", "category": "approval", "secret": False, "label": "Per-Brand Telegram Bot Assignment", "recommended": "Maps each brand workspace to a saved global bot"},
     "auto_send_telegram": {"value": "true", "category": "approval", "secret": False, "label": "Auto-Send Rendered Reel to Telegram", "recommended": "Enabled"},
     "require_human_approval": {"value": "true", "category": "approval", "secret": False, "label": "Require 1-Tap Human Approval Gate", "recommended": "Enabled (Safest)"},
 

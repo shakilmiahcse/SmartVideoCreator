@@ -734,4 +734,65 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+
+  // Global Multi-Bot & Multi-User 2-Way Telegram Vault
+  getTelegramBots: () =>
+    request<{
+      workspace_id: number;
+      assigned_bot_id: string;
+      bots: Array<{
+        id: string;
+        name: string;
+        bot_username: string;
+        token_masked: string;
+        enabled: boolean;
+        two_way_ai: boolean;
+        users: Array<{
+          id: string;
+          name: string;
+          chat_id: string;
+          role: 'admin' | 'approver' | 'viewer';
+          active: boolean;
+        }>;
+        created_at: string;
+      }>;
+    }>('/api/telegram-bots'),
+  saveTelegramBot: (payload: {
+    id?: string;
+    name: string;
+    bot_token?: string;
+    enabled?: boolean;
+    two_way_ai?: boolean;
+    users: Array<{
+      id?: string;
+      name: string;
+      chat_id: string;
+      role: 'admin' | 'approver' | 'viewer';
+      active: boolean;
+    }>;
+  }) =>
+    request<{
+      ok: boolean;
+      bot_id: string;
+      name: string;
+      bot_username: string;
+      message: string;
+    }>('/api/telegram-bots', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  assignTelegramBot: (bot_id: string) =>
+    request<{ ok: boolean; workspace_id: number; bot_id: string; message: string }>('/api/telegram-bots/assign', {
+      method: 'POST',
+      body: JSON.stringify({ bot_id }),
+    }),
+  deleteTelegramBot: (bot_id: string) =>
+    request<{ ok: boolean; deleted?: string; message: string }>(`/api/telegram-bots/${encodeURIComponent(bot_id)}`, {
+      method: 'DELETE',
+    }),
+  pingTelegramBot: (bot_id: string) =>
+    request<{ ok: boolean; sent_count: number; message: string }>(
+      `/api/telegram-bots/${encodeURIComponent(bot_id)}/ping`,
+      { method: 'POST' }
+    ),
 };
