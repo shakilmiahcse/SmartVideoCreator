@@ -801,9 +801,20 @@ export const DashboardView: React.FC<Props> = ({
             {/* Left: Crisp Media Frame + Video/Cover Switcher + Live Social Channel Links */}
             <div className="md:col-span-5 flex flex-col items-center space-y-3">
               {modalReel.cover_path && modalReel.video_path && (
-                <div className="flex w-full max-w-[248px] items-center justify-between">
-                  <StatusPill status={modalReel.status} />
-                  <div className="flex rounded-lg border border-slate-800 bg-[#0A0D14] p-0.5 text-[11px]">
+                <div className="flex w-full max-w-[248px] items-center justify-between gap-2">
+                  {isLive ? (
+                    <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-emerald-400">
+                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                      LIVE
+                    </span>
+                  ) : modalReel.status === 'published' ? (
+                    <span className="inline-flex items-center whitespace-nowrap rounded-full border border-sky-500/40 bg-sky-500/15 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-sky-400">
+                      SCHEDULED
+                    </span>
+                  ) : (
+                    <StatusPill status={modalReel.status} />
+                  )}
+                  <div className="flex shrink-0 rounded-lg border border-slate-800 bg-[#0A0D14] p-0.5 text-[11px]">
                     <button
                       type="button"
                       onClick={() => setModalMediaTab('video')}
@@ -845,25 +856,37 @@ export const DashboardView: React.FC<Props> = ({
 
               {/* Live Published Social Links Strip */}
               {liveEntries.length > 0 && (
-                <div className="w-full max-w-[248px] rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-2.5 space-y-1.5">
+                <div className="w-full max-w-[248px] rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-2.5 space-y-2">
                   <div className="flex items-center justify-between text-[10px] font-extrabold uppercase tracking-wider text-emerald-400">
                     <span>{langUI === 'bn' ? 'লাইভ পোস্ট লিংক' : 'Live On Social'}</span>
                     <span>{liveEntries.length} {langUI === 'bn' ? 'চ্যানেল' : 'live'}</span>
                   </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {liveEntries.map(([ch, url]) => (
-                      <a
-                        key={ch}
-                        href={url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-[#0A0D14] px-2.5 py-1 text-[11px] font-bold text-slate-200 hover:border-[#C8FF00]/60 hover:text-[#C8FF00]"
-                      >
-                        <SocialBadgeIcon platform={ch} size="sm" />
-                        <span className="capitalize">{ch.replace('_shorts', '').replace('_reels', '')}</span>
-                        <ArrowUpRight className="h-3 w-3" />
-                      </a>
-                    ))}
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {liveEntries.map(([ch, url]) => {
+                      const niceLabel =
+                        ch === 'youtube_shorts'
+                          ? 'YouTube'
+                          : ch === 'facebook_reels'
+                          ? 'Facebook'
+                          : ch === 'instagram'
+                          ? 'Instagram'
+                          : ch === 'tiktok'
+                          ? 'TikTok'
+                          : ch.replace('_shorts', '').replace('_reels', '');
+                      return (
+                        <a
+                          key={ch}
+                          href={url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center justify-center gap-1 rounded-lg border border-slate-700 bg-[#0A0D14] px-2 py-1.5 text-[11px] font-bold text-slate-200 hover:border-[#C8FF00]/60 hover:text-[#C8FF00]"
+                        >
+                          <SocialBadgeIcon platform={ch} size="sm" />
+                          <span className="truncate">{niceLabel}</span>
+                          <ArrowUpRight className="h-3 w-3 shrink-0" />
+                        </a>
+                      );
+                    })}
                   </div>
                 </div>
               )}
