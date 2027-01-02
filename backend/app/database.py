@@ -401,6 +401,7 @@ DEFAULT_SETTINGS: Dict[str, Dict[str, Any]] = {
     "tiktok_access_token": {"value": "", "category": "publishing", "secret": True, "label": "TikTok Content API Token", "recommended": "Auto-saved via TikTok Login"},
     "tiktok_refresh_token": {"value": "", "category": "publishing", "secret": True, "label": "TikTok OAuth Refresh Token", "recommended": "Auto-refreshes TikTok token"},
     "tiktok_display_name": {"value": "", "category": "publishing", "secret": False, "label": "Connected TikTok Account", "recommended": "Auto-detected via TikTok Login"},
+    "tiktok_site_verification": {"value": "", "category": "publishing", "secret": False, "label": "TikTok Domain Verification Signature", "recommended": "Paste tiktok-developers-site-verification=... from TikTok Portal"},
     "manychat_api_key": {"value": "", "category": "publishing", "secret": True, "label": "ManyChat API Key (Safe Auto-DM)", "recommended": "Meta-approved Auto-DM"},
 
     # 7. Automated Backup Retention & Google Drive Cloud Sync

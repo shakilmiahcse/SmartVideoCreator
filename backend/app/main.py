@@ -4539,14 +4539,44 @@ async def public_terms_of_service(request: Request) -> HTMLResponse:
     return HTMLResponse(content=render_terms_of_service_html(origin, email))
 
 
+def _resolve_tiktok_verification_sig() -> str:
+    """Reads TikTok URL/Domain verification signature dynamically from UI Settings DB (zero .env needed!)."""
+    raw = ""
+    try:
+        conn = get_connection()
+        key_col = "`key`" if DB_ENGINE == "mysql" else "key"
+        row = conn.execute(
+            f"SELECT value FROM user_settings WHERE {key_col} = 'tiktok_site_verification' AND TRIM(value) != '' ORDER BY updated_at DESC LIMIT 1"
+        ).fetchone()
+        if not row:
+            row = conn.execute(
+                f"SELECT value FROM settings WHERE {key_col} = 'tiktok_site_verification' AND TRIM(value) != '' LIMIT 1"
+            ).fetchone()
+        conn.close()
+        if row and row["value"]:
+            raw = str(row["value"]).strip()
+    except Exception:
+        pass
+
+    if not raw:
+        raw = (os.getenv("TIKTOK_SITE_VERIFICATION") or "").strip()
+    if not raw:
+        return ""
+    if raw.startswith("tiktok-developers-site-verification="):
+        return raw
+    return f"tiktok-developers-site-verification={raw}"
+
+
 @app.get("/tiktok{verify_id}.txt", response_class=PlainTextResponse)
 @app.get("/terms/tiktok{verify_id}.txt", response_class=PlainTextResponse)
 @app.get("/privacy/tiktok{verify_id}.txt", response_class=PlainTextResponse)
 async def tiktok_domain_verification_file(verify_id: str) -> PlainTextResponse:
-    sig = (
-        os.getenv("TIKTOK_SITE_VERIFICATION")
-        or "tiktok-developers-site-verification=CSVZM4D9Tpec1gHTw7WQSurVFsOufOrE"
-    ).strip()
+    sig = _resolve_tiktok_verification_sig()
+    if not sig:
+        raise HTTPException(
+            404,
+            "TikTok verification signature not configured yet. Paste it in Settings -> Social Channels -> TikTok -> Apps.",
+        )
     return PlainTextResponse(content=sig, media_type="text/plain")
 
 

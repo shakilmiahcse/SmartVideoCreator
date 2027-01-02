@@ -2827,6 +2827,72 @@ export const ApiVaultView: React.FC<Props> = ({ settings, langUI, onSaved }) => 
                   )}
                 </div>
               )}
+
+              {/* TikTok URL Properties / Domain Verification Signature (UI-configurable, zero .env access needed!) */}
+              {prov === 'tiktok' && (
+                <div className="rounded-xl border border-cyan-500/30 bg-cyan-500/5 p-3.5 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-xs font-extrabold text-white">
+                      {langUI === 'bn'
+                        ? 'TikTok ডোমেইন ভেরিফিকেশন সিগনেচার (URL Properties)'
+                        : 'TikTok Domain Verification Signature (URL Properties)'}
+                    </div>
+                    {form.tiktok_site_verification && (
+                      <a
+                        href={`${window.location.origin}/tiktok-verify.txt`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-[10.5px] font-bold text-emerald-400 hover:underline"
+                      >
+                        {langUI === 'bn' ? 'লাইভ লিংক টেস্ট করুন ↗' : 'Test Live File ↗'}
+                      </a>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-slate-400">
+                    {langUI === 'bn'
+                      ? 'TikTok পোর্টালের verification signature এখানে বসিয়ে সেভ করলেই /, /terms ও /privacy সাথে সাথে ভেরিফাই হবে (কোনো .env বা সার্ভার এডিট লাগবে না)।'
+                      : 'Paste the signature from TikTok Portal here & save — immediately serves /, /terms & /privacy verification files with zero .env edits.'}
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={form.tiktok_site_verification || ''}
+                      onChange={(e) => setVal('tiktok_site_verification', e.target.value)}
+                      placeholder="tiktok-developers-site-verification=..."
+                      className="flex-1 rounded-xl border border-slate-700 bg-[#080B12] px-3 py-2 font-mono text-[11px] text-white focus:border-[#C8FF00] focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const raw = (form.tiktok_site_verification || '').trim();
+                        if (!raw) {
+                          swal.toast(
+                            langUI === 'bn' ? 'আগে ভেরিফিকেশন সিগনেচারটি বসান' : 'Paste your TikTok verification signature first',
+                            'warning'
+                          );
+                          return;
+                        }
+                        try {
+                          await api.updateSettings({ tiktok_site_verification: raw });
+                          onSaved();
+                          swal.toast(
+                            langUI === 'bn'
+                              ? 'TikTok ভেরিফিকেশন সিগনেচার সেভ হয়েছে! এখন TikTok পোর্টালে Verify ক্লিক করুন ✓'
+                              : 'TikTok verification signature saved! Click Verify in TikTok Portal now ✓',
+                            'success'
+                          );
+                        } catch (err) {
+                          swal.toast(err instanceof Error ? err.message : 'Save failed', 'danger');
+                        }
+                      }}
+                      className="inline-flex h-9 shrink-0 items-center gap-1 rounded-xl bg-[#C8FF00] px-3.5 text-xs font-extrabold text-slate-950 hover:brightness-95 cursor-pointer"
+                    >
+                      <Save className="h-3.5 w-3.5" />
+                      <span>{langUI === 'bn' ? 'সেভ' : 'Save'}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           );
         })()}
