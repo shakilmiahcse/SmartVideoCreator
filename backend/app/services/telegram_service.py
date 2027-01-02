@@ -31,32 +31,51 @@ _CODE_CHANGE_PATTERNS = re.compile(
     re.IGNORECASE,
 )
 
+_EMOJI_STRIP_RE = re.compile(r"[\U0001F300-\U0001FAFF\u2600-\u27BF\uFE0F]")
+
+
+def _clean_tg_text(text: str) -> str:
+    """Removes decorative emojis for crisp, professional formatted Telegram messages."""
+    cleaned = _EMOJI_STRIP_RE.sub("", text or "")
+    cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
+    return re.sub(r"\n[ \t]+", "\n", cleaned).strip()
+
 
 def _two_way_reminder_text(lang: str = "bn") -> str:
     if lang == "bn":
         return (
-            "💬 2-Way AI চ্যাট চালু আছে: আপনি এখানে সরাসরি ভিডিও পাঠাতে পারেন (ক্যাপশন/কভার না দিলে অটো তৈরি হবে) "
+            "2-Way AI চ্যাট চালু আছে:\n"
+            "আপনি এখানে সরাসরি ভিডিও পাঠাতে পারেন (ক্যাপশন/কভার না দিলে অটো তৈরি হবে) "
             "অথবা মেসেজ করে স্ট্যাটাস, অ্যাপ্রুভাল, টাইটেল/ক্যাপশন এডিট ও আইডিয়া ম্যানেজ করতে পারেন।"
         )
     return (
-        "💬 2-Way AI Chat Active: Send any video here (cover & caption auto-generated if blank) "
-        "or message me anytime for status, approvals, caption edits & new ideas."
+        "2-Way AI Chat Active:\n"
+        "Send any video here (cover & caption auto-generated if blank) "
+        "or message anytime for status, approvals, caption edits & new ideas."
     )
 
 
 def _code_refusal_text(lang: str = "bn") -> str:
     if lang == "bn":
         return (
-            "🔒 দুঃখিত, আমি অ্যাপের সোর্স কোড বা নতুন ফিচার পরিবর্তন করতে পারি না।\n"
+            "[অনুমতি সীমাবদ্ধ]\n"
+            "দুঃখিত, আমি অ্যাপের সোর্স কোড বা নতুন ফিচার পরিবর্তন করতে পারি না।\n"
             "নতুন ফিচার বা কোড পরিবর্তনের জন্য অনুগ্রহ করে আপনার ডেভেলপারের সাথে যোগাযোগ করুন।\n\n"
-            "✅ তবে আপনার ডাটা-সংক্রান্ত সব কাজ (ভিডিও অ্যাপ্রুভ, টাইটেল/ক্যাপশন এডিট, নতুন আইডিয়া যোগ, "
-            "স্মার্ট অ্যানালাইসিস, ব্র্যান্ড পজ/চালু ও লাইভ স্ট্যাটাস) আমি এখনই করে দিতে পারি!"
+            "ডাটা-সংক্রান্ত যে কাজগুলো আমি এখনই করে দিতে পারি:\n"
+            "• ভিডিও অ্যাপ্রুভ / ডিক্লাইন\n"
+            "• টাইটেল ও ক্যাপশন এডিট\n"
+            "• নতুন আইডিয়া ও হুক যোগ করা\n"
+            "• স্মার্ট গ্রোথ অ্যানালাইসিস ও লাইভ স্ট্যাটাস"
         )
     return (
-        "🔒 Sorry, I cannot modify application source code or build new software features.\n"
+        "[Restricted Action]\n"
+        "Sorry, I cannot modify application source code or build new software features.\n"
         "Please contact your developer for new features or code changes.\n\n"
-        "✅ I CAN handle all your studio data tasks right here: approve/decline videos, edit titles & captions, "
-        "add topic ideas, run growth analysis, pause/resume brands, and check live stats!"
+        "Data tasks I can handle right here:\n"
+        "• Approve / decline pending videos\n"
+        "• Edit titles & captions\n"
+        "• Add new topic ideas & hooks\n"
+        "• Run growth analysis, pause/resume brands & check live status"
     )
 
 
@@ -88,12 +107,21 @@ async def send_two_way_welcome_ping(
     lang = (settings.get("default_language") or "bn").strip().lower()
     brand_name = (settings.get("brand_name") or "Creator Studio").strip()
     msg = (
-        f"🤖 *{brand_name} — 2-Way Telegram AI Remote Active ✓*\n\n"
+        f"*{brand_name} — 2-Way Telegram Remote [ACTIVE]*\n"
+        f"────────────────────\n"
         f"{_two_way_reminder_text(lang)}\n\n"
         + (
-            "উদাহরণ মেসেজ:\n• `/status` — আজকের লাইভ রিপোর্ট\n• `শেষ ভিডিওর ক্যাপশন বদলে ... দাও`\n• `নতুন আইডিয়া যোগ করো: ...`\n• যেকোনো ভিডিও সরাসরি পাঠান (অটো কভার ও ক্যাপশন তৈরি হবে)"
+            "*উদাহরণ মেসেজ:*\n"
+            "• `/status` — আজকের লাইভ রিপোর্ট\n"
+            "• `শেষ ভিডিওর ক্যাপশন বদলে ... দাও`\n"
+            "• `নতুন আইডিয়া যোগ করো: ...`\n"
+            "• যেকোনো ভিডিও সরাসরি পাঠান (অটো কভার ও ক্যাপশন তৈরি হবে)"
             if lang == "bn"
-            else "Try messaging:\n• `/status` — Today's live studio report\n• `Approve reel #12`\n• `Add idea: ...`\n• Send any video directly (auto cover & caption!)"
+            else "*Try messaging:*\n"
+            "• `/status` — Today's live studio report\n"
+            "• `Approve reel #12`\n"
+            "• `Add idea: ...`\n"
+            "• Send any video directly (auto cover & caption)"
         )
     )
     sent = 0
@@ -266,18 +294,19 @@ async def send_reel_for_approval(
         return {"sent": False, "reason": "Video file not found."}
 
     text = (
-        f"🎬 *Video #{reel_id} Ready for Approval*\n"
-        f"*{title}*\n\n"
-        f"⏰ Scheduled: `{scheduled_time}`\n"
-        f"📝 Caption:\n{caption[:550]}\n\n"
-        f"Tap a button below to Approve & Schedule across all channels:"
+        f"*Video #{reel_id} — Ready for Approval*\n"
+        f"────────────────────\n"
+        f"*Title:* {title}\n"
+        f"*Schedule:* `{scheduled_time}`\n\n"
+        f"*Caption:*\n{caption[:550]}\n\n"
+        f"Select an action below:"
     )
     reply_markup = json.dumps(
         {
             "inline_keyboard": [
                 [
-                    {"text": "✅ Approve & Schedule", "callback_data": f"approve:{reel_id}"},
-                    {"text": "❌ Decline", "callback_data": f"reject:{reel_id}"},
+                    {"text": "Approve & Schedule", "callback_data": f"approve:{reel_id}"},
+                    {"text": "Decline", "callback_data": f"reject:{reel_id}"},
                 ]
             ]
         }
@@ -333,35 +362,35 @@ async def send_publish_status_alert(
     hints = pub_result.get("error_hints") or {}
 
     if mode == "partial_published":
-        header = f"⚠️ PARTIAL PUBLISH — Reel #{reel_id}"
+        header = f"[PARTIAL PUBLISH] Reel #{reel_id}"
     elif mode == "publish_failed":
-        header = f"❌ PUBLISH FAILED — Reel #{reel_id}"
+        header = f"[PUBLISH FAILED] Reel #{reel_id}"
     else:
-        header = f"✅ PUBLISHED LIVE — Reel #{reel_id}"
+        header = f"[PUBLISHED LIVE] Reel #{reel_id}"
 
-    lines = [header, f"🎬 {title}", ""]
+    lines = [header, "────────────────────", f"Title: {title}", ""]
     if succeeded:
-        lines.append("✅ Succeeded Channels:")
+        lines.append("Succeeded Channels:")
         for ch in succeeded:
             u = live_urls.get(ch, "")
-            lines.append(f"  • {ch.replace('_', ' ').title()}" + (f": {u}" if u else " ✓"))
+            lines.append(f"• {ch.replace('_', ' ').title()}" + (f": {u}" if u else " (Live)"))
         lines.append("")
     if failed:
-        lines.append("❌ Failed Channels (Reason & Fix):")
+        lines.append("Failed Channels (Reason & Fix):")
         for ch in failed:
             err = str(errors.get(ch, "Upload failed"))[:180]
             hint = str(hints.get(ch, ""))[:140]
-            lines.append(f"  • {ch.replace('_', ' ').title()}: {err}")
+            lines.append(f"• {ch.replace('_', ' ').title()}: {err}")
             if hint:
-                lines.append(f"    💡 Fix: {hint}")
+                lines.append(f"  Fix: {hint}")
 
     keyboard = None
     if failed:
         keyboard = {
             "inline_keyboard": [
                 [
-                    {"text": f"🔄 Retry Failed ({len(failed)})", "callback_data": f"retry_pub:{reel_id}"},
-                    {"text": "⏭️ Skip / Dismiss", "callback_data": f"skip_pub:{reel_id}"},
+                    {"text": f"Retry Failed ({len(failed)})", "callback_data": f"retry_pub:{reel_id}"},
+                    {"text": "Skip / Dismiss", "callback_data": f"skip_pub:{reel_id}"},
                 ]
             ]
         }
@@ -422,31 +451,33 @@ async def send_daily_publish_digest(settings: Dict[str, str], user_id: int, work
             waiting_list.append((r, pub))
 
     lines = [
-        f"📊 Daily Publishing Report ({today_s})",
-        f"✅ All Live: {len(all_live)}  |  ⚠️ Partial: {len(partial_list)}  |  ❌ Failed: {len(failed_list)}  |  ⏰ Waiting: {len(waiting_list)}",
+        f"Daily Publishing Report ({today_s})",
+        "────────────────────",
+        f"Live: {len(all_live)} | Partial: {len(partial_list)} | Failed: {len(failed_list)} | Waiting: {len(waiting_list)}",
         "",
     ]
 
     problem_items = partial_list + failed_list
     if problem_items:
-        lines.append("🔧 Needs Attention (Failed / Partial Channels):")
+        lines.append("Needs Attention (Failed / Partial Channels):")
         for r, pub in problem_items[:6]:
             errs = pub.get("errors") or {}
             ok_chs = pub.get("succeeded_channels") or []
             lines.append(f"• #{r['id']} {r['title'][:45]}")
             if ok_chs:
-                lines.append(f"   ✅ Live: {', '.join(c.replace('_', ' ') for c in ok_chs)}")
+                lines.append(f"  Live: {', '.join(c.replace('_', ' ') for c in ok_chs)}")
             for ch, emsg in errs.items():
-                lines.append(f"   ❌ {ch.replace('_', ' ')}: {str(emsg)[:130]}")
+                lines.append(f"  Failed ({ch.replace('_', ' ')}): {str(emsg)[:130]}")
         lines.append("")
-        lines.append("Tap below to automatically retry ONLY the failed channels (already-posted channels will NOT be duplicated):")
+        lines.append("Tap below to retry ONLY the failed channels (already-posted channels will not be duplicated):")
     elif all_live:
-        lines.append("🎉 Every scheduled video published cleanly across all connected channels today!")
+        lines.append("All scheduled videos published cleanly across connected channels today.")
     else:
-        lines.append("ℹ️ No failed schedules today. All systems healthy.")
+        lines.append("No failed schedules today. All systems healthy.")
 
     lang = (settings.get("default_language") or "bn").strip().lower()
     lines.append("")
+    lines.append("────────────────────")
     lines.append(_two_way_reminder_text(lang))
 
     sent_cnt = 0
@@ -457,7 +488,7 @@ async def send_daily_publish_digest(settings: Dict[str, str], user_id: int, work
                 if problem_items:
                     payload["reply_markup"] = {
                         "inline_keyboard": [
-                            [{"text": f"🔄 Retry All Failed Channels ({len(problem_items)} videos)", "callback_data": "retry_all_failed:0"}]
+                            [{"text": f"Retry All Failed ({len(problem_items)} videos)", "callback_data": "retry_all_failed:0"}]
                         ]
                     }
                 resp = await client.post(f"https://api.telegram.org/bot{token}/sendMessage", json=payload)
@@ -596,31 +627,39 @@ async def _handle_telegram_ai_chat(
     is_bn = bool(re.search(r"[\u0980-\u09FF]", clean_txt)) or lang == "bn"
     reply_lang = "bn" if is_bn else "en"
 
-    async def _send(msg_text: str) -> None:
-        await client.post(
-            f"https://api.telegram.org/bot{token}/sendMessage",
-            json={"chat_id": chat_id, "text": msg_text[:3900]},
-        )
+    async def _send(msg_text: str, markdown: bool = False) -> None:
+        clean_out = _clean_tg_text(msg_text)[:3900]
+        payload_s: Dict[str, Any] = {"chat_id": chat_id, "text": clean_out}
+        if markdown:
+            payload_s["parse_mode"] = "Markdown"
+        resp = await client.post(f"https://api.telegram.org/bot{token}/sendMessage", json=payload_s)
+        if markdown and (resp.status_code != 200 or not resp.json().get("ok")):
+            await client.post(
+                f"https://api.telegram.org/bot{token}/sendMessage",
+                json={"chat_id": chat_id, "text": clean_out.replace("*", "").replace("`", "")},
+            )
 
     # 1) 0-TOKEN FAST COMMANDS (/start, /help)
     if low in ("/start", "/help", "help", "hi", "hello", "হ্যালো", "হেল্প"):
         brand = settings.get("brand_name") or "Creator Studio"
         await _send(
-            f"👋 {brand} — 2-Way AI Remote চালু আছে!\n\n"
+            f"*{brand} — 2-Way AI Remote [ACTIVE]*\n"
+            f"────────────────────\n"
             f"{_two_way_reminder_text(reply_lang)}\n\n"
             + (
-                "📌 যা করতে পারবেন:\n"
+                "*যা করতে পারবেন:*\n"
                 "• `/status` — লাইভ স্ট্যাটাস ও পেন্ডিং ভিডিও দেখুন\n"
                 "• সরাসরি ভিডিও পাঠান (কভার ও ক্যাপশন অটো তৈরি হবে)\n"
                 "• মেসেজ করুন: \"রিল #12 অ্যাপ্রুভ করো\", \"রিল #12 এর টাইটেল বদলে ... দাও\", \"নতুন আইডিয়া যোগ করো: ...\", \"স্মার্ট অ্যানালাইসিস চালাও\"\n"
-                "• কোড/নতুন ফিচার পরিবর্তনের জন্য ডেভেলপারের সাথে যোগাযোগ করুন।"
+                "• কোড বা নতুন ফিচার পরিবর্তনের জন্য ডেভেলপারের সাথে যোগাযোগ করুন।"
                 if reply_lang == "bn"
-                else "📌 What you can do here:\n"
+                else "*Available Actions:*\n"
                 "• `/status` — Live studio status & pending approvals\n"
-                "• Send any video (auto cover & caption if blank!)\n"
+                "• Send any video (auto cover & caption if blank)\n"
                 "• Message naturally: \"Approve reel #12\", \"Update reel #12 title to ...\", \"Add idea: ...\", \"Run growth analysis\"\n"
                 "• For code changes or new features, please contact your developer."
-            )
+            ),
+            markdown=True,
         )
         return 1
 
@@ -653,20 +692,22 @@ async def _handle_telegram_ai_chat(
 
     # 3) 0-TOKEN FAST /status COMMAND
     if low in ("/status", "status", "স্ট্যাটাস", "রিপোর্ট"):
-        p_lines = "\n".join(f"  • #{r['id']} {r['title'][:42]} ({r['scheduled_time']})" for r in pending_rows) or "  • None"
-        q_lines = "\n".join(f"  • {(r['title'] or r['topic'])[:44]}" for r in q_rows) or "  • Empty"
+        p_lines = "\n".join(f"• #{r['id']} {r['title'][:42]} ({r['scheduled_time']})" for r in pending_rows) or "• None"
+        q_lines = "\n".join(f"• {(r['title'] or r['topic'])[:44]}" for r in q_rows) or "• Empty"
         await _send(
-            f"📊 {ws_name} ({'24/7 Active 🟢' if ws_active else 'Paused ⏸️'})\n"
-            f"• Ready for Approval: {len(pending_rows)}\n"
-            f"• Published / Scheduled: {pub_cnt}\n"
-            f"• Next Scripts in Pipeline: {len(q_rows)}+\n\n"
-            f"⏳ Pending Reels:\n{p_lines}\n\n"
-            f"📝 Upcoming Scripts:\n{q_lines}"
+            f"*{ws_name}* — `[{'24/7 ACTIVE' if ws_active else 'PAUSED'}]`\n"
+            f"────────────────────\n"
+            f"• Ready for Approval: *{len(pending_rows)}*\n"
+            f"• Published / Scheduled: *{pub_cnt}*\n"
+            f"• Upcoming Scripts: *{len(q_rows)}+*\n\n"
+            f"*Pending Reels:*\n{p_lines}\n\n"
+            f"*Upcoming Scripts:*\n{q_lines}",
+            markdown=True,
         )
         return 1
 
     if not two_way_enabled:
-        await _send("ℹ️ 2-Way AI Chat is currently paused for this bot. Enable it in Settings → Telegram Remote.")
+        await _send("2-Way AI Chat is currently paused for this bot. Enable it in Settings -> Telegram Remote.")
         return 1
 
     # 4) SINGLE ULTRA-COMPACT TOKEN-OPTIMIZED AI CALL (~250 tokens!)
@@ -684,6 +725,7 @@ async def _handle_telegram_ai_chat(
         f"You are a 2-way Telegram Studio Data Assistant. Reply ONLY in {lang_label}. "
         "STRICT RULE: You can ONLY answer questions and manage studio DATA (approve/reject reels, edit reel title/caption, add topic idea, run growth analysis, pause/resume brand). "
         "If the user asks for ANY app code change, UI redesign, new software feature, or server change, set action='code_change_refusal'. "
+        "Never use emojis or icons in replies; use clean formatted plain text only. "
         "Be ultra-brief to save tokens. Return ONLY compact valid JSON."
     )
     usr_p = (
@@ -695,9 +737,10 @@ async def _handle_telegram_ai_chat(
     parsed, _ = await call_llm_json(settings, sys_p, usr_p, max_tokens=280, agent_role="analytics")
     if not isinstance(parsed, dict) or not parsed.get("action"):
         await _send(
-            "🤖 মেসেজ পেয়েছি! `/status` লিখে লাইভ স্ট্যাটাস দেখুন, অথবা সরাসরি ভিডিও পাঠান (অটো কভার ও ক্যাপশন তৈরি হবে)।"
+            "মেসেজ পেয়েছি। `/status` লিখে লাইভ স্ট্যাটাস দেখুন, অথবা সরাসরি ভিডিও পাঠান (অটো কভার ও ক্যাপশন তৈরি হবে)।"
             if reply_lang == "bn"
-            else "🤖 Got your message! Send `/status` for live stats, or send a video (cover & caption auto-generated)."
+            else "Message received. Send `/status` for live stats, or send a video (cover & caption auto-generated).",
+            markdown=True,
         )
         return 1
 
@@ -731,7 +774,7 @@ async def _handle_telegram_ai_chat(
                 log_pipeline(rid, "Telegram AI Chat", "completed", f"Approved via 2-way chat ({pub_res.get('mode')}) ✓", pub_res)
                 from app.services.audit_service import record_audit_event
                 record_audit_event(user_id, workspace_id, f"Telegram ({chat_id})", "telegram", "reel_approved", f"Approved Reel #{rid} via Telegram 2-Way AI Chat", "reel", str(rid))
-                await _send(f"✅ রিল #{rid} অ্যাপ্রুভ ও শিডিউল হয়েছে ({sched_date} · {sched_time})!" if reply_lang == "bn" else f"✅ Reel #{rid} approved & scheduled ({sched_date} · {sched_time})!")
+                await _send(f"[APPROVED] রিল #{rid} অ্যাপ্রুভ ও শিডিউল হয়েছে ({sched_date} · {sched_time})।" if reply_lang == "bn" else f"[APPROVED] Reel #{rid} approved & scheduled ({sched_date} · {sched_time}).")
                 return 1
 
     elif action == "reject_reel":
@@ -743,7 +786,7 @@ async def _handle_telegram_ai_chat(
             conn_u.close()
             from app.services.audit_service import record_audit_event
             record_audit_event(user_id, workspace_id, f"Telegram ({chat_id})", "telegram", "reel_rejected", f"Declined Reel #{rid} via Telegram 2-Way AI Chat", "reel", str(rid))
-            await _send(f"❌ রিল #{rid} ডিক্লাইন করা হয়েছে।" if reply_lang == "bn" else f"❌ Reel #{rid} declined.")
+            await _send(f"[DECLINED] রিল #{rid} ডিক্লাইন করা হয়েছে।" if reply_lang == "bn" else f"[DECLINED] Reel #{rid} declined.")
             return 1
 
     elif action == "update_reel":
@@ -762,7 +805,7 @@ async def _handle_telegram_ai_chat(
             conn_u.close()
             from app.services.audit_service import record_audit_event
             record_audit_event(user_id, workspace_id, f"Telegram ({chat_id})", "telegram", "reel_edited", f"Updated Reel #{rid} title/caption via Telegram 2-Way AI", "reel", str(rid))
-            await _send(f"✏️ রিল #{rid} আপডেট হয়েছে ✓\n{new_t or new_c[:120]}" if reply_lang == "bn" else f"✏️ Updated Reel #{rid} ✓\n{new_t or new_c[:120]}")
+            await _send(f"[UPDATED] রিল #{rid} আপডেট হয়েছে:\n{new_t or new_c[:120]}" if reply_lang == "bn" else f"[UPDATED] Reel #{rid} updated:\n{new_t or new_c[:120]}")
             return 1
 
     elif action == "add_idea":
@@ -787,7 +830,7 @@ async def _handle_telegram_ai_chat(
             conn_i.close()
             from app.services.audit_service import record_audit_event
             record_audit_event(user_id, workspace_id, f"Telegram ({chat_id})", "telegram", "telegram_ai_action", f"Added topic idea via Telegram: {tp[:90]}", "topic", "")
-            await _send(f"💡 নতুন আইডিয়া পাইপলাইনে যুক্ত হয়েছে ✓\n• টপিক: {tp}" + (f"\n• হুক: {hk}" if hk else "") if reply_lang == "bn" else f"💡 Added to Script Pipeline ✓\n• Topic: {tp}" + (f"\n• Hook: {hk}" if hk else ""))
+            await _send(f"[ADDED] নতুন আইডিয়া পাইপলাইনে যুক্ত হয়েছে:\n• টপিক: {tp}" + (f"\n• হুক: {hk}" if hk else "") if reply_lang == "bn" else f"[ADDED] Added to Script Pipeline:\n• Topic: {tp}" + (f"\n• Hook: {hk}" if hk else ""))
             return 1
 
     elif action == "run_growth_analysis":
@@ -796,7 +839,7 @@ async def _handle_telegram_ai_chat(
 
         irid = create_intelligence_run(user_id, workspace_id)
         asyncio.create_task(execute_three_day_intelligence(irid, user_id, workspace_id, force=True))
-        await _send(f"🚀 স্মার্ট গ্রোথ অ্যানালাইসিস (Run #{irid}) শুরু হয়েছে! ১ মিনিটের মধ্যে নতুন স্ক্রিপ্ট তৈরি হয়ে যাবে।" if reply_lang == "bn" else f"🚀 Smart Growth Analysis (Run #{irid}) started! Fresh scripts will be queued shortly.")
+        await _send(f"[STARTED] স্মার্ট গ্রোথ অ্যানালাইসিস (Run #{irid}) শুরু হয়েছে। ১ মিনিটের মধ্যে নতুন স্ক্রিপ্ট তৈরি হয়ে যাবে।" if reply_lang == "bn" else f"[STARTED] Smart Growth Analysis (Run #{irid}) started. Fresh scripts will be queued shortly.")
         return 1
 
     elif action == "toggle_brand":
@@ -806,13 +849,13 @@ async def _handle_telegram_ai_chat(
         conn_w.commit()
         conn_w.close()
         await _send(
-            f"{'▶️' if new_act else '⏸️'} '{ws_name}' এখন {'২৪/৭ চালু (Active)' if new_act else 'বিরতিতে (Paused)'} করা হয়েছে।"
+            f"[{'ACTIVE' if new_act else 'PAUSED'}] '{ws_name}' এখন {'২৪/৭ চালু (Active)' if new_act else 'বিরতিতে (Paused)'} করা হয়েছে।"
             if reply_lang == "bn"
-            else f"{'▶️' if new_act else '⏸️'} '{ws_name}' automation is now {'Active' if new_act else 'Paused'}."
+            else f"[{'ACTIVE' if new_act else 'PAUSED'}] '{ws_name}' automation is now {'Active' if new_act else 'Paused'}."
         )
         return 1
 
-    await _send(ai_reply or ("✅ কমান্ড প্রসেস করা হয়েছে।" if reply_lang == "bn" else "✅ Done."))
+    await _send(ai_reply or ("কমান্ড প্রসেস করা হয়েছে।" if reply_lang == "bn" else "Done."))
     return 1
 
 
@@ -924,18 +967,18 @@ async def process_telegram_update(
                         log_pipeline(rid, "Telegram 1-Tap", "completed", f"Approved from Telegram ({pub_res.get('mode')}) ✓", pub_res)
                         if pub_res.get("mode") == "live_published":
                             urls = "\n".join(f"• {k}: {v}" for k, v in (pub_res.get("live_urls") or {}).items())
-                            reply_txt = f"🎉 Video #{rid} approved & published LIVE!\n{urls}"
-                            button_badge = "✅ Approved & Published Live"
+                            reply_txt = f"[PUBLISHED LIVE] Video #{rid}\n{urls}"
+                            button_badge = "Approved & Published Live"
                         elif pub_res.get("mode") == "scheduled_waiting":
-                            reply_txt = f"✅ Video #{rid} approved & scheduled for {sched_date} at {sched_time} across: {', '.join(plats)}"
-                            button_badge = f"✅ Approved · Scheduled {sched_time}"
+                            reply_txt = f"[SCHEDULED] Video #{rid} approved for {sched_date} at {sched_time}\nChannels: {', '.join(plats)}"
+                            button_badge = f"Approved · Scheduled {sched_time}"
                         elif pub_res.get("errors"):
                             errs = "\n".join(f"• {k}: {str(v)[:130]}" for k, v in (pub_res.get("errors") or {}).items())
-                            reply_txt = f"⚠️ Video #{rid} approved, some channels need attention:\n{errs}"
-                            button_badge = "⚠️ Approved (Check Channel Errors)"
+                            reply_txt = f"[ATTENTION] Video #{rid} approved, some channels failed:\n{errs}"
+                            button_badge = "Approved (Check Errors)"
                         else:
-                            reply_txt = f"✅ Video #{rid} approved & scheduled ({sched_date} {sched_time})!"
-                            button_badge = f"✅ Approved · {sched_time}"
+                            reply_txt = f"[APPROVED] Video #{rid} scheduled for {sched_date} at {sched_time}."
+                            button_badge = f"Approved · {sched_time}"
                     elif act == "reject":
                         conn_u = get_connection()
                         conn_u.execute(
@@ -945,8 +988,8 @@ async def process_telegram_update(
                         conn_u.commit()
                         conn_u.close()
                         log_pipeline(rid, "Telegram 1-Tap", "rejected", "Declined from Telegram phone button.")
-                        reply_txt = f"❌ Video #{rid} declined."
-                        button_badge = "❌ Declined"
+                        reply_txt = f"[DECLINED] Video #{rid} declined."
+                        button_badge = "Declined"
                     else:
                         reply_txt = f"Video #{rid} not found."
                     approvals += 1
@@ -980,11 +1023,11 @@ async def process_telegram_update(
                         log_pipeline(rid, "Telegram Retry", "completed" if not new_pub.get("failed_channels") else "failed", f"Retried via Telegram ({new_pub.get('mode')})", new_pub)
                         if new_pub.get("mode") == "live_published":
                             urls = "\n".join(f"• {k}: {v}" for k, v in (new_pub.get("live_urls") or {}).items())
-                            reply_txt = f"🎉 Retry Succeeded! Reel #{rid} is now LIVE on all channels!\n{urls}"
-                            button_badge = "✅ All Channels Live"
+                            reply_txt = f"[RETRY SUCCEEDED] Reel #{rid} is now LIVE on all channels:\n{urls}"
+                            button_badge = "All Channels Live"
                         else:
                             errs = "\n".join(f"• {k}: {str(v)[:130]}" for k, v in (new_pub.get("errors") or {}).items())
-                            reply_txt = f"⚠️ Reel #{rid} Retry Result ({new_pub.get('mode')}):\nStill failing:\n{errs}"
+                            reply_txt = f"[RETRY RESULT] Reel #{rid} ({new_pub.get('mode')}):\nStill failing:\n{errs}"
                         approvals += 1
                     else:
                         reply_txt = f"Reel #{rid} not found."
@@ -1005,8 +1048,8 @@ async def process_telegram_update(
                         )
                         conn.commit()
                     conn.close()
-                    reply_txt = f"⏭️ Dismissed remaining failed channels for Reel #{rid}."
-                    button_badge = "⏭️ Skipped"
+                    reply_txt = f"[SKIPPED] Dismissed remaining failed channels for Reel #{rid}."
+                    button_badge = "Skipped"
                     approvals += 1
 
                 elif act == "retry_all_failed":
@@ -1048,16 +1091,17 @@ async def process_telegram_update(
                         conn2.close()
                         if new_pub.get("mode") == "live_published":
                             fixed_cnt += 1
-                            summary_lines.append(f"✅ #{rdict['id']} now all live!")
+                            summary_lines.append(f"• #{rdict['id']} — All Live")
                         else:
                             still_cnt += 1
                             err_k = ", ".join((new_pub.get("errors") or {}).keys())
-                            summary_lines.append(f"❌ #{rdict['id']} still failed: {err_k}")
+                            summary_lines.append(f"• #{rdict['id']} — Still failed: {err_k}")
                     reply_txt = (
-                        f"🔄 Bulk Retry Finished!\n✅ Fixed: {fixed_cnt} | ❌ Still Failed: {still_cnt}\n"
+                        f"[BULK RETRY FINISHED]\n"
+                        f"Fixed: {fixed_cnt} | Still Failed: {still_cnt}\n"
                         + ("\n".join(summary_lines) if summary_lines else "No failed videos found.")
                     )
-                    button_badge = f"🔄 Retried ({fixed_cnt} Fixed)"
+                    button_badge = f"Retried ({fixed_cnt} Fixed)"
                     approvals += 1
 
                 # Replace original Approve/Decline buttons with live status badge so user sees instant visual confirmation!
@@ -1156,23 +1200,25 @@ async def process_telegram_update(
                 )
                 imported += 1
                 if chat_id:
-                    cap_note = "✨ Auto-generated Title, Caption & Cover!" if auto_cap else "🖼️ Cover extracted & Caption saved!"
+                    cap_note = "Auto-generated Title, Caption & Cover" if auto_cap else "Cover extracted & Caption saved"
                     await client.post(
                         f"https://api.telegram.org/bot{token}/sendMessage",
                         json={
                             "chat_id": chat_id,
                             "text": (
-                                f"✅ Video #{new_id} Received! ({cap_note})\n\n"
-                                f"📌 Title: {title}\n"
-                                f"📝 Caption:\n{final_caption[:480]}\n\n"
-                                f"⏰ Target Schedule: {today_s} · {default_sched}\n"
+                                f"[VIDEO RECEIVED] Reel #{new_id}\n"
+                                f"────────────────────\n"
+                                f"Status: {cap_note}\n"
+                                f"Title: {title}\n"
+                                f"Schedule: {today_s} · {default_sched}\n\n"
+                                f"Caption:\n{final_caption[:480]}\n\n"
                                 f"Tap below to Approve & Schedule (or reply with any title/caption edit):"
                             ),
                             "reply_markup": {
                                 "inline_keyboard": [
                                     [
-                                        {"text": "✅ Approve & Schedule", "callback_data": f"approve:{new_id}"},
-                                        {"text": "❌ Decline", "callback_data": f"reject:{new_id}"},
+                                        {"text": "Approve & Schedule", "callback_data": f"approve:{new_id}"},
+                                        {"text": "Decline", "callback_data": f"reject:{new_id}"},
                                     ]
                                 ]
                             },

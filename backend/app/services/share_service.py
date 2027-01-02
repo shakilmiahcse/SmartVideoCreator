@@ -274,12 +274,17 @@ async def submit_client_share_response(
 
         settings = get_all_settings(raw=True, user_id=user_id)
         tg_msg = (
-            f"✅ Client Approved Reel #{reel_id} ({str(reel['title'])[:60]})!\n"
+            f"[CLIENT APPROVED] Reel #{reel_id}\n"
+            f"────────────────────\n"
+            f"Title: {str(reel['title'])[:60]}\n"
             f"Reviewer: {final_name}"
             + (f"\nNote: {clean_comment}" if clean_comment else "")
             if clean_dec == "approved"
-            else f"📝 Client Requested Changes on Reel #{reel_id} ({str(reel['title'])[:60]})\n"
-            f"Reviewer: {final_name}\nFeedback: {clean_comment or '(No comment)'}"
+            else f"[CLIENT CHANGES REQUESTED] Reel #{reel_id}\n"
+            f"────────────────────\n"
+            f"Title: {str(reel['title'])[:60]}\n"
+            f"Reviewer: {final_name}\n"
+            f"Feedback: {clean_comment or '(No comment)'}"
         )
         await send_telegram_notice(settings, tg_msg, workspace_id=ws_id)
     except Exception:

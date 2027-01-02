@@ -750,24 +750,24 @@ export const TelegramVaultPanel: React.FC<Props> = ({ langUI, onOpenGuide, onSav
 
           {/* Authorized Users Dynamic Rows */}
           <div className="space-y-2.5">
-            <div className="flex items-center justify-between">
-              <div>
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
                 <h4 className="text-xs font-extrabold text-white">
                   {langUI === 'bn' ? `অনুমোদিত টেলিগ্রাম ইউজার (${userRows.length})` : `Authorized Telegram Users (${userRows.length})`}
                 </h4>
                 <p className="text-[11px] text-slate-400">
                   {langUI === 'bn'
                     ? 'Chat ID (@userinfobot) বসিয়ে বাইরে ক্লিক করলেই টেলিগ্রাম থেকে আসল নাম ও ছবি চলে আসবে।'
-                    : 'Enter Chat ID (from @userinfobot) — real Telegram name & photo auto-fetch automatically.'}
+                    : 'Enter Chat ID (@userinfobot) — real Telegram name & photo auto-fetch.'}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={addUserRow}
-                className="inline-flex items-center gap-1 rounded-xl border border-[#C8FF00]/50 bg-[#C8FF00]/10 px-3 py-1.5 text-xs font-extrabold text-[#C8FF00] hover:bg-[#C8FF00]/20 cursor-pointer"
+                className="inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-[#C8FF00]/50 bg-[#C8FF00]/10 px-3 text-[11px] font-extrabold text-[#C8FF00] hover:bg-[#C8FF00]/20 cursor-pointer"
               >
-                <Plus className="h-3.5 w-3.5" />
-                <span>{langUI === 'bn' ? 'আরেকজন ইউজার যোগ' : 'Add Another User'}</span>
+                <Plus className="h-3.5 w-3.5 shrink-0" />
+                <span>{langUI === 'bn' ? 'ইউজার যোগ' : 'Add User'}</span>
               </button>
             </div>
 
@@ -865,9 +865,9 @@ export const TelegramVaultPanel: React.FC<Props> = ({ langUI, onOpenGuide, onSav
                         onChange={(e) => updateUserRow(idx, { role: e.target.value as TelegramUserRow['role'] })}
                         className="md:col-span-3 rounded-lg border border-slate-700 bg-[#10141F] px-2.5 py-2 text-xs text-white focus:border-[#C8FF00] focus:outline-none"
                       >
-                        <option value="admin">{langUI === 'bn' ? 'Admin (সব + AI)' : 'Admin (All + AI)'}</option>
-                        <option value="approver">{langUI === 'bn' ? 'Approver (অ্যাপ্রুভ + AI)' : 'Approver (Approve + AI)'}</option>
-                        <option value="viewer">{langUI === 'bn' ? 'Viewer (শুধু এলার্ট)' : 'Viewer (Alerts Only)'}</option>
+                        <option value="admin">{langUI === 'bn' ? 'Admin (সব)' : 'Admin (All)'}</option>
+                        <option value="approver">{langUI === 'bn' ? 'Approver' : 'Approver'}</option>
+                        <option value="viewer">{langUI === 'bn' ? 'Viewer (এলার্ট)' : 'Viewer (Alerts)'}</option>
                       </select>
                     </div>
 
