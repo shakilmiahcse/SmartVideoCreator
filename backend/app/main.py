@@ -14,7 +14,7 @@ from urllib.parse import quote, urlencode
 import httpx
 from fastapi import BackgroundTasks, Body, Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -4504,6 +4504,39 @@ async def delete_reel(
         meta={"social_delete": social_delete},
     )
     return {"deleted": reel_id, "social_delete": social_delete}
+
+
+def _resolve_legal_contact_email(request: Request) -> str:
+    try:
+        conn = get_connection()
+        row = conn.execute("SELECT email FROM users WHERE role = 'admin' ORDER BY id ASC LIMIT 1").fetchone()
+        conn.close()
+        if row and row["email"]:
+            return str(row["email"]).strip()
+    except Exception:
+        pass
+    host = (request.headers.get("host") or "studio.awcbd.org").split(":")[0]
+    return f"support@{host}"
+
+
+@app.get("/privacy", response_class=HTMLResponse)
+@app.get("/privacy-policy", response_class=HTMLResponse)
+async def public_privacy_policy(request: Request) -> HTMLResponse:
+    from app.services.legal_pages_service import render_privacy_policy_html
+
+    origin = _build_public_origin(request)
+    email = _resolve_legal_contact_email(request)
+    return HTMLResponse(content=render_privacy_policy_html(origin, email))
+
+
+@app.get("/terms", response_class=HTMLResponse)
+@app.get("/terms-of-service", response_class=HTMLResponse)
+async def public_terms_of_service(request: Request) -> HTMLResponse:
+    from app.services.legal_pages_service import render_terms_of_service_html
+
+    origin = _build_public_origin(request)
+    email = _resolve_legal_contact_email(request)
+    return HTMLResponse(content=render_terms_of_service_html(origin, email))
 
 
 # Serve built frontend automatically when available

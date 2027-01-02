@@ -510,6 +510,16 @@ export const AuthGate: React.FC<Props> = ({
               </button>
             )}
           </form>
+
+          <div className="mt-5 flex items-center justify-center gap-3 border-t border-slate-800/80 pt-4 text-[11px] font-semibold text-slate-400">
+            <a href="/terms" target="_blank" rel="noreferrer" className="hover:text-[#C8FF00] transition">
+              {langUI === 'bn' ? 'ব্যবহারের শর্তাবলী (Terms)' : 'Terms of Service'}
+            </a>
+            <span className="text-slate-600">·</span>
+            <a href="/privacy" target="_blank" rel="noreferrer" className="hover:text-[#C8FF00] transition">
+              {langUI === 'bn' ? 'গোপনীয়তা নীতি (Privacy)' : 'Privacy Policy'}
+            </a>
+          </div>
         </div>
       </div>
     </div>
