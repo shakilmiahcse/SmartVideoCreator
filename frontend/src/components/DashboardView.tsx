@@ -12,8 +12,11 @@ import {
   Eye,
   Film,
   Flame,
+  Image as ImageIcon,
   Play,
+  RefreshCw,
   Search,
+  ShieldCheck,
   Sliders,
   Trash2,
 } from 'lucide-react';
@@ -28,6 +31,7 @@ import { PaginationBar } from './ui/PaginationBar';
 import { QuickEditReelModal } from './ui/QuickEditReelModal';
 import { SectionBlock } from './ui/SectionBlock';
 import { Select2 } from './ui/Select2';
+import { SocialBadgeIcon } from './ui/SocialIcons';
 import { SolarAutomationOrbit } from './ui/SolarAutomationOrbit';
 import { useSwal } from './ui/SweetAlert';
 
@@ -110,7 +114,15 @@ export const DashboardView: React.FC<Props> = ({
 
   // Reel Quick-View Detail Modal + Quick Edit Modal
   const [modalReel, setModalReel] = useState<ReelItem | null>(null);
+  const [modalMediaTab, setModalMediaTab] = useState<'video' | 'cover'>('video');
+  const [modalInfoTab, setModalInfoTab] = useState<'caption' | 'scenes' | 'qa'>('caption');
+  const [deletingReelId, setDeletingReelId] = useState<number | null>(null);
   const [editingReel, setEditingReel] = useState<ReelItem | null>(null);
+
+  useEffect(() => {
+    setModalMediaTab('video');
+    setModalInfoTab('caption');
+  }, [modalReel?.id]);
 
   useEffect(() => {
     let active = true;
@@ -159,17 +171,74 @@ export const DashboardView: React.FC<Props> = ({
   };
 
   const handleModalDelete = async (reel: ReelItem) => {
+    const pub = (reel.publish_result || {}) as Record<string, any>;
+    const liveUrls = (pub.live_urls || {}) as Record<string, string>;
+    const liveChs = Object.keys(liveUrls);
+    const syncableDel = liveChs.filter((c) => c === 'youtube_shorts' || c === 'facebook_reels');
+    const unsupDel = liveChs.filter((c) => c === 'instagram' || c === 'tiktok');
+
     const ok = await swal.confirm({
-      title: langUI === 'bn' ? 'রিলটি ডিলিট করবেন?' : 'Delete This Reel?',
-      text: langUI === 'bn' ? 'ডিলিট করলে ভিডিও ফাইল ও লগ স্থায়ীভাবে মুছে যাবে।' : 'This will permanently delete the rendered MP4 and logs.',
+      title:
+        liveChs.length > 0
+          ? langUI === 'bn'
+            ? 'স্টুডিও ও সোশ্যাল মিডিয়া থেকে ডিলিট করবেন?'
+            : 'Delete from Studio & Live Social Media?'
+          : langUI === 'bn'
+          ? 'রিলটি ডিলিট করবেন?'
+          : 'Delete This Reel?',
+      text:
+        liveChs.length > 0
+          ? langUI === 'bn'
+            ? `এটি স্টুডিও থেকে মুছে যাবে${syncableDel.length ? ` এবং সরাসরি ${syncableDel.map((c) => c.replace('_shorts', '').replace('_reels', '')).join(', ')} থেকেও ডিলিট হয়ে যাবে` : ''}।${unsupDel.length ? ` (নোট: ${unsupDel.join(', ')}-এর অফিসিয়াল API রিমোট ডিলিট সাপোর্ট করে না)` : ''}`
+            : `Removes this reel from Studio${syncableDel.length ? ` AND deletes the live post from ${syncableDel.map((c) => c.replace('_shorts', '').replace('_reels', '')).join(', ')}` : ''}.${unsupDel.length ? ` (Note: ${unsupDel.join(', ')} official API requires in-app deletion.)` : ''}`
+          : langUI === 'bn'
+          ? 'ডিলিট করলে ভিডিও ফাইল ও লগ স্থায়ীভাবে মুছে যাবে।'
+          : 'This will permanently delete the rendered MP4 and logs.',
       variant: 'danger',
-      confirmText: langUI === 'bn' ? 'হ্যাঁ, ডিলিট করুন' : 'Yes, Delete',
+      confirmText: liveChs.length > 0 ? (langUI === 'bn' ? 'হ্যাঁ, সবখান থেকে ডিলিট করুন' : 'Delete Everywhere') : langUI === 'bn' ? 'হ্যাঁ, ডিলিট করুন' : 'Yes, Delete',
     });
     if (!ok) return;
-    await api.deleteReel(reel.id);
-    swal.toast('Reel deleted', 'info');
-    setModalReel(null);
-    onRefreshAll();
+
+    setDeletingReelId(reel.id);
+    try {
+      const res = await api.deleteReel(reel.id, true);
+      const sd = res.social_delete;
+      if (sd?.attempted) {
+        const delChs = (sd.deleted || []).map((c) => c.replace('_shorts', '').replace('_reels', '')).join(', ');
+        const unsupChs = Object.keys(sd.unsupported || {}).join(', ');
+        const failCount = Object.keys(sd.failed || {}).length;
+        if (delChs && failCount === 0) {
+          swal.toast(
+            langUI === 'bn'
+              ? `স্টুডিও ও লাইভ সোশ্যাল (${delChs}) থেকে ডিলিট হয়েছে ✓${unsupChs ? ` · ${unsupChs} অ্যাপ থেকে মুছতে হবে` : ''}`
+              : `Deleted from Studio & live ${delChs} ✓${unsupChs ? ` (${unsupChs}: remove in-app)` : ''}`,
+            'success'
+          );
+        } else if (failCount > 0) {
+          swal.toast(
+            `Deleted from Studio${delChs ? ` & ${delChs}` : ''}, remote issue: ${Object.values(sd.failed || {}).join(' | ')}`,
+            'warning'
+          );
+        } else if (unsupChs) {
+          swal.toast(
+            langUI === 'bn'
+              ? `স্টুডিও থেকে ডিলিট হয়েছে (${unsupChs} অ্যাপ থেকে ম্যানুয়ালি মুছুন)`
+              : `Deleted from Studio (${unsupChs} API requires in-app delete)`,
+            'info'
+          );
+        } else {
+          swal.toast('Reel deleted', 'info');
+        }
+      } else {
+        swal.toast('Reel deleted', 'info');
+      }
+      setModalReel(null);
+      onRefreshAll();
+    } catch (err) {
+      swal.toast(err instanceof Error ? err.message : 'Delete failed', 'danger');
+    } finally {
+      setDeletingReelId(null);
+    }
   };
 
   return (
@@ -610,70 +679,160 @@ export const DashboardView: React.FC<Props> = ({
         </div>
       </SectionBlock>
 
-      {/* Reel Quick-View Detail Modal */}
+      {/* Reel Quick-View Detail Modal — Executive 2-Column Presentation with Live Social Sync */}
+      {(() => {
+        const pubObj = ((modalReel?.publish_result || {}) as Record<string, any>);
+        const liveUrls = (pubObj.live_urls || {}) as Record<string, string>;
+        const liveEntries = Object.entries(liveUrls).filter(([, u]) => !!u);
+        const liveChs = liveEntries.map(([ch]) => ch);
+        const isLive = !!modalReel && modalReel.status === 'published' && liveChs.length > 0;
+        const canLiveEditSync = liveChs.some((c) => c === 'youtube_shorts' || c === 'facebook_reels');
+        const showEditBtn = !isLive || canLiveEditSync;
+        const verdictStyle =
+          modalReel?.verdict === 'hit'
+            ? 'text-emerald-400'
+            : modalReel?.verdict === 'flop'
+            ? 'text-rose-400'
+            : 'text-slate-300';
+
+        return (
       <DetailModal
         open={!!modalReel}
         onClose={() => setModalReel(null)}
-        badge={modalReel ? `REEL #${modalReel.id} · ${modalReel.style.replace('_', ' ')}` : ''}
+        maxWidthClass="max-w-4xl"
+        badge={
+          modalReel
+            ? `REEL #${modalReel.id} · ${isLive ? 'PUBLISHED LIVE' : modalReel.style.replace('_', ' ').toUpperCase()}`
+            : ''
+        }
         title={modalReel?.title || ''}
-        subtitle={modalReel ? `Hook: “${modalReel.hook_used}”` : ''}
+        subtitle={modalReel?.hook_used ? `Hook: “${modalReel.hook_used}”` : undefined}
         footer={
           modalReel && (
-            <>
+            <div className="flex w-full flex-wrap items-center justify-between gap-2">
               <button
+                type="button"
+                disabled={deletingReelId === modalReel.id}
                 onClick={() => handleModalDelete(modalReel)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2 text-xs font-bold text-rose-400 hover:bg-rose-500/20 cursor-pointer"
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-rose-500/35 bg-rose-500/10 px-3.5 text-xs font-bold text-rose-400 hover:bg-rose-500/20 disabled:opacity-60 cursor-pointer"
               >
-                <Trash2 className="h-3.5 w-3.5" /> Delete
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>
+                  {deletingReelId === modalReel.id
+                    ? langUI === 'bn'
+                      ? 'ডিলিট হচ্ছে...'
+                      : 'Deleting...'
+                    : isLive
+                    ? langUI === 'bn'
+                      ? 'ডিলিট (সোশ্যালসহ)'
+                      : 'Delete (+ Social)'
+                    : langUI === 'bn'
+                    ? 'ডিলিট'
+                    : 'Delete'}
+                </span>
               </button>
-              {modalReel.video_path && (
-                <a
-                  href={modalReel.video_path}
-                  download={`reelforge_${modalReel.id}.mp4`}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-bold text-slate-200 hover:text-white"
-                >
-                  <Download className="h-3.5 w-3.5 text-[#C8FF00]" /> MP4
-                </a>
-              )}
-              <button
-                onClick={() => {
-                  const target = modalReel;
-                  setModalReel(null);
-                  setEditingReel(target);
-                }}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-bold text-[#C8FF00] hover:border-[#C8FF00]/60 cursor-pointer"
-              >
-                <Edit3 className="h-3.5 w-3.5" /> {langUI === 'bn' ? 'কুইক এডিট' : 'Quick Edit'}
-              </button>
-              <button
-                onClick={() => {
-                  const id = modalReel.id;
-                  setModalReel(null);
-                  onOpenReel(id);
-                }}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-bold text-white hover:border-[#C8FF00]/60 cursor-pointer"
-              >
-                <ExternalLink className="h-3.5 w-3.5" /> Open in Studio
-              </button>
-              {modalReel.status === 'ready_for_approval' && (
+
+              <div className="flex flex-wrap items-center gap-2">
+                {modalReel.video_path && (
+                  <a
+                    href={modalReel.video_path}
+                    download={`reelforge_${modalReel.id}.mp4`}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3.5 text-xs font-bold text-slate-200 hover:text-white"
+                  >
+                    <Download className="h-3.5 w-3.5 text-[#C8FF00]" /> MP4
+                  </a>
+                )}
+
+                {showEditBtn ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = modalReel;
+                      setModalReel(null);
+                      setEditingReel(target);
+                    }}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#C8FF00]/40 bg-[#C8FF00]/10 px-3.5 text-xs font-bold text-[#C8FF00] hover:bg-[#C8FF00]/20 cursor-pointer"
+                  >
+                    {isLive ? <RefreshCw className="h-3.5 w-3.5" /> : <Edit3 className="h-3.5 w-3.5" />}
+                    <span>
+                      {isLive
+                        ? langUI === 'bn'
+                          ? 'এডিট ও লাইভ সিঙ্ক'
+                          : 'Edit & Sync Live'
+                        : langUI === 'bn'
+                        ? 'কুইক এডিট'
+                        : 'Quick Edit'}
+                    </span>
+                  </button>
+                ) : (
+                  <span className="inline-flex h-9 items-center rounded-xl border border-slate-700 bg-slate-900/60 px-3 text-[11px] font-semibold text-slate-400">
+                    {langUI === 'bn' ? 'লাইভ পোস্ট (অ্যাপে এডিট করুন)' : 'Live Post (Edit in App)'}
+                  </span>
+                )}
+
                 <button
-                  onClick={() => handleModalApprove(modalReel)}
-                  className="glow-lime inline-flex items-center gap-1.5 rounded-xl bg-[#C8FF00] px-4 py-2 text-xs font-bold text-slate-950 hover:bg-[#d8ff40] cursor-pointer"
+                  type="button"
+                  onClick={() => {
+                    const id = modalReel.id;
+                    setModalReel(null);
+                    onOpenReel(id);
+                  }}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3.5 text-xs font-bold text-white hover:border-[#C8FF00]/60 cursor-pointer"
                 >
-                  <CheckCircle2 className="h-3.5 w-3.5" /> Approve & Schedule
+                  <ExternalLink className="h-3.5 w-3.5" /> {langUI === 'bn' ? 'স্টুডিওতে খুলুন' : 'Studio'}
                 </button>
-              )}
-            </>
+
+                {modalReel.status === 'ready_for_approval' && (
+                  <button
+                    type="button"
+                    onClick={() => handleModalApprove(modalReel)}
+                    className="glow-lime inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#C8FF00] px-4 text-xs font-extrabold text-slate-950 hover:bg-[#d8ff40] cursor-pointer"
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5" /> {langUI === 'bn' ? 'অ্যাপ্রুভ ও শিডিউল' : 'Approve & Schedule'}
+                  </button>
+                )}
+              </div>
+            </div>
           )
         }
       >
         {modalReel && (
           <div className="grid grid-cols-1 gap-6 md:grid-cols-12">
-            <div className="flex justify-center md:col-span-5">
-              <div className="aspect-[9/16] w-full max-w-[235px] overflow-hidden rounded-2xl border-2 border-slate-800 bg-black shadow-xl">
-                {modalReel.video_path ? (
+            {/* Left: Crisp Media Frame + Video/Cover Switcher + Live Social Channel Links */}
+            <div className="md:col-span-5 flex flex-col items-center space-y-3">
+              {modalReel.cover_path && modalReel.video_path && (
+                <div className="flex w-full max-w-[248px] items-center justify-between">
+                  <StatusPill status={modalReel.status} />
+                  <div className="flex rounded-lg border border-slate-800 bg-[#0A0D14] p-0.5 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => setModalMediaTab('video')}
+                      className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-bold cursor-pointer ${
+                        modalMediaTab === 'video' ? 'bg-[#C8FF00] text-slate-950' : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      <Film className="h-3 w-3" /> Video
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setModalMediaTab('cover')}
+                      className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-bold cursor-pointer ${
+                        modalMediaTab === 'cover' ? 'bg-[#C8FF00] text-slate-950' : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      <ImageIcon className="h-3 w-3" /> Cover
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div className="aspect-[9/16] w-full max-w-[248px] overflow-hidden rounded-2xl border border-slate-800 bg-black shadow-2xl">
+                {modalMediaTab === 'cover' && modalReel.cover_path ? (
+                  <img src={modalReel.cover_path} alt={modalReel.title} className="h-full w-full object-contain" />
+                ) : modalReel.video_path ? (
                   <video
                     src={`${modalReel.video_path}#t=0.1`}
+                    poster={modalReel.cover_path || undefined}
                     preload="metadata"
                     controls
                     playsInline
@@ -683,77 +842,214 @@ export const DashboardView: React.FC<Props> = ({
                   <img src={modalReel.cover_path} alt={modalReel.title} className="h-full w-full object-cover" />
                 ) : null}
               </div>
+
+              {/* Live Published Social Links Strip */}
+              {liveEntries.length > 0 && (
+                <div className="w-full max-w-[248px] rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-2.5 space-y-1.5">
+                  <div className="flex items-center justify-between text-[10px] font-extrabold uppercase tracking-wider text-emerald-400">
+                    <span>{langUI === 'bn' ? 'লাইভ পোস্ট লিংক' : 'Live On Social'}</span>
+                    <span>{liveEntries.length} {langUI === 'bn' ? 'চ্যানেল' : 'live'}</span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {liveEntries.map(([ch, url]) => (
+                      <a
+                        key={ch}
+                        href={url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-[#0A0D14] px-2.5 py-1 text-[11px] font-bold text-slate-200 hover:border-[#C8FF00]/60 hover:text-[#C8FF00]"
+                      >
+                        <SocialBadgeIcon platform={ch} size="sm" />
+                        <span className="capitalize">{ch.replace('_shorts', '').replace('_reels', '')}</span>
+                        <ArrowUpRight className="h-3 w-3" />
+                      </a>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
 
-            <div className="space-y-4 md:col-span-7">
-              <div className="grid grid-cols-3 gap-2.5 text-center">
+            {/* Right: Clean 4-Metric Bar + Segmented Tabs (Zero Cramped Overflow!) */}
+            <div className="md:col-span-7 flex flex-col space-y-4">
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 text-center">
                 <div className="rounded-xl border border-slate-800 bg-[#0A0D14] p-2.5">
-                  <div className="font-mono text-base font-extrabold text-white">{modalReel.duration_sec}s</div>
-                  <div className="text-[10px] text-slate-400">DURATION</div>
+                  <div className="font-mono text-sm font-extrabold text-white">{modalReel.duration_sec}s</div>
+                  <div className="mt-0.5 text-[10px] font-semibold uppercase text-slate-400">Duration</div>
                 </div>
                 <div className="rounded-xl border border-slate-800 bg-[#0A0D14] p-2.5">
-                  <div className="font-mono text-base font-extrabold text-[#C8FF00]">
+                  <div className="font-mono text-sm font-extrabold text-[#C8FF00]">
                     {modalReel.views > 0 ? formatCompact(modalReel.views) : modalReel.scheduled_time}
                   </div>
-                  <div className="text-[10px] text-slate-400">{modalReel.views > 0 ? 'VIEWS' : 'PUBLISH'}</div>
+                  <div className="mt-0.5 text-[10px] font-semibold uppercase text-slate-400">
+                    {modalReel.views > 0 ? 'Views' : 'Publish'}
+                  </div>
                 </div>
                 <div className="rounded-xl border border-slate-800 bg-[#0A0D14] p-2.5">
-                  <div className="font-mono text-base font-extrabold text-emerald-400">
-                    {modalReel.verdict.toUpperCase()}
+                  <div className="font-mono text-sm font-extrabold text-sky-400">
+                    {formatCompact((modalReel.shares || 0) + (modalReel.saves || 0))}
                   </div>
-                  <div className="text-[10px] text-slate-400">VERDICT</div>
+                  <div className="mt-0.5 text-[10px] font-semibold uppercase text-slate-400">Engagements</div>
+                </div>
+                <div className="rounded-xl border border-slate-800 bg-[#0A0D14] p-2.5">
+                  <div className={`font-mono text-sm font-extrabold uppercase ${verdictStyle}`}>
+                    {modalReel.verdict}
+                  </div>
+                  <div className="mt-0.5 text-[10px] font-semibold uppercase text-slate-400">Verdict</div>
                 </div>
               </div>
 
-              <div className="rounded-xl border border-slate-800 bg-[#0A0D14] p-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-[10px] font-bold uppercase text-slate-400">Caption</span>
-                  <button
-                    onClick={() => {
-                      navigator.clipboard?.writeText(modalReel.caption || '');
-                      swal.toast('Caption copied ✓', 'info');
-                    }}
-                    className="inline-flex items-center gap-1 text-[10px] font-bold text-[#C8FF00] cursor-pointer"
-                  >
-                    <Copy className="h-3 w-3" /> Copy
-                  </button>
-                </div>
-                <p className="mt-1.5 whitespace-pre-wrap text-xs text-slate-200">{modalReel.caption}</p>
+              {/* Clean Segmented Tabs */}
+              <div className="flex flex-wrap items-center gap-1 rounded-xl border border-slate-800 bg-[#0A0D14] p-1 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setModalInfoTab('caption')}
+                  className={`flex-1 rounded-lg px-3 py-1.5 font-bold transition cursor-pointer ${
+                    modalInfoTab === 'caption' ? 'bg-[#C8FF00] text-slate-950' : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {langUI === 'bn' ? 'ক্যাপশন ও তথ্য' : 'Caption & Info'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setModalInfoTab('scenes')}
+                  className={`flex-1 rounded-lg px-3 py-1.5 font-bold transition cursor-pointer ${
+                    modalInfoTab === 'scenes' ? 'bg-[#C8FF00] text-slate-950' : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {langUI === 'bn'
+                    ? `স্ক্রিপ্ট (${modalReel.script?.scenes?.length || 0})`
+                    : `Scenes (${modalReel.script?.scenes?.length || 0})`}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setModalInfoTab('qa')}
+                  className={`flex-1 rounded-lg px-3 py-1.5 font-bold transition cursor-pointer ${
+                    modalInfoTab === 'qa' ? 'bg-[#C8FF00] text-slate-950' : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {langUI === 'bn'
+                    ? `ফ্যাক্ট-চেক (${modalReel.fact_checks.length})`
+                    : `Fact-Check (${modalReel.fact_checks.length})`}
+                </button>
               </div>
 
-              {modalReel.fact_checks.length > 0 && (
-                <div className="space-y-1.5">
-                  <div className="text-[10px] font-bold uppercase text-slate-400">Fact-Check QA</div>
-                  {modalReel.fact_checks.map((fc, i) => (
-                    <div key={i} className="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-[#0A0D14] px-3 py-2 text-[11px]">
-                      <span className="truncate text-slate-300">{fc.rewritten_claim || fc.claim}</span>
-                      <span className={fc.status === 'verified' ? 'font-bold text-emerald-400' : 'font-bold text-amber-400'}>
-                        {fc.status === 'verified' ? '✓' : '↺'}
+              {/* Tab Body */}
+              {modalInfoTab === 'caption' && (
+                <div className="space-y-3">
+                  <div className="rounded-xl border border-slate-800 bg-[#0A0D14] p-4">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                        {langUI === 'bn' ? 'ক্যাপশন ও হ্যাশট্যাগ' : 'Caption & Hashtags'}
                       </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard?.writeText(modalReel.caption || '');
+                          swal.toast('Caption copied ✓', 'info');
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-[#10141F] px-2 py-1 text-[10px] font-bold text-[#C8FF00] hover:border-[#C8FF00]/60 cursor-pointer"
+                      >
+                        <Copy className="h-3 w-3" /> Copy
+                      </button>
                     </div>
-                  ))}
+                    <p className="mt-2 max-h-48 overflow-y-auto whitespace-pre-wrap text-xs leading-relaxed text-slate-200">
+                      {modalReel.caption || '—'}
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    <div className="rounded-xl border border-slate-800 bg-[#0A0D14] p-3">
+                      <div className="text-[10px] font-bold uppercase text-slate-400">
+                        {langUI === 'bn' ? 'টার্গেট চ্যানেল' : 'Target Channels'}
+                      </div>
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {(modalReel.platforms || []).map((p) => (
+                          <span
+                            key={p}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-800 bg-[#10141F] px-2 py-1 text-[10px] font-bold text-slate-300"
+                          >
+                            <SocialBadgeIcon platform={p} size="sm" />
+                            <span>{p.replace('_shorts', '').replace('_reels', '')}</span>
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="rounded-xl border border-slate-800 bg-[#0A0D14] p-3 space-y-1">
+                      <div className="text-[10px] font-bold uppercase text-slate-400">
+                        {langUI === 'bn' ? 'শিডিউল ও CTA' : 'Schedule & CTA'}
+                      </div>
+                      <div className="text-xs font-bold text-white">
+                        {modalReel.scheduled_date || 'Today'} · {modalReel.scheduled_time}
+                      </div>
+                      {modalReel.cta_keyword && (
+                        <div className="font-mono text-[11px] font-bold text-[#C8FF00]">
+                          CTA: {modalReel.cta_keyword}
+                        </div>
+                      )}
+                    </div>
+                  </div>
                 </div>
               )}
 
-              {modalReel.script?.scenes && modalReel.script.scenes.length > 0 && (
-                <div className="space-y-1.5">
-                  <div className="text-[10px] font-bold uppercase text-slate-400">
-                    Scenes ({modalReel.script.scenes.length})
-                  </div>
-                  <div className="max-h-36 space-y-1.5 overflow-y-auto pr-1">
-                    {modalReel.script.scenes.map((sc, i) => (
-                      <div key={i} className="rounded-lg border border-slate-800 bg-[#0A0D14] px-3 py-2 text-[11px]">
-                        <span className="font-mono font-bold text-[#C8FF00]">{sc.step_label}</span>
-                        <span className="ml-2 font-semibold text-white">{sc.headline}</span>
+              {modalInfoTab === 'scenes' && (
+                <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
+                  {modalReel.script?.scenes && modalReel.script.scenes.length > 0 ? (
+                    modalReel.script.scenes.map((sc, i) => (
+                      <div key={i} className="rounded-xl border border-slate-800 bg-[#0A0D14] p-3 space-y-1">
+                        <div className="flex items-center gap-2">
+                          <span className="rounded bg-[#C8FF00]/15 px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-[#C8FF00]">
+                            {sc.step_label}
+                          </span>
+                          <span className="text-xs font-bold text-white">{sc.headline}</span>
+                        </div>
+                        {sc.narration && <p className="text-[11px] leading-relaxed text-slate-400">{sc.narration}</p>}
                       </div>
-                    ))}
-                  </div>
+                    ))
+                  ) : (
+                    <div className="rounded-xl border border-slate-800 bg-[#0A0D14] p-6 text-center text-xs text-slate-400">
+                      {langUI === 'bn' ? 'এই ভিডিওর কোনো স্ক্রিপ্ট সিন নেই (ডাইরেক্ট আপলোড)।' : 'No script scenes (Direct Upload video).'}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {modalInfoTab === 'qa' && (
+                <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
+                  {modalReel.fact_checks.length > 0 ? (
+                    modalReel.fact_checks.map((fc, i) => (
+                      <div key={i} className="flex items-start justify-between gap-3 rounded-xl border border-slate-800 bg-[#0A0D14] p-3 text-xs">
+                        <div className="flex items-start gap-2 min-w-0">
+                          <ShieldCheck
+                            className={`mt-0.5 h-4 w-4 shrink-0 ${
+                              fc.status === 'verified' ? 'text-emerald-400' : 'text-amber-400'
+                            }`}
+                          />
+                          <span className="text-slate-200 leading-relaxed">{fc.rewritten_claim || fc.claim}</span>
+                        </div>
+                        <span
+                          className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-extrabold uppercase ${
+                            fc.status === 'verified'
+                              ? 'bg-emerald-500/15 text-emerald-400'
+                              : 'bg-amber-500/15 text-amber-400'
+                          }`}
+                        >
+                          {fc.status}
+                        </span>
+                      </div>
+                    ))
+                  ) : (
+                    <div className="rounded-xl border border-slate-800 bg-[#0A0D14] p-6 text-center text-xs text-slate-400">
+                      {langUI === 'bn' ? 'কোনো ফ্যাক্ট-চেক নোট নেই।' : 'No fact-check audit items.'}
+                    </div>
+                  )}
                 </div>
               )}
             </div>
           </div>
         )}
       </DetailModal>
+        );
+      })()}
 
       <QuickEditReelModal
         reel={editingReel}

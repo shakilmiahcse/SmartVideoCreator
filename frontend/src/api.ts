@@ -608,7 +608,17 @@ export const api = {
       bgm_volume?: number;
       scenes?: ReelScene[];
     }
-  ) => request<ReelItem>(`/api/reels/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
+  ) =>
+    request<
+      ReelItem & {
+        social_sync?: {
+          attempted: boolean;
+          synced: string[];
+          failed: Record<string, string>;
+          unsupported: Record<string, string>;
+        };
+      }
+    >(`/api/reels/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
   rerenderReel: (id: number) =>
     request<{ ok: boolean; reel_id: number; message: string }>(`/api/reels/${id}/rerender`, { method: 'POST' }),
   retryReel: (id: number) => request<ReelItem>(`/api/reels/${id}/retry`, { method: 'POST' }),
@@ -630,7 +640,19 @@ export const api = {
     }),
   dismissPublishErrors: (id: number) =>
     request<ReelItem>(`/api/reels/${id}/dismiss-publish-errors`, { method: 'POST' }),
-  uploadReelCover: async (id: number, file: File): Promise<ReelItem> => {
+  uploadReelCover: async (
+    id: number,
+    file: File
+  ): Promise<
+    ReelItem & {
+      social_sync?: {
+        attempted: boolean;
+        synced: string[];
+        failed: Record<string, string>;
+        unsupported: Record<string, string>;
+      };
+    }
+  > => {
     const fd = new FormData();
     fd.append('cover', file);
     const token = getStoredToken();
@@ -692,7 +714,16 @@ export const api = {
     id: number,
     payload: { views: number; shares: number; saves: number; follows: number; hit_threshold_views: number }
   ) => request<ReelItem>(`/api/reels/${id}/analytics`, { method: 'POST', body: JSON.stringify(payload) }),
-  deleteReel: (id: number) => request<{ deleted: number }>(`/api/reels/${id}`, { method: 'DELETE' }),
+  deleteReel: (id: number, deleteRemote = true) =>
+    request<{
+      deleted: number;
+      social_delete?: {
+        attempted: boolean;
+        deleted: string[];
+        failed: Record<string, string>;
+        unsupported: Record<string, string>;
+      };
+    }>(`/api/reels/${id}?delete_remote=${deleteRemote ? 'true' : 'false'}`, { method: 'DELETE' }),
 
   // Global Multi-Account Social Vault + Multi-App OAuth + AI Error Coach
   getSocialAccounts: () =>

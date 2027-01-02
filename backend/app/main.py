@@ -3651,8 +3651,37 @@ async def edit_reel(
     conn.commit()
     updated = conn.execute("SELECT * FROM reels WHERE id = ?", (reel_id,)).fetchone()
     conn.close()
-    log_pipeline(reel_id, "Quick Editor", "completed", "Saved manual edits to title/caption/schedule/script ✓")
-    return _serialize_reel(updated, include_logs=True)
+
+    # If already published live to social channels, sync Title/Caption live to supported platforms (YouTube / Facebook)!
+    social_sync: Dict[str, Any] = {"attempted": False, "synced": [], "failed": {}, "unsupported": {}}
+    if req.title is not None or req.caption is not None:
+        try:
+            from app.services.publisher_service import sync_edit_to_live_socials
+
+            settings = get_all_settings(raw=True, user_id=user["id"])
+            social_sync = await sync_edit_to_live_socials(dict(updated), settings, sync_cover=False)
+        except Exception as exc:
+            social_sync = {"attempted": True, "synced": [], "failed": {"sync": str(exc)[:120]}, "unsupported": {}}
+
+    sync_note = ""
+    if social_sync.get("synced"):
+        sync_note = f" · Synced live to {', '.join(social_sync['synced'])}"
+    log_pipeline(reel_id, "Quick Editor", "completed", f"Saved edits to title/caption/schedule/script{sync_note} ✓")
+    from app.services.audit_service import record_audit_event
+    record_audit_event(
+        user["id"],
+        int(reel.get("workspace_id") or 1),
+        user.get("full_name") or user.get("email") or "User",
+        "web",
+        "reel_edited",
+        f"Edited Reel #{reel_id} ('{str(updated['title'])[:50]}'){sync_note}",
+        "reel",
+        str(reel_id),
+        meta={"social_sync": social_sync},
+    )
+    out = _serialize_reel(updated, include_logs=True)
+    out["social_sync"] = social_sync
+    return out
 
 
 @app.post("/api/reels/{reel_id}/rerender")
@@ -4310,8 +4339,27 @@ async def upload_custom_reel_cover(
     conn.commit()
     updated = conn.execute("SELECT * FROM reels WHERE id = ?", (reel_id,)).fetchone()
     conn.close()
-    log_pipeline(reel_id, "Cover Designer", "completed", "Custom cover thumbnail uploaded ✓")
-    return _serialize_reel(updated, include_logs=True)
+
+    social_sync: Dict[str, Any] = {"attempted": False, "synced": [], "failed": {}, "unsupported": {}}
+    try:
+        from app.services.publisher_service import sync_edit_to_live_socials
+
+        settings = get_all_settings(raw=True, user_id=user["id"])
+        social_sync = await sync_edit_to_live_socials(dict(updated), settings, sync_cover=True)
+    except Exception:
+        pass
+
+    log_pipeline(
+        reel_id,
+        "Cover Designer",
+        "completed",
+        "Custom cover thumbnail uploaded"
+        + (f" & synced live to {', '.join(social_sync['synced'])}" if social_sync.get("synced") else "")
+        + " ✓",
+    )
+    out = _serialize_reel(updated, include_logs=True)
+    out["social_sync"] = social_sync
+    return out
 
 
 @app.post("/api/reels/{reel_id}/telegram")
@@ -4413,15 +4461,49 @@ async def update_reel_analytics(
 
 
 @app.delete("/api/reels/{reel_id}")
-async def delete_reel(reel_id: int, _: Dict[str, Any] = Depends(require_approved_user)) -> Dict[str, Any]:
+async def delete_reel(
+    reel_id: int,
+    delete_remote: bool = True,
+    user: Dict[str, Any] = Depends(require_approved_user),
+) -> Dict[str, Any]:
     conn = get_connection()
-    conn.execute("DELETE FROM reels WHERE id = ?", (reel_id,))
+    row = conn.execute("SELECT * FROM reels WHERE id = ? AND user_id = ?", (reel_id, user["id"])).fetchone()
+    if not row:
+        conn.close()
+        raise HTTPException(404, "Reel not found")
+    reel_dict = dict(row)
+
+    social_delete: Dict[str, Any] = {"attempted": False, "deleted": [], "failed": {}, "unsupported": {}}
+    if delete_remote:
+        try:
+            from app.services.publisher_service import delete_from_live_socials
+
+            settings = get_all_settings(raw=True, user_id=user["id"])
+            social_delete = await delete_from_live_socials(reel_dict, settings)
+        except Exception as exc:
+            social_delete = {"attempted": True, "deleted": [], "failed": {"delete": str(exc)[:120]}, "unsupported": {}}
+
+    conn.execute("DELETE FROM reels WHERE id = ? AND user_id = ?", (reel_id, user["id"]))
     conn.commit()
     conn.close()
     reel_dir = MEDIA_DIR / f"reel_{reel_id}"
     if reel_dir.exists():
         shutil.rmtree(reel_dir, ignore_errors=True)
-    return {"deleted": reel_id}
+
+    from app.services.audit_service import record_audit_event
+    del_note = f" & removed live from {', '.join(social_delete['deleted'])}" if social_delete.get("deleted") else ""
+    record_audit_event(
+        user["id"],
+        int(reel_dict.get("workspace_id") or 1),
+        user.get("full_name") or user.get("email") or "User",
+        "web",
+        "reel_deleted",
+        f"Deleted Reel #{reel_id} ('{str(reel_dict.get('title') or '')[:50]}'){del_note}",
+        "reel",
+        str(reel_id),
+        meta={"social_delete": social_delete},
+    )
+    return {"deleted": reel_id, "social_delete": social_delete}
 
 
 # Serve built frontend automatically when available

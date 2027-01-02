@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import asyncio
 import io
+import json
 import os
+import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -957,6 +959,7 @@ async def dispatch_publish(
             results["error_hints"]["postiz"] = diagnose_publish_error("postiz", err)
 
     # Direct per-channel real publishing for every remaining pending channel
+    results.setdefault("channel_ids", dict(prev.get("channel_ids") or {}))
     for p in pending_targets:
         if p == "youtube_shorts":
             if settings.get("youtube_refresh_token", "").strip():
@@ -965,6 +968,8 @@ async def dispatch_publish(
                     results["channels"][p] = "uploaded_live"
                     if yt.get("url"):
                         results["live_urls"][p] = yt["url"]
+                    if yt.get("video_id"):
+                        results["channel_ids"][p] = str(yt["video_id"])
                 else:
                     err = yt.get("error", "YouTube upload failed")
                     results["channels"][p] = "upload_failed"
@@ -985,6 +990,8 @@ async def dispatch_publish(
                     results["channels"][p] = "uploaded_live"
                     if fb.get("url"):
                         results["live_urls"][p] = fb["url"]
+                    if fb.get("video_id"):
+                        results["channel_ids"][p] = str(fb["video_id"])
                 else:
                     err = fb.get("error", "Facebook upload failed")
                     results["channels"][p] = "upload_failed"
@@ -1000,6 +1007,8 @@ async def dispatch_publish(
                     results["channels"][p] = "uploaded_live"
                     if ig.get("url"):
                         results["live_urls"][p] = ig["url"]
+                    if ig.get("media_id"):
+                        results["channel_ids"][p] = str(ig["media_id"])
                 else:
                     err = ig.get("error", "Instagram upload failed")
                     results["channels"][p] = "upload_failed"
@@ -1015,6 +1024,8 @@ async def dispatch_publish(
                     results["channels"][p] = tt.get("status", "uploaded_live")
                     if tt.get("url"):
                         results["live_urls"][p] = tt["url"]
+                    if tt.get("publish_id"):
+                        results["channel_ids"][p] = str(tt["publish_id"])
                 else:
                     err = tt.get("error", "TikTok upload failed")
                     results["channels"][p] = "upload_failed"
@@ -1053,6 +1064,258 @@ async def dispatch_publish(
     else:
         results["mode"] = "studio_ready_download"
     return results
+
+
+def _extract_live_channel_ids(pub_res: Dict[str, Any]) -> Dict[str, str]:
+    """Extracts platform video/media IDs from both channel_ids and existing live_urls (works for older published reels too!)."""
+    out: Dict[str, str] = {}
+    raw_ids = pub_res.get("channel_ids") or {}
+    if isinstance(raw_ids, dict):
+        for k, v in raw_ids.items():
+            if v:
+                out[str(k)] = str(v).strip()
+
+    live_urls = pub_res.get("live_urls") or {}
+    if isinstance(live_urls, dict):
+        yt_url = str(live_urls.get("youtube_shorts") or "")
+        if yt_url and "youtube_shorts" not in out:
+            m = re.search(r"(?:shorts/|v=|youtu\.be/)([A-Za-z0-9_-]{6,20})", yt_url)
+            if m:
+                out["youtube_shorts"] = m.group(1)
+
+        fb_url = str(live_urls.get("facebook_reels") or "")
+        if fb_url and "facebook_reels" not in out:
+            m = re.search(r"(?:/reel/|/videos/)(\d{5,30})", fb_url)
+            if m:
+                out["facebook_reels"] = m.group(1)
+
+        if live_urls.get("instagram") and "instagram" not in out:
+            out["instagram"] = str(live_urls.get("instagram"))
+        if live_urls.get("tiktok") and "tiktok" not in out:
+            out["tiktok"] = str(live_urls.get("tiktok"))
+    return out
+
+
+async def sync_edit_to_live_socials(
+    reel: Dict[str, Any],
+    settings: Dict[str, str],
+    sync_cover: bool = False,
+) -> Dict[str, Any]:
+    """
+    Syncs edited Title, Caption, and (optionally) Cover Thumbnail directly to already-published live social posts:
+      - YouTube Shorts: Updates snippet (title + description) via YouTube Data API v3 + optional custom thumbnail
+      - Facebook Page Reels: Updates title + description via Meta Graph API v20.0 + optional custom thumbnail
+      - Instagram / TikTok: Clearly reports official API limitation (remote edit unsupported after publish)
+    """
+    try:
+        pub_res = json.loads(reel.get("publish_result_json") or "{}") if isinstance(reel.get("publish_result_json"), str) else (reel.get("publish_result_json") or {})
+    except Exception:
+        pub_res = {}
+
+    ch_ids = _extract_live_channel_ids(pub_res)
+    if not ch_ids:
+        return {"attempted": False, "synced": [], "failed": {}, "unsupported": {}}
+
+    # Apply this workspace's assigned global social credentials!
+    try:
+        from app.services.social_vault_service import apply_workspace_social_credentials
+        ws_id = int(reel.get("workspace_id") or 1)
+        settings = apply_workspace_social_credentials(settings, ws_id)
+    except Exception:
+        pass
+
+    synced: List[str] = []
+    failed: Dict[str, str] = {}
+    unsupported: Dict[str, str] = {}
+
+    raw_title = (reel.get("title") or "Short Video").strip()
+    yt_title = raw_title if "#shorts" in raw_title.lower() else (f"{raw_title} #Shorts" if len(raw_title) <= 91 else raw_title[:91].rstrip() + " #Shorts")
+    caption = (reel.get("caption") or raw_title).strip()
+    yt_desc = caption if "#shorts" in caption.lower() else f"{caption}\n\n#Shorts"
+    cfile = _resolve_cover_file(reel) if sync_cover else None
+
+    async with httpx.AsyncClient(timeout=35) as client:
+        # 1. YouTube Shorts Live Update
+        if "youtube_shorts" in ch_ids:
+            vid_id = ch_ids["youtube_shorts"]
+            tok = await refresh_youtube_access_token(settings)
+            if not tok.get("ok"):
+                failed["youtube_shorts"] = tok.get("error", "YouTube OAuth not connected")
+            else:
+                access_token = tok["access_token"]
+                try:
+                    # Fetch existing snippet first so we preserve categoryId & tags cleanly
+                    cur_r = await client.get(
+                        "https://www.googleapis.com/youtube/v3/videos",
+                        params={"part": "snippet", "id": vid_id},
+                        headers={"Authorization": f"Bearer {access_token}"},
+                    )
+                    cur_items = (cur_r.json().get("items") or []) if cur_r.status_code == 200 else []
+                    cat_id = str((cur_items[0].get("snippet") or {}).get("categoryId") or "22") if cur_items else "22"
+                    tags = (cur_items[0].get("snippet") or {}).get("tags") or ["Shorts", "Reels"] if cur_items else ["Shorts", "Reels"]
+
+                    up_r = await client.put(
+                        "https://www.googleapis.com/youtube/v3/videos",
+                        params={"part": "snippet"},
+                        headers={"Authorization": f"Bearer {access_token}", "Content-Type": "application/json"},
+                        json={
+                            "id": vid_id,
+                            "snippet": {
+                                "title": yt_title[:100],
+                                "description": yt_desc[:4800],
+                                "categoryId": cat_id,
+                                "tags": tags,
+                            },
+                        },
+                    )
+                    if up_r.status_code in (200, 204):
+                        if cfile:
+                            try:
+                                jpeg_bytes = _cover_to_jpeg_bytes(cfile)
+                                await client.post(
+                                    "https://www.googleapis.com/upload/youtube/v3/thumbnails/set",
+                                    params={"videoId": vid_id, "uploadType": "media"},
+                                    headers={"Authorization": f"Bearer {access_token}", "Content-Type": "image/jpeg"},
+                                    content=jpeg_bytes,
+                                )
+                            except Exception:
+                                pass
+                        synced.append("youtube_shorts")
+                    else:
+                        err = up_r.text[:180]
+                        try:
+                            err = up_r.json().get("error", {}).get("message", err)
+                        except Exception:
+                            pass
+                        failed["youtube_shorts"] = err
+                except Exception as exc:
+                    failed["youtube_shorts"] = str(exc)[:140]
+
+        # 2. Facebook Page Reels Live Update
+        if "facebook_reels" in ch_ids:
+            vid_id = ch_ids["facebook_reels"]
+            fb_tok = (settings.get("facebook_page_access_token") or "").strip()
+            if not fb_tok:
+                failed["facebook_reels"] = "Facebook Page token not connected"
+            else:
+                try:
+                    fb_r = await client.post(
+                        f"https://graph.facebook.com/v20.0/{vid_id}",
+                        data={
+                            "title": raw_title[:255],
+                            "description": caption[:2000],
+                            "access_token": fb_tok,
+                        },
+                    )
+                    fb_data = fb_r.json() if fb_r.content else {}
+                    if fb_r.status_code == 200 and (fb_data.get("success") or not fb_data.get("error")):
+                        if cfile:
+                            try:
+                                jpeg_bytes = _cover_to_jpeg_bytes(cfile)
+                                await client.post(
+                                    f"https://graph.facebook.com/v20.0/{vid_id}/thumbnails",
+                                    data={"is_preferred": "true", "access_token": fb_tok},
+                                    files={"source": ("cover.jpg", jpeg_bytes, "image/jpeg")},
+                                )
+                            except Exception:
+                                pass
+                        synced.append("facebook_reels")
+                    else:
+                        err = (fb_data.get("error") or {}).get("message") or f"HTTP {fb_r.status_code}"
+                        failed["facebook_reels"] = str(err)[:160]
+                except Exception as exc:
+                    failed["facebook_reels"] = str(exc)[:140]
+
+    if "instagram" in ch_ids:
+        unsupported["instagram"] = "Instagram official API does not support remote caption edit after publish — edit inside Instagram app."
+    if "tiktok" in ch_ids:
+        unsupported["tiktok"] = "TikTok official API does not support remote caption edit after publish — edit inside TikTok app."
+
+    return {"attempted": True, "synced": synced, "failed": failed, "unsupported": unsupported}
+
+
+async def delete_from_live_socials(reel: Dict[str, Any], settings: Dict[str, str]) -> Dict[str, Any]:
+    """
+    Deletes an already-published video from live social channels when deleted from Studio:
+      - YouTube Shorts: DELETE https://www.googleapis.com/youtube/v3/videos?id={video_id}
+      - Facebook Page Reels: DELETE https://graph.facebook.com/v20.0/{video_id}
+      - Instagram / TikTok: Clearly reports official API limitation (remote delete unsupported)
+    """
+    try:
+        pub_res = json.loads(reel.get("publish_result_json") or "{}") if isinstance(reel.get("publish_result_json"), str) else (reel.get("publish_result_json") or {})
+    except Exception:
+        pub_res = {}
+
+    ch_ids = _extract_live_channel_ids(pub_res)
+    if not ch_ids:
+        return {"attempted": False, "deleted": [], "failed": {}, "unsupported": {}}
+
+    try:
+        from app.services.social_vault_service import apply_workspace_social_credentials
+        ws_id = int(reel.get("workspace_id") or 1)
+        settings = apply_workspace_social_credentials(settings, ws_id)
+    except Exception:
+        pass
+
+    deleted: List[str] = []
+    failed: Dict[str, str] = {}
+    unsupported: Dict[str, str] = {}
+
+    async with httpx.AsyncClient(timeout=30) as client:
+        # 1. YouTube Shorts Live Delete
+        if "youtube_shorts" in ch_ids:
+            vid_id = ch_ids["youtube_shorts"]
+            tok = await refresh_youtube_access_token(settings)
+            if not tok.get("ok"):
+                failed["youtube_shorts"] = tok.get("error", "YouTube OAuth not connected")
+            else:
+                try:
+                    dr = await client.delete(
+                        "https://www.googleapis.com/youtube/v3/videos",
+                        params={"id": vid_id},
+                        headers={"Authorization": f"Bearer {tok['access_token']}"},
+                    )
+                    if dr.status_code in (200, 204, 404):
+                        deleted.append("youtube_shorts")
+                    else:
+                        err = dr.text[:160]
+                        try:
+                            err = dr.json().get("error", {}).get("message", err)
+                        except Exception:
+                            pass
+                        failed["youtube_shorts"] = err
+                except Exception as exc:
+                    failed["youtube_shorts"] = str(exc)[:140]
+
+        # 2. Facebook Page Reels Live Delete
+        if "facebook_reels" in ch_ids:
+            vid_id = ch_ids["facebook_reels"]
+            fb_tok = (settings.get("facebook_page_access_token") or "").strip()
+            if not fb_tok:
+                failed["facebook_reels"] = "Facebook Page token not connected"
+            else:
+                try:
+                    dr = await client.delete(
+                        f"https://graph.facebook.com/v20.0/{vid_id}",
+                        params={"access_token": fb_tok},
+                    )
+                    djson = dr.json() if dr.content else {}
+                    if dr.status_code in (200, 204) and (djson.get("success") or not djson.get("error")):
+                        deleted.append("facebook_reels")
+                    elif dr.status_code == 404 or "does not exist" in str(djson.get("error", {})).lower():
+                        deleted.append("facebook_reels")
+                    else:
+                        err = (djson.get("error") or {}).get("message") or f"HTTP {dr.status_code}"
+                        failed["facebook_reels"] = str(err)[:160]
+                except Exception as exc:
+                    failed["facebook_reels"] = str(exc)[:140]
+
+    if "instagram" in ch_ids:
+        unsupported["instagram"] = "Instagram official API does not allow remote deletion — delete inside Instagram app."
+    if "tiktok" in ch_ids:
+        unsupported["tiktok"] = "TikTok official API does not allow remote deletion — delete inside TikTok app."
+
+    return {"attempted": True, "deleted": deleted, "failed": failed, "unsupported": unsupported}
 
 
 async def test_youtube_connection(settings: Dict[str, str]) -> Dict[str, Any]:

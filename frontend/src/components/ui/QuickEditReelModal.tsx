@@ -80,7 +80,7 @@ export const QuickEditReelModal: React.FC<Props> = ({ reel, langUI, onClose, onS
         scenes: scenes.length ? scenes : undefined,
       });
 
-      if (triggerRerender && scenes.length > 0) {
+      if (triggerRerender && scenes.length > 0 && !isLivePublished) {
         await api.rerenderReel(reel.id);
         swal.toast(
           langUI === 'bn'
@@ -89,7 +89,36 @@ export const QuickEditReelModal: React.FC<Props> = ({ reel, langUI, onClose, onS
           'success'
         );
       } else {
-        swal.toast(langUI === 'bn' ? 'পরিবর্তনগুলো সেভ হয়েছে ✓' : 'Changes saved ✓', 'success');
+        const ss = updated.social_sync;
+        if (ss?.attempted) {
+          const syncedNames = (ss.synced || []).map((c) => c.replace('_shorts', '').replace('_reels', '')).join(', ');
+          const unsupNames = Object.keys(ss.unsupported || {}).join(', ');
+          const failEntries = Object.entries(ss.failed || {});
+          if (syncedNames && failEntries.length === 0) {
+            swal.toast(
+              langUI === 'bn'
+                ? `সেভ ও লাইভ সিঙ্ক হয়েছে (${syncedNames}) ✓${unsupNames ? ` · নোট: ${unsupNames} অ্যাপ থেকে এডিট করতে হবে` : ''}`
+                : `Saved & synced live to ${syncedNames} ✓${unsupNames ? ` (Note: edit ${unsupNames} in-app)` : ''}`,
+              'success'
+            );
+          } else if (failEntries.length > 0) {
+            swal.toast(
+              `Saved locally${syncedNames ? ` & synced ${syncedNames}` : ''}, sync issue: ${failEntries.map(([k, v]) => `${k}: ${v}`).join(' | ')}`,
+              'warning'
+            );
+          } else if (unsupNames) {
+            swal.toast(
+              langUI === 'bn'
+                ? `স্টুডিওতে সেভ হয়েছে (${unsupNames}-এর অফিসিয়াল API রিমোট এডিট সাপোর্ট করে না)`
+                : `Saved in Studio (${unsupNames} API does not allow remote post editing)`,
+              'info'
+            );
+          } else {
+            swal.toast(langUI === 'bn' ? 'পরিবর্তনগুলো সেভ হয়েছে ✓' : 'Changes saved ✓', 'success');
+          }
+        } else {
+          swal.toast(langUI === 'bn' ? 'পরিবর্তনগুলো সেভ হয়েছে ✓' : 'Changes saved ✓', 'success');
+        }
       }
       onSaved(updated);
       onClose();
@@ -109,7 +138,17 @@ export const QuickEditReelModal: React.FC<Props> = ({ reel, langUI, onClose, onS
       const updated = await api.uploadReelCover(reel.id, file);
       setCoverVersion((v) => v + 1);
       onSaved(updated);
-      swal.toast(langUI === 'bn' ? 'কাস্টম কভার আপডেট হয়েছে ✓' : 'Custom cover thumbnail updated ✓', 'success');
+      const syncedCover = (updated.social_sync?.synced || []).map((c) => c.replace('_shorts', '').replace('_reels', '')).join(', ');
+      swal.toast(
+        syncedCover
+          ? langUI === 'bn'
+            ? `কভার আপডেট ও লাইভ সিঙ্ক হয়েছে (${syncedCover}) ✓`
+            : `Cover updated & synced live to ${syncedCover} ✓`
+          : langUI === 'bn'
+          ? 'কাস্টম কভার আপডেট হয়েছে ✓'
+          : 'Custom cover thumbnail updated ✓',
+        'success'
+      );
     } catch (err) {
       swal.toast(err instanceof Error ? err.message : 'Cover upload failed', 'danger');
     } finally {
@@ -169,16 +208,30 @@ export const QuickEditReelModal: React.FC<Props> = ({ reel, langUI, onClose, onS
     }
   };
 
-  const prMode = String(((reel.publish_result || {}) as Record<string, unknown>).mode || '');
-  const canUnschedule = reel.status === 'published' && prMode !== 'live_multi_channel';
+  const pubObj = (reel.publish_result || {}) as Record<string, any>;
+  const prMode = String(pubObj.mode || '');
+  const liveUrlsObj = (pubObj.live_urls || {}) as Record<string, string>;
+  const liveChs = Object.keys(liveUrlsObj);
+  const isLivePublished = reel.status === 'published' && liveChs.length > 0;
+  const syncableLiveChs = liveChs.filter((c) => c === 'youtube_shorts' || c === 'facebook_reels');
+  const unsupLiveChs = liveChs.filter((c) => c === 'instagram' || c === 'tiktok');
+  const canUnschedule = reel.status === 'published' && !isLivePublished;
 
   return (
     <DetailModal
       open={!!reel}
       onClose={onClose}
       maxWidthClass="max-w-3xl"
-      badge={`QUICK EDITOR · VIDEO #${reel.id}`}
-      title={langUI === 'bn' ? 'ভিডিও, ক্যাপশন ও শিডিউল এডিট করুন' : 'Quick Edit Video, Caption & Schedule'}
+      badge={isLivePublished ? `LIVE SYNC EDITOR · VIDEO #${reel.id}` : `QUICK EDITOR · VIDEO #${reel.id}`}
+      title={
+        isLivePublished
+          ? langUI === 'bn'
+            ? 'লাইভ পোস্ট এডিট ও সোশ্যাল সিঙ্ক করুন'
+            : 'Edit Live Post & Sync to Social Channels'
+          : langUI === 'bn'
+          ? 'ভিডিও, ক্যাপশন ও শিডিউল এডিট করুন'
+          : 'Quick Edit Video, Caption & Schedule'
+      }
       footer={
         <>
           <button
@@ -210,7 +263,7 @@ export const QuickEditReelModal: React.FC<Props> = ({ reel, langUI, onClose, onS
               {langUI === 'bn' ? 'শিডিউল বাতিল' : 'Unschedule'}
             </button>
           )}
-          {scenes.length > 0 && (
+          {scenes.length > 0 && !isLivePublished && (
             <button
               type="button"
               disabled={saving || rerendering || statusBusy}
@@ -228,14 +281,42 @@ export const QuickEditReelModal: React.FC<Props> = ({ reel, langUI, onClose, onS
             className="glow-lime inline-flex items-center gap-1.5 rounded-xl bg-[#C8FF00] px-4 py-2 text-xs font-extrabold text-slate-950 hover:bg-[#d8ff40] disabled:opacity-60 cursor-pointer"
           >
             {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
-            {langUI === 'bn' ? 'সেভ করুন' : 'Save Changes'}
+            {isLivePublished
+              ? langUI === 'bn'
+                ? 'সেভ ও লাইভ সিঙ্ক করুন'
+                : 'Save & Sync Live'
+              : langUI === 'bn'
+              ? 'সেভ করুন'
+              : 'Save Changes'}
           </button>
         </>
       }
     >
       <div className="space-y-4">
-        {/* Tabs: Post Details vs Scene Script */}
-        {scenes.length > 0 && (
+        {isLivePublished && (
+          <div className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-300 space-y-1">
+            <div className="font-extrabold text-white">
+              {langUI === 'bn'
+                ? `লাইভ সোশ্যাল সিঙ্ক চালু: ${syncableLiveChs.map((c) => c.replace('_shorts', '').replace('_reels', '')).join(', ')}`
+                : `Live Social Sync Active: ${syncableLiveChs.map((c) => c.replace('_shorts', '').replace('_reels', '')).join(', ')}`}
+            </div>
+            <div className="text-[11px] text-slate-300">
+              {langUI === 'bn'
+                ? 'টাইটেল, ক্যাপশন বা কভার পরিবর্তন করে সেভ করলেই সরাসরি পাবলিশ করা YouTube / Facebook পোস্ট আপডেট হয়ে যাবে।'
+                : 'Saving Title, Caption, or Custom Cover updates your already-published YouTube / Facebook post automatically.'}
+              {unsupLiveChs.length > 0 && (
+                <span className="ml-1 text-amber-300">
+                  {langUI === 'bn'
+                    ? `(${unsupLiveChs.join(', ')}-এর অফিসিয়াল API রিমোট এডিট সাপোর্ট করে না)`
+                    : `(Note: ${unsupLiveChs.join(', ')} official API does not support remote editing)`}
+                </span>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Tabs: Post Details vs Scene Script (Hide Scene Script Re-render tab for already-live posts) */}
+        {scenes.length > 0 && !isLivePublished && (
           <div className="flex gap-1.5 rounded-xl border border-slate-800 bg-[#0A0D14] p-1 w-fit">
             <button
               type="button"
@@ -308,7 +389,9 @@ export const QuickEditReelModal: React.FC<Props> = ({ reel, langUI, onClose, onS
               />
             </div>
 
-            {/* Schedule Date & Time */}
+            {/* Schedule Date & Time + Target Channels (Only before publishing live) */}
+            {!isLivePublished && (
+              <>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-slate-300">
@@ -362,6 +445,8 @@ export const QuickEditReelModal: React.FC<Props> = ({ reel, langUI, onClose, onS
                 })}
               </div>
             </div>
+              </>
+            )}
 
             {/* Custom Cover Thumbnail Uploader */}
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-[#0A0D14] p-3">
@@ -406,7 +491,8 @@ export const QuickEditReelModal: React.FC<Props> = ({ reel, langUI, onClose, onS
               </button>
             </div>
 
-            {/* Background Music Mood (with Auto-Ducking) */}
+            {/* Background Music Mood (Only before publishing live) */}
+            {!isLivePublished && (
             <div>
               <div className="mb-1.5 flex items-center justify-between">
                 <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-300">
@@ -436,6 +522,7 @@ export const QuickEditReelModal: React.FC<Props> = ({ reel, langUI, onClose, onS
                 ))}
               </div>
             </div>
+            )}
           </div>
         ) : (
           <div className="space-y-3">
