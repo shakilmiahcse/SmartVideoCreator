@@ -2679,14 +2679,45 @@ async def api_save_telegram_bot(
     payload: Dict[str, Any],
     user: Dict[str, Any] = Depends(require_approved_user),
 ) -> Dict[str, Any]:
+    from app.services.telegram_service import fetch_telegram_user_profile
+    from app.services.telegram_vault_service import get_global_telegram_bots
+
     ws_id = _get_workspace_id(request, user)
     raw_tok = str(payload.get("bot_token") or "").strip()
-    if raw_tok and "•" not in raw_tok:
-        chk = await test_telegram_connection({"telegram_bot_token": raw_tok})
+    effective_tok = raw_tok if (raw_tok and "•" not in raw_tok) else ""
+    if effective_tok:
+        chk = await test_telegram_connection({"telegram_bot_token": effective_tok})
         if not chk.get("ok"):
             raise HTTPException(400, chk.get("message") or "Invalid Telegram Bot Token")
         if chk.get("username"):
             payload["bot_username"] = chk["username"]
+    elif payload.get("id"):
+        settings_cur = get_all_settings(raw=True, user_id=user["id"])
+        existing_bot = next((b for b in get_global_telegram_bots(settings_cur) if b.get("id") == payload.get("id")), None)
+        if existing_bot:
+            effective_tok = str(existing_bot.get("bot_token") or "").strip()
+
+    # Auto-enrich every user row with real Telegram Full Name, @username & Profile Photo!
+    if effective_tok and isinstance(payload.get("users"), list):
+        generic_prefixes = ("primary owner", "team member", "team user", "new user", "")
+        for u in payload["users"]:
+            if not isinstance(u, dict):
+                continue
+            cid = str(u.get("chat_id") or "").strip()
+            if not cid:
+                continue
+            prof = await fetch_telegram_user_profile(effective_tok, cid)
+            if prof.get("ok"):
+                if prof.get("tg_name"):
+                    u["tg_name"] = prof["tg_name"]
+                    cur_name = str(u.get("name") or "").strip().lower()
+                    if not cur_name or any(cur_name.startswith(p) for p in generic_prefixes if p):
+                        u["name"] = prof["tg_name"]
+                if prof.get("tg_username"):
+                    u["tg_username"] = prof["tg_username"]
+                if prof.get("avatar_url"):
+                    u["avatar_url"] = prof["avatar_url"]
+
     try:
         saved = upsert_telegram_bot(user["id"], payload, workspace_id=ws_id)
         from app.services.audit_service import record_audit_event
@@ -2709,6 +2740,89 @@ async def api_save_telegram_bot(
         }
     except ValueError as exc:
         raise HTTPException(400, str(exc))
+
+
+@app.post("/api/telegram-bots/lookup-user")
+async def api_lookup_telegram_user(
+    payload: Dict[str, Any],
+    user: Dict[str, Any] = Depends(require_approved_user),
+) -> Dict[str, Any]:
+    """Live lookup of a Telegram Chat ID's real full name, @username & profile photo using the bot token."""
+    from app.services.telegram_service import fetch_telegram_user_profile
+    from app.services.telegram_vault_service import get_global_telegram_bots
+
+    cid = str(payload.get("chat_id") or "").strip()
+    if not cid:
+        raise HTTPException(400, "Please enter a Chat ID first.")
+
+    tok = str(payload.get("bot_token") or "").strip()
+    if not tok or "•" in tok:
+        bid = str(payload.get("bot_id") or "").strip()
+        settings_cur = get_all_settings(raw=True, user_id=user["id"])
+        bots = get_global_telegram_bots(settings_cur)
+        match = next((b for b in bots if bid and b.get("id") == bid), None) or (bots[0] if bots else None)
+        tok = str((match or {}).get("bot_token") or settings_cur.get("telegram_bot_token") or "").strip()
+    if not tok:
+        raise HTTPException(400, "Paste a Telegram Bot Token first to look up users.")
+
+    return await fetch_telegram_user_profile(tok, cid)
+
+
+@app.post("/api/telegram-bots/{bot_id}/sync-profiles")
+async def api_sync_telegram_bot_profiles(
+    request: Request,
+    bot_id: str,
+    user: Dict[str, Any] = Depends(require_approved_user),
+) -> Dict[str, Any]:
+    """Refreshes real Telegram names, @usernames & profile photos for all saved users on a bot."""
+    from app.services.telegram_service import fetch_telegram_user_profile
+    from app.services.telegram_vault_service import get_global_telegram_bots
+
+    ws_id = _get_workspace_id(request, user)
+    settings_cur = get_all_settings(raw=True, user_id=user["id"])
+    bot = next((b for b in get_global_telegram_bots(settings_cur) if b.get("id") == bot_id), None)
+    if not bot:
+        raise HTTPException(404, "Telegram Bot not found.")
+
+    tok = str(bot.get("bot_token") or "").strip()
+    if not tok:
+        raise HTTPException(400, "Bot token missing.")
+
+    updated_cnt = 0
+    users = list(bot.get("users") or [])
+    for u in users:
+        cid = str(u.get("chat_id") or "").strip()
+        if not cid:
+            continue
+        prof = await fetch_telegram_user_profile(tok, cid)
+        if prof.get("ok"):
+            updated_cnt += 1
+            if prof.get("tg_name"):
+                u["tg_name"] = prof["tg_name"]
+                if not u.get("name") or str(u.get("name")).strip().lower() in ("primary owner", "developer", "team user 1"):
+                    u["name"] = prof["tg_name"]
+            if prof.get("tg_username"):
+                u["tg_username"] = prof["tg_username"]
+            if prof.get("avatar_url"):
+                u["avatar_url"] = prof["avatar_url"]
+
+    upsert_telegram_bot(
+        user["id"],
+        {
+            "id": bot["id"],
+            "name": bot.get("name"),
+            "bot_username": bot.get("bot_username"),
+            "enabled": bot.get("enabled", True),
+            "two_way_ai": bot.get("two_way_ai", True),
+            "users": users,
+        },
+        workspace_id=ws_id,
+    )
+    return {
+        "ok": True,
+        "synced_count": updated_cnt,
+        "message": f"Synced real Telegram profile(s) for {updated_cnt}/{len(users)} user(s) ✓",
+    }
 
 
 @app.post("/api/telegram-bots/assign")

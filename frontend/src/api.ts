@@ -753,6 +753,9 @@ export const api = {
           chat_id: string;
           role: 'admin' | 'approver' | 'viewer';
           active: boolean;
+          tg_name?: string;
+          tg_username?: string;
+          avatar_url?: string;
         }>;
         created_at: string;
       }>;
@@ -769,6 +772,9 @@ export const api = {
       chat_id: string;
       role: 'admin' | 'approver' | 'viewer';
       active: boolean;
+      tg_name?: string;
+      tg_username?: string;
+      avatar_url?: string;
     }>;
   }) =>
     request<{
@@ -781,6 +787,23 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  lookupTelegramUser: (payload: { bot_id?: string; bot_token?: string; chat_id: string }) =>
+    request<{
+      ok: boolean;
+      chat_id?: string;
+      tg_name?: string;
+      tg_username?: string;
+      avatar_url?: string;
+      message?: string;
+    }>('/api/telegram-bots/lookup-user', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  syncTelegramBotProfiles: (bot_id: string) =>
+    request<{ ok: boolean; synced_count: number; message: string }>(
+      `/api/telegram-bots/${encodeURIComponent(bot_id)}/sync-profiles`,
+      { method: 'POST' }
+    ),
   assignTelegramBot: (bot_id: string) =>
     request<{ ok: boolean; workspace_id: number; bot_id: string; message: string }>('/api/telegram-bots/assign', {
       method: 'POST',

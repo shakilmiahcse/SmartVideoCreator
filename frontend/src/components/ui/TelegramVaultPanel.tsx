@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   BellRing,
   BookOpen,
@@ -7,6 +7,8 @@ import {
   Loader2,
   MessageSquare,
   Plus,
+  RefreshCw,
+  Search,
   ShieldCheck,
   Smartphone,
   Trash2,
@@ -25,6 +27,10 @@ export interface TelegramUserRow {
   chat_id: string;
   role: 'admin' | 'approver' | 'viewer';
   active: boolean;
+  tg_name?: string;
+  tg_username?: string;
+  avatar_url?: string;
+  isNew?: boolean;
 }
 
 export interface TelegramBotItem {
@@ -44,12 +50,16 @@ interface Props {
   onSaved: () => void;
 }
 
-const makeEmptyUserRow = (idx: number): TelegramUserRow => ({
+const makeEmptyUserRow = (idx: number, isNew = false): TelegramUserRow => ({
   id: `row_${Date.now()}_${idx}`,
-  name: idx === 0 ? 'Primary Owner' : `Team Member ${idx + 1}`,
+  name: '',
   chat_id: '',
   role: idx === 0 ? 'admin' : 'approver',
   active: true,
+  tg_name: '',
+  tg_username: '',
+  avatar_url: '',
+  isNew,
 });
 
 export const TelegramVaultPanel: React.FC<Props> = ({ langUI, onOpenGuide, onSaved }) => {
@@ -59,6 +69,9 @@ export const TelegramVaultPanel: React.FC<Props> = ({ langUI, onOpenGuide, onSav
   const [assignedBotId, setAssignedBotId] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [pingingId, setPingingId] = useState<string | null>(null);
+  const [syncingProfilesId, setSyncingProfilesId] = useState<string | null>(null);
+  const [failedAvatars, setFailedAvatars] = useState<Record<string, boolean>>({});
+  const autoSyncedRef = useRef<Set<string>>(new Set());
 
   // Add / Edit Modal State
   const [modalOpen, setModalOpen] = useState(false);
@@ -67,14 +80,35 @@ export const TelegramVaultPanel: React.FC<Props> = ({ langUI, onOpenGuide, onSav
   const [botToken, setBotToken] = useState('');
   const [twoWayAi, setTwoWayAi] = useState(true);
   const [botEnabled, setBotEnabled] = useState(true);
-  const [userRows, setUserRows] = useState<TelegramUserRow[]>([makeEmptyUserRow(0)]);
+  const [userRows, setUserRows] = useState<TelegramUserRow[]>([makeEmptyUserRow(0, true)]);
+  const [lookupBusyIdx, setLookupBusyIdx] = useState<number | null>(null);
+  const [lookupHints, setLookupHints] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
+  const newChatInputRef = useRef<HTMLInputElement | null>(null);
 
   const loadVault = async () => {
     try {
       const res = await api.getTelegramBots();
-      setBots(res.bots || []);
+      const loaded = res.bots || [];
+      setBots(loaded);
       setAssignedBotId(res.assigned_bot_id || '');
+
+      // Auto-sync real Telegram names & profile photos once for existing bots whose users haven't synced yet
+      for (const b of loaded) {
+        const needsSync = (b.users || []).some((u) => u.chat_id && !u.tg_name && !u.avatar_url);
+        if (needsSync && !autoSyncedRef.current.has(b.id)) {
+          autoSyncedRef.current.add(b.id);
+          api
+            .syncTelegramBotProfiles(b.id)
+            .then(async (syncRes) => {
+              if (syncRes.synced_count > 0) {
+                const refreshed = await api.getTelegramBots();
+                setBots(refreshed.bots || []);
+              }
+            })
+            .catch(() => {});
+        }
+      }
     } catch {
       // ignore initial load error
     } finally {
@@ -86,38 +120,79 @@ export const TelegramVaultPanel: React.FC<Props> = ({ langUI, onOpenGuide, onSav
     loadVault();
   }, []);
 
+  const renderUserAvatar = (u: { name?: string; tg_name?: string; chat_id?: string; avatar_url?: string }, size: 'sm' | 'md' = 'sm') => {
+    const dim = size === 'sm' ? 'h-6 w-6 text-[10px]' : 'h-8 w-8 text-xs';
+    const display = (u.tg_name || u.name || u.chat_id || 'U').trim();
+    const initial = display.slice(0, 1).toUpperCase();
+    const key = `${u.chat_id || ''}_${u.avatar_url || ''}`;
+    if (u.avatar_url && !failedAvatars[key]) {
+      return (
+        <img
+          src={u.avatar_url}
+          alt={display}
+          onError={() => setFailedAvatars((prev) => ({ ...prev, [key]: true }))}
+          className={`${dim} shrink-0 rounded-full object-cover border border-slate-600/80`}
+        />
+      );
+    }
+    return (
+      <span
+        className={`${dim} inline-flex shrink-0 items-center justify-center rounded-full bg-sky-500/20 font-extrabold text-sky-400 border border-sky-500/30`}
+      >
+        {initial}
+      </span>
+    );
+  };
+
   const openAddModal = () => {
     setEditingBot(null);
     setBotName(bots.length === 0 ? 'Primary Studio Bot' : `Studio Bot ${bots.length + 1}`);
     setBotToken('');
     setTwoWayAi(true);
     setBotEnabled(true);
-    setUserRows([makeEmptyUserRow(0)]);
+    setLookupHints({});
+    setUserRows([makeEmptyUserRow(0, true)]);
     setModalOpen(true);
   };
 
-  const openEditModal = (bot: TelegramBotItem) => {
+  const openEditModal = (bot: TelegramBotItem, appendNewRow = false) => {
     setEditingBot(bot);
     setBotName(bot.name || 'Studio Telegram Bot');
     setBotToken('');
     setTwoWayAi(bot.two_way_ai !== false);
     setBotEnabled(bot.enabled !== false);
-    setUserRows(
+    setLookupHints({});
+    const existingRows: TelegramUserRow[] =
       bot.users && bot.users.length > 0
         ? bot.users.map((u) => ({
             id: u.id,
-            name: u.name,
+            name: u.name || u.tg_name || '',
             chat_id: u.chat_id,
             role: u.role || 'approver',
             active: u.active !== false,
+            tg_name: u.tg_name || '',
+            tg_username: u.tg_username || '',
+            avatar_url: u.avatar_url || '',
+            isNew: false,
           }))
-        : [makeEmptyUserRow(0)]
-    );
+        : [];
+    if (appendNewRow || existingRows.length === 0) {
+      existingRows.push(makeEmptyUserRow(existingRows.length, true));
+    }
+    setUserRows(existingRows);
     setModalOpen(true);
+    if (appendNewRow) {
+      setTimeout(() => {
+        newChatInputRef.current?.focus();
+      }, 120);
+    }
   };
 
   const addUserRow = () => {
-    setUserRows((prev) => [...prev, makeEmptyUserRow(prev.length)]);
+    setUserRows((prev) => [...prev, makeEmptyUserRow(prev.length, true)]);
+    setTimeout(() => {
+      newChatInputRef.current?.focus();
+    }, 80);
   };
 
   const updateUserRow = (idx: number, patch: Partial<TelegramUserRow>) => {
@@ -128,14 +203,74 @@ export const TelegramVaultPanel: React.FC<Props> = ({ langUI, onOpenGuide, onSav
     setUserRows((prev) => (prev.length <= 1 ? prev : prev.filter((_, i) => i !== idx)));
   };
 
+  const handleLookupRowProfile = async (idx: number, explicitChatId?: string) => {
+    const row = userRows[idx];
+    if (!row) return;
+    const cid = (explicitChatId ?? row.chat_id).trim();
+    if (!cid || cid.length < 4) return;
+    if (!editingBot && !botToken.trim()) return;
+
+    setLookupBusyIdx(idx);
+    try {
+      const res = await api.lookupTelegramUser({
+        bot_id: editingBot?.id,
+        bot_token: botToken.trim() || undefined,
+        chat_id: cid,
+      });
+      if (res.ok) {
+        updateUserRow(idx, {
+          tg_name: res.tg_name || '',
+          tg_username: res.tg_username || '',
+          avatar_url: res.avatar_url || '',
+          name:
+            !row.name.trim() || /^(primary owner|team member|team user|new user)/i.test(row.name.trim())
+              ? res.tg_name || row.name
+              : row.name,
+        });
+        setLookupHints((prev) => ({
+          ...prev,
+          [row.id]: res.message || `Verified: ${res.tg_name || cid}`,
+        }));
+      } else {
+        setLookupHints((prev) => ({
+          ...prev,
+          [row.id]:
+            langUI === 'bn'
+              ? 'নাম/ছবি আনতে ইউজারকে বটে /start মেসেজ দিতে বলুন'
+              : res.message || 'Ask this user to send /start to your bot to load photo & name',
+        }));
+      }
+    } catch {
+      // ignore silent lookup failure
+    } finally {
+      setLookupBusyIdx(null);
+    }
+  };
+
+  const handleSyncBotProfiles = async (bot: TelegramBotItem) => {
+    setSyncingProfilesId(bot.id);
+    try {
+      const res = await api.syncTelegramBotProfiles(bot.id);
+      await loadVault();
+      swal.toast(res.message, res.synced_count > 0 ? 'success' : 'warning');
+    } catch (err) {
+      swal.toast(err instanceof Error ? err.message : 'Profile sync failed', 'danger');
+    } finally {
+      setSyncingProfilesId(null);
+    }
+  };
+
   const handleSaveBot = async () => {
     const cleanUsers = userRows
       .map((u) => ({
         id: u.id,
-        name: (u.name || '').trim() || 'Team User',
+        name: (u.name || u.tg_name || '').trim() || 'Team User',
         chat_id: (u.chat_id || '').trim(),
         role: u.role,
         active: u.active,
+        tg_name: u.tg_name || '',
+        tg_username: u.tg_username || '',
+        avatar_url: u.avatar_url || '',
       }))
       .filter((u) => u.chat_id.length > 0);
 
@@ -245,8 +380,8 @@ export const TelegramVaultPanel: React.FC<Props> = ({ langUI, onOpenGuide, onSav
               </div>
               <p className="mt-0.5 text-xs text-slate-400">
                 {langUI === 'bn'
-                  ? 'একাধিক বট ও প্রতিটি বটে একাধিক টিম ইউজার যোগ করুন — ফোন থেকে ভিডিও পাঠালে কভার/ক্যাপশন অটো তৈরি হবে এবং AI মেসেজ বুঝে ডাটা কাজ করে দেবে।'
-                  : 'Connect multiple Telegram bots globally with multi-user rows. Phone video uploads auto-generate cover & caption, and 2-Way AI handles data tasks safely.'}
+                  ? 'একাধিক বট ও প্রতিটি বটে একাধিক টিম ইউজার যোগ করুন — ইউজারের আসল টেলিগ্রাম নাম ও ছবি অটো লোড হবে।'
+                  : 'Connect multiple Telegram bots globally with multi-user rows. Real Telegram names & profile photos sync automatically.'}
               </p>
             </div>
           </div>
@@ -344,8 +479,8 @@ export const TelegramVaultPanel: React.FC<Props> = ({ langUI, onOpenGuide, onSav
               </h3>
               <p className="mt-1 max-w-md text-xs text-slate-400">
                 {langUI === 'bn'
-                  ? 'মাত্র ৬০ সেকেন্ডে @BotFather থেকে টোকেন নিয়ে যুক্ত করুন এবং একাধিক টিম ইউজারের Chat ID এড রো দিয়ে সেট করুন।'
-                  : 'Connect a bot from @BotFather in under 60 seconds and add multiple authorized team users via rows.'}
+                  ? 'মাত্র ৬০ সেকেন্ডে @BotFather থেকে টোকেন নিয়ে যুক্ত করুন এবং একাধিক টিম ইউজারের Chat ID যোগ করুন।'
+                  : 'Connect a bot from @BotFather in under 60 seconds and add multiple authorized team users.'}
               </p>
             </div>
             <button
@@ -411,46 +546,69 @@ export const TelegramVaultPanel: React.FC<Props> = ({ langUI, onOpenGuide, onSav
                       )}
                     </div>
 
-                    {/* Authorized Team Users Chips */}
-                    <div className="rounded-xl border border-slate-800 bg-[#0A0D14] p-3 space-y-2">
-                      <div className="flex items-center justify-between text-[11px] font-bold text-slate-400">
+                    {/* Authorized Team Users Chips WITH Real Telegram Photo & Name */}
+                    <div className="rounded-xl border border-slate-800 bg-[#0A0D14] p-3 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2 text-[11px] font-bold text-slate-400">
                         <span className="inline-flex items-center gap-1.5">
                           <Users className="h-3.5 w-3.5 text-sky-400" />
                           {langUI === 'bn'
                             ? `অনুমোদিত ইউজার (${activeUsers.length}/${bot.users?.length || 0})`
                             : `Authorized Users (${activeUsers.length}/${bot.users?.length || 0})`}
                         </span>
-                        <button
-                          type="button"
-                          onClick={() => openEditModal(bot)}
-                          className="inline-flex items-center gap-1 text-[#C8FF00] hover:underline cursor-pointer"
-                        >
-                          <UserPlus className="h-3 w-3" />
-                          <span>{langUI === 'bn' ? '+ ইউজার যোগ' : '+ Add Row'}</span>
-                        </button>
+                        <div className="flex items-center gap-2.5">
+                          <button
+                            type="button"
+                            disabled={syncingProfilesId === bot.id}
+                            onClick={() => handleSyncBotProfiles(bot)}
+                            title={langUI === 'bn' ? 'টেলিগ্রাম থেকে নাম ও ছবি সিঙ্ক করুন' : 'Sync real names & photos from Telegram'}
+                            className="inline-flex items-center gap-1 text-slate-400 hover:text-sky-400 cursor-pointer"
+                          >
+                            <RefreshCw className={`h-3 w-3 ${syncingProfilesId === bot.id ? 'animate-spin' : ''}`} />
+                            <span>{langUI === 'bn' ? 'সিঙ্ক' : 'Sync'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(bot, true)}
+                            className="inline-flex items-center gap-1 rounded-lg bg-[#C8FF00]/15 px-2 py-0.5 text-[#C8FF00] hover:bg-[#C8FF00]/25 cursor-pointer"
+                          >
+                            <UserPlus className="h-3 w-3" />
+                            <span>{langUI === 'bn' ? '+ নতুন ইউজার' : '+ Add User'}</span>
+                          </button>
+                        </div>
                       </div>
                       {bot.users && bot.users.length > 0 ? (
-                        <div className="flex flex-wrap gap-1.5">
-                          {bot.users.map((u) => (
-                            <span
-                              key={u.id}
-                              className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] ${
-                                u.active
-                                  ? 'border-slate-700 bg-[#10141F] text-slate-200'
-                                  : 'border-slate-800 bg-slate-900/40 text-slate-500 line-through'
-                              }`}
-                            >
-                              <span className="font-bold">{u.name}</span>
-                              <span className="font-mono text-[10px] text-slate-400">{u.chat_id}</span>
-                              <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-sky-400">
-                                {u.role}
-                              </span>
-                            </span>
-                          ))}
+                        <div className="flex flex-wrap gap-2">
+                          {bot.users.map((u) => {
+                            const primaryName = u.tg_name || u.name || u.chat_id;
+                            return (
+                              <div
+                                key={u.id}
+                                className={`inline-flex items-center gap-2 rounded-xl border px-2.5 py-1.5 text-[11px] ${
+                                  u.active
+                                    ? 'border-slate-700 bg-[#10141F] text-slate-200'
+                                    : 'border-slate-800 bg-slate-900/40 text-slate-500 line-through'
+                                }`}
+                              >
+                                {renderUserAvatar(u, 'sm')}
+                                <div className="leading-tight">
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="font-bold text-white">{primaryName}</span>
+                                    <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-sky-400">
+                                      {u.role}
+                                    </span>
+                                  </div>
+                                  <div className="flex items-center gap-1.5 font-mono text-[10px] text-slate-400">
+                                    {u.tg_username && <span className="text-sky-400">{u.tg_username}</span>}
+                                    <span>ID: {u.chat_id}</span>
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })}
                         </div>
                       ) : (
                         <div className="text-[11px] text-amber-400">
-                          {langUI === 'bn' ? 'কোনো Chat ID যুক্ত নেই — Edit এ ক্লিক করে যোগ করুন।' : 'No Chat IDs added yet — click Edit to add users.'}
+                          {langUI === 'bn' ? 'কোনো Chat ID যুক্ত নেই — + নতুন ইউজার ক্লিক করে যোগ করুন।' : 'No Chat IDs added yet — click + Add User.'}
                         </div>
                       )}
                     </div>
@@ -469,7 +627,7 @@ export const TelegramVaultPanel: React.FC<Props> = ({ langUI, onOpenGuide, onSav
                     </button>
                     <button
                       type="button"
-                      onClick={() => openEditModal(bot)}
+                      onClick={() => openEditModal(bot, false)}
                       className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-[#0A0D14] px-3 py-2 text-xs font-bold text-white hover:border-[#C8FF00]/60 hover:text-[#C8FF00] cursor-pointer"
                     >
                       <Users className="h-3.5 w-3.5 text-[#C8FF00]" />
@@ -499,16 +657,16 @@ export const TelegramVaultPanel: React.FC<Props> = ({ langUI, onOpenGuide, onSav
         title={
           editingBot
             ? langUI === 'bn'
-              ? `টেলিগ্রাম বট এডিট: ${editingBot.name}`
-              : `Edit Telegram Bot: ${editingBot.name}`
+              ? `টেলিগ্রাম বট ও ইউজার: ${editingBot.name}`
+              : `Telegram Bot & Team Users: ${editingBot.name}`
             : langUI === 'bn'
             ? 'নতুন গ্লোবাল টেলিগ্রাম বট ও ইউজার যুক্ত করুন'
             : 'Add Global Telegram Bot & Authorized Users'
         }
         subtitle={
           langUI === 'bn'
-            ? 'একটি বটেই একাধিক টিম মেম্বার (Add Row) যুক্ত করতে পারবেন — সবাই ফোনে 2-Way AI চ্যাট ও অ্যাপ্রুভাল ব্যবহার করতে পারবে।'
-            : 'Add one or more authorized team Chat IDs per bot using Add Row. Each user gets 2-Way AI chat & phone approvals.'
+            ? 'Chat ID দিলেই টেলিগ্রাম থেকে ইউজারের আসল নাম ও ছবি অটো লোড হবে। নিচে নতুন রো হাইলাইট করা আছে।'
+            : 'Paste any Chat ID to auto-load their real Telegram name & profile photo. New user rows are highlighted in lime.'
         }
         maxWidthClass="max-w-3xl"
         footer={
@@ -595,12 +753,12 @@ export const TelegramVaultPanel: React.FC<Props> = ({ langUI, onOpenGuide, onSav
             <div className="flex items-center justify-between">
               <div>
                 <h4 className="text-xs font-extrabold text-white">
-                  {langUI === 'bn' ? 'অনুমোদিত টেলিগ্রাম ইউজার লিস্ট (একাধিক ইউজার)' : 'Authorized Telegram Users (Multi-User)'}
+                  {langUI === 'bn' ? `অনুমোদিত টেলিগ্রাম ইউজার (${userRows.length})` : `Authorized Telegram Users (${userRows.length})`}
                 </h4>
                 <p className="text-[11px] text-slate-400">
                   {langUI === 'bn'
-                    ? 'প্রতিটি ইউজারের Chat ID (@userinfobot থেকে পাওয়া) আলাদা রো-তে যোগ করুন।'
-                    : 'Add each team member’s Chat ID (from @userinfobot) as a separate row.'}
+                    ? 'Chat ID (@userinfobot) বসিয়ে বাইরে ক্লিক করলেই টেলিগ্রাম থেকে আসল নাম ও ছবি চলে আসবে।'
+                    : 'Enter Chat ID (from @userinfobot) — real Telegram name & photo auto-fetch automatically.'}
                 </p>
               </div>
               <button
@@ -609,61 +767,114 @@ export const TelegramVaultPanel: React.FC<Props> = ({ langUI, onOpenGuide, onSav
                 className="inline-flex items-center gap-1 rounded-xl border border-[#C8FF00]/50 bg-[#C8FF00]/10 px-3 py-1.5 text-xs font-extrabold text-[#C8FF00] hover:bg-[#C8FF00]/20 cursor-pointer"
               >
                 <Plus className="h-3.5 w-3.5" />
-                <span>{langUI === 'bn' ? 'রো যোগ করুন' : 'Add Row'}</span>
+                <span>{langUI === 'bn' ? 'আরেকজন ইউজার যোগ' : 'Add Another User'}</span>
               </button>
             </div>
 
-            <div className="space-y-2">
-              {userRows.map((row, idx) => (
-                <div
-                  key={row.id}
-                  className="grid grid-cols-1 gap-2 rounded-xl border border-slate-800 bg-[#0A0D14] p-2.5 md:grid-cols-12 md:items-center"
-                >
-                  <input
-                    type="text"
-                    value={row.name}
-                    onChange={(e) => updateUserRow(idx, { name: e.target.value })}
-                    placeholder={langUI === 'bn' ? 'নাম (যেমন: Owner)' : 'Name (e.g. Owner)'}
-                    className="md:col-span-3 rounded-lg border border-slate-700 bg-[#10141F] px-2.5 py-2 text-xs text-white focus:border-[#C8FF00] focus:outline-none"
-                  />
-                  <input
-                    type="text"
-                    value={row.chat_id}
-                    onChange={(e) => updateUserRow(idx, { chat_id: e.target.value })}
-                    placeholder="Chat ID (e.g. 6308640206)"
-                    className="md:col-span-4 rounded-lg border border-slate-700 bg-[#10141F] px-2.5 py-2 font-mono text-xs text-white focus:border-[#C8FF00] focus:outline-none"
-                  />
-                  <select
-                    value={row.role}
-                    onChange={(e) => updateUserRow(idx, { role: e.target.value as TelegramUserRow['role'] })}
-                    className="md:col-span-3 rounded-lg border border-slate-700 bg-[#10141F] px-2.5 py-2 text-xs text-white focus:border-[#C8FF00] focus:outline-none"
+            <div className="space-y-2.5">
+              {userRows.map((row, idx) => {
+                const isLastNew = row.isNew && idx === userRows.length - 1;
+                const hint = lookupHints[row.id];
+                return (
+                  <div
+                    key={row.id}
+                    className={`rounded-xl border p-3 space-y-2 transition ${
+                      row.isNew
+                        ? 'border-[#C8FF00]/70 bg-[#C8FF00]/5'
+                        : 'border-slate-800 bg-[#0A0D14]'
+                    }`}
                   >
-                    <option value="admin">{langUI === 'bn' ? 'Admin (সব + AI)' : 'Admin (All + AI)'}</option>
-                    <option value="approver">{langUI === 'bn' ? 'Approver (অ্যাপ্রুভ + AI)' : 'Approver (Approve + AI)'}</option>
-                    <option value="viewer">{langUI === 'bn' ? 'Viewer (শুধু এলার্ট)' : 'Viewer (Alerts Only)'}</option>
-                  </select>
-                  <div className="md:col-span-2 flex items-center justify-end gap-2">
-                    <label className="inline-flex items-center gap-1 text-[11px] text-slate-300 cursor-pointer" title="Active">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        {renderUserAvatar(row, 'md')}
+                        <div className="min-w-0 leading-tight">
+                          <div className="flex items-center gap-1.5">
+                            <span className="truncate text-xs font-extrabold text-white">
+                              {row.tg_name || row.name || (langUI === 'bn' ? `নতুন ইউজার #${idx + 1}` : `New User #${idx + 1}`)}
+                            </span>
+                            {row.isNew ? (
+                              <span className="rounded-full bg-[#C8FF00] px-2 py-0.5 text-[9px] font-black uppercase text-slate-950">
+                                {langUI === 'bn' ? 'নতুন রো' : 'NEW'}
+                              </span>
+                            ) : (
+                              <span className="rounded-full bg-slate-800 px-2 py-0.5 text-[9px] font-bold uppercase text-slate-400">
+                                {langUI === 'bn' ? 'সেভ করা' : 'SAVED'}
+                              </span>
+                            )}
+                          </div>
+                          {row.tg_username && (
+                            <div className="font-mono text-[10px] text-sky-400">{row.tg_username}</div>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <label className="inline-flex items-center gap-1 text-[11px] text-slate-300 cursor-pointer" title="Active">
+                          <input
+                            type="checkbox"
+                            checked={row.active}
+                            onChange={(e) => updateUserRow(idx, { active: e.target.checked })}
+                            className="h-3.5 w-3.5 accent-[#C8FF00]"
+                          />
+                          <span>{langUI === 'bn' ? 'চালু' : 'Active'}</span>
+                        </label>
+                        <button
+                          type="button"
+                          disabled={userRows.length <= 1}
+                          onClick={() => removeUserRow(idx)}
+                          title={langUI === 'bn' ? 'ইউজার মুছুন' : 'Remove User'}
+                          className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-1.5 text-rose-400 hover:bg-rose-500/20 disabled:opacity-30 cursor-pointer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-2 md:grid-cols-12 md:items-center">
+                      <div className="md:col-span-5 flex items-center gap-1.5">
+                        <input
+                          ref={isLastNew ? newChatInputRef : undefined}
+                          type="text"
+                          value={row.chat_id}
+                          onChange={(e) => updateUserRow(idx, { chat_id: e.target.value })}
+                          onBlur={(e) => handleLookupRowProfile(idx, e.target.value)}
+                          placeholder={langUI === 'bn' ? 'নতুন ইউজারের Chat ID দিন...' : 'Paste Telegram Chat ID...'}
+                          className="flex-1 rounded-lg border border-slate-700 bg-[#10141F] px-2.5 py-2 font-mono text-xs text-white focus:border-[#C8FF00] focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          disabled={lookupBusyIdx === idx || !row.chat_id.trim()}
+                          onClick={() => handleLookupRowProfile(idx)}
+                          title={langUI === 'bn' ? 'টেলিগ্রাম থেকে নাম ও ছবি খুঁজুন' : 'Fetch Real Name & Photo from Telegram'}
+                          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-sky-500/40 bg-sky-500/10 text-sky-400 hover:bg-sky-500/20 disabled:opacity-40 cursor-pointer"
+                        >
+                          {lookupBusyIdx === idx ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Search className="h-3.5 w-3.5" />}
+                        </button>
+                      </div>
+
                       <input
-                        type="checkbox"
-                        checked={row.active}
-                        onChange={(e) => updateUserRow(idx, { active: e.target.checked })}
-                        className="h-3.5 w-3.5 accent-[#C8FF00]"
+                        type="text"
+                        value={row.name}
+                        onChange={(e) => updateUserRow(idx, { name: e.target.value })}
+                        placeholder={langUI === 'bn' ? 'নাম (অটো লোড হবে অথবা লিখুন)' : 'Name (auto-filled from Telegram)'}
+                        className="md:col-span-4 rounded-lg border border-slate-700 bg-[#10141F] px-2.5 py-2 text-xs text-white focus:border-[#C8FF00] focus:outline-none"
                       />
-                      <span>{langUI === 'bn' ? 'চালু' : 'On'}</span>
-                    </label>
-                    <button
-                      type="button"
-                      disabled={userRows.length <= 1}
-                      onClick={() => removeUserRow(idx)}
-                      title={langUI === 'bn' ? 'রো মুছুন' : 'Remove Row'}
-                      className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-1.5 text-rose-400 hover:bg-rose-500/20 disabled:opacity-30 cursor-pointer"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
+
+                      <select
+                        value={row.role}
+                        onChange={(e) => updateUserRow(idx, { role: e.target.value as TelegramUserRow['role'] })}
+                        className="md:col-span-3 rounded-lg border border-slate-700 bg-[#10141F] px-2.5 py-2 text-xs text-white focus:border-[#C8FF00] focus:outline-none"
+                      >
+                        <option value="admin">{langUI === 'bn' ? 'Admin (সব + AI)' : 'Admin (All + AI)'}</option>
+                        <option value="approver">{langUI === 'bn' ? 'Approver (অ্যাপ্রুভ + AI)' : 'Approver (Approve + AI)'}</option>
+                        <option value="viewer">{langUI === 'bn' ? 'Viewer (শুধু এলার্ট)' : 'Viewer (Alerts Only)'}</option>
+                      </select>
+                    </div>
+
+                    {hint && <div className="text-[11px] font-semibold text-sky-400">{hint}</div>}
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         </div>

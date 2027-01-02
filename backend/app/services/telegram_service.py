@@ -166,6 +166,90 @@ async def test_telegram_connection(settings: Dict[str, str]) -> Dict[str, Any]:
         return {"ok": False, "message": f"Telegram network error: {str(exc)[:140]}"}
 
 
+async def fetch_telegram_user_profile(bot_token: str, chat_id: str) -> Dict[str, Any]:
+    """
+    Fetches a Telegram user's real full name, @username, and caches their profile photo locally
+    under /media/tg_avatars/{chat_id}.jpg (so the secret Bot Token is NEVER exposed to the browser).
+    """
+    tok = (bot_token or "").strip()
+    cid = str(chat_id or "").strip()
+    if not tok or not cid:
+        return {"ok": False, "message": "Bot token and Chat ID are required."}
+
+    try:
+        async with httpx.AsyncClient(timeout=15) as client:
+            r = await client.get(
+                f"https://api.telegram.org/bot{tok}/getChat",
+                params={"chat_id": cid},
+            )
+            data = r.json()
+            if not data.get("ok"):
+                desc = data.get("description") or "User not found — ask this user to send /start to your bot first."
+                return {"ok": False, "chat_id": cid, "message": desc}
+
+            res = data.get("result") or {}
+            first = str(res.get("first_name") or "").strip()
+            last = str(res.get("last_name") or "").strip()
+            title = str(res.get("title") or "").strip()
+            real_name = f"{first} {last}".strip() or title or str(res.get("username") or "").strip()
+            uname_raw = str(res.get("username") or "").strip()
+            tg_username = f"@{uname_raw}" if uname_raw else ""
+
+            # Resolve small profile photo file_id via getChat.photo or getUserProfilePhotos
+            file_id = ""
+            photo_obj = res.get("photo")
+            if isinstance(photo_obj, dict):
+                file_id = str(photo_obj.get("small_file_id") or photo_obj.get("big_file_id") or "").strip()
+            if not file_id and cid.lstrip("-").isdigit() and not cid.startswith("-"):
+                try:
+                    pr = await client.get(
+                        f"https://api.telegram.org/bot{tok}/getUserProfilePhotos",
+                        params={"user_id": cid, "limit": 1},
+                    )
+                    pdata = pr.json()
+                    if pdata.get("ok"):
+                        photos = (pdata.get("result") or {}).get("photos") or []
+                        if photos and isinstance(photos[0], list) and photos[0]:
+                            # pick small/medium thumbnail
+                            pick = photos[0][0]
+                            file_id = str(pick.get("file_id") or "").strip()
+                except Exception:
+                    pass
+
+            avatar_url = ""
+            if file_id:
+                try:
+                    gf = await client.get(
+                        f"https://api.telegram.org/bot{tok}/getFile",
+                        params={"file_id": file_id},
+                    )
+                    gdata = gf.json()
+                    fpath = ((gdata.get("result") or {}).get("file_path") or "").strip()
+                    if gdata.get("ok") and fpath:
+                        img_resp = await client.get(f"https://api.telegram.org/file/bot{tok}/{fpath}")
+                        if img_resp.status_code == 200 and img_resp.content:
+                            av_dir = MEDIA_DIR / "tg_avatars"
+                            av_dir.mkdir(parents=True, exist_ok=True)
+                            safe_cid = re.sub(r"[^0-9A-Za-z_-]", "_", cid)
+                            out_path = av_dir / f"{safe_cid}.jpg"
+                            out_path.write_bytes(img_resp.content)
+                            ts = int(datetime.now().timestamp())
+                            avatar_url = f"/media/tg_avatars/{safe_cid}.jpg?v={ts}"
+                except Exception:
+                    pass
+
+            return {
+                "ok": True,
+                "chat_id": cid,
+                "tg_name": real_name,
+                "tg_username": tg_username,
+                "avatar_url": avatar_url,
+                "message": f"Found {real_name or cid}" + (f" ({tg_username})" if tg_username else ""),
+            }
+    except Exception as exc:
+        return {"ok": False, "chat_id": cid, "message": f"Telegram lookup failed: {str(exc)[:120]}"}
+
+
 async def send_reel_for_approval(
     settings: Dict[str, str],
     reel_id: int,

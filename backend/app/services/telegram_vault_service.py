@@ -138,10 +138,13 @@ def upsert_telegram_bot(
         clean_users.append(
             {
                 "id": str(u.get("id") or f"tgu_{uuid.uuid4().hex[:6]}"),
-                "name": str(u.get("name") or f"Team User {idx + 1}").strip()[:40],
+                "name": str(u.get("name") or u.get("tg_name") or f"Team User {idx + 1}").strip()[:50],
                 "chat_id": cid,
                 "role": role,
                 "active": bool(u.get("active", True)),
+                "tg_name": str(u.get("tg_name") or "").strip()[:60],
+                "tg_username": str(u.get("tg_username") or "").strip()[:48],
+                "avatar_url": str(u.get("avatar_url") or "").strip()[:240],
             }
         )
 
