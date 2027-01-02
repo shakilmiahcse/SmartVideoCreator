@@ -811,6 +811,8 @@ def diagnose_publish_error(channel: str, raw_error: str) -> str:
     """Returns a clear actionable fix hint for a channel publish failure so bugs/auth issues can be fixed fast."""
     low = (raw_error or "").lower()
     ch = channel.replace("_", " ").title()
+    if "read-only" in low or "google login" in low or "not connected" in low or "not assigned" in low:
+        return f"Open Settings → Social Channels → {ch} and select or connect a channel for this brand, then click Retry."
     if "oauth" in low or "token" in low or "401" in low or "expired" in low or "permission" in low or "scope" in low:
         return f"Reconnect {ch} in Settings → Social Channels (1-Click Login) and retry."
     if "quota" in low or "429" in low or "rate limit" in low or "limit" in low:
