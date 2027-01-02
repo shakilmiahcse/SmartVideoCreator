@@ -224,34 +224,50 @@ const GUIDES: Record<GuideProviderId, GuideContent> = {
     },
     steps: [
       {
-        en: 'Sign in to TikTok for Developers and click "Manage Apps" → "Connect an app".',
-        bn: 'TikTok for Developers-এ লগইন করে "Manage Apps" → নতুন অ্যাপ তৈরি করুন।',
-        path: 'TikTok Developers → Manage Apps → Create App',
+        en: 'Open TikTok for Developers → Create App. Upload a 1024×1024 PNG studio icon, choose a clean App Name (avoid "Bot"), select Web platform, and set Website URL + Terms & Privacy URLs (do NOT use Google Docs):',
+        bn: 'TikTok for Developers-এ নতুন অ্যাপ তৈরি করুন। 1024×1024 PNG লোগো দিন (নামে "Bot" রাখবেন না), Platform = Web সিলেক্ট করুন এবং নিচের নিজস্ব ডোমেইনের Terms ও Privacy URL দিন (Google Docs নয়):',
+        path: 'App Details → Basic Info → Web URL / Terms / Privacy',
+        copyText:
+          typeof window !== 'undefined'
+            ? `Web: ${window.location.origin} | Terms: ${window.location.origin}/terms | Privacy: ${window.location.origin}/privacy`
+            : 'Terms: /terms | Privacy: /privacy',
         linkUrl: 'https://developers.tiktok.com/apps/',
         linkLabelEn: 'Open TikTok Apps',
         linkLabelBn: 'TikTok Apps খুলুন',
       },
       {
-        en: 'Under Products, add "Login Kit" and "Content Posting API", and add this exact Redirect URI:',
-        bn: 'Products থেকে "Login Kit" ও "Content Posting API" যোগ করুন এবং নিচের Redirect URI-টি হুবহু বসান:',
-        path: 'App → Login Kit → Web Redirect URI',
+        en: 'Under Products, add "Login Kit" and "Content Posting API". Inside Login Kit → Web Redirect URI, paste this exact callback URL:',
+        bn: 'Products থেকে "Login Kit" ও "Content Posting API" যোগ করুন এবং Login Kit → Web Redirect URI-তে নিচের Callback URL-টি হুবহু বসান:',
+        path: 'Products → Login Kit → Web Redirect URI',
         copyText: typeof window !== 'undefined' ? `${window.location.origin}/api/oauth/tiktok/callback` : '/api/oauth/tiktok/callback',
       },
       {
-        en: 'Enable these scopes on your TikTok App:',
-        bn: 'আপনার TikTok অ্যাপে নিচের পারমিশন (Scopes) গুলো চালু করুন:',
+        en: 'Under Scopes, enable these exact 3 permissions:',
+        bn: 'Scopes সেকশন থেকে ঠিক এই ৩টি পারমিশন চালু করুন:',
+        path: 'Scopes → + Add scopes',
         copyText: 'user.info.basic, video.upload, video.publish',
       },
       {
-        en: 'Copy your Client Key & Client Secret, click "Continue with TikTok" on this card, paste them once, and approve login in TikTok.',
-        bn: 'Client Key ও Client Secret কপি করে এখানে "TikTok দিয়ে লগইন" বাটনে ক্লিক করে বসিয়ে অনুমতি দিন — অ্যাকাউন্ট কানেক্ট হয়ে যাবে!',
+        en: 'IMPORTANT (Before Production Approval): Switch to the "Sandbox" tab at the top-left of your TikTok App → add your TikTok account under "Target Users" so you can connect immediately & record your review demo video.',
+        bn: 'গুরুত্বপূর্ণ (Production অনুমোদনের আগে): উপরে বাম দিকের "Sandbox" ট্যাবে যান → "Target Users"-এ আপনার নিজের TikTok অ্যাকাউন্ট যোগ করুন, তাহলেই এখনই কানেক্ট করে টেস্ট ও ডেমো ভিডিও বানাতে পারবেন।',
+        path: 'Top-Left → Sandbox Tab → Target Users → + Add target user',
+      },
+      {
+        en: 'Copy Client Key & Client Secret (from Sandbox now, or Production after approval), click "Continue with TikTok" (or Apps → + New App) here, paste them once, and approve login — your TikTok ID maps automatically!',
+        bn: 'Sandbox (অথবা অনুমোদনের পর Production) থেকে Client Key ও Client Secret কপি করে এখানে "TikTok দিয়ে লগইন" (বা Apps → + New App) ক্লিক করে বসিয়ে অনুমতি দিন — TikTok অ্যাকাউন্ট অটো ম্যাপ হয়ে যাবে!',
         linkUrl: 'https://developers.tiktok.com/doc/content-posting-api-get-started',
         linkLabelEn: 'View TikTok Docs',
         linkLabelBn: 'TikTok ডকস দেখুন',
       },
+      {
+        en: 'For Production App Review, copy this ready explanation into the Review form (attach a 30–60s screen recording from Sandbox):',
+        bn: 'Production App Review সাবমিট করার সময় নিচের বিবরণটি কপি করে Explanation বক্সে দিন (সাথে Sandbox থেকে ৩০-৬০ সেকেন্ডের ডেমো ভিডিও আপলোড করুন):',
+        copyText:
+          'Users sign in via Login Kit (user.info.basic) to connect their TikTok account inside our web studio, then use Content Posting API (video.upload, video.publish) to schedule and publish their own vertical short videos with captions directly from our dashboard.',
+      },
     ],
-    tipEn: 'Before app audit approval, TikTok uploads safely as Private Drafts so you can post in 1 tap on mobile.',
-    tipBn: 'অ্যাপ অডিট শেষ হওয়ার আগে ভিডিওগুলো প্রাইভেট ড্রাফট হিসেবে আপলোড হয়।',
+    tipEn: 'Built-in /terms and /privacy pages are already hosted on your studio domain — ready for TikTok, Meta & Google App Reviews.',
+    tipBn: 'আপনার স্টুডিও ডোমেইনেই /terms ও /privacy পেজ বিল্ট-ইন আছে — তাই Google Docs ছাড়াই সহজেই TikTok রিভিউ সাবমিট করতে পারবেন।',
   },
   telegram: {
     title: 'How to Connect Telegram Phone Remote',
